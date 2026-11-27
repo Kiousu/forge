@@ -8,11 +8,14 @@ import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Rectangle;
+import java.awt.Shape;
 import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
+import java.awt.geom.Ellipse2D;
 import java.awt.image.BufferedImage;
 import java.text.BreakIterator;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -35,6 +38,7 @@ import forge.game.card.CardView.CardStateView;
 import forge.gui.GuiBase;
 import forge.gui.card.CardDetailUtil;
 import forge.gui.card.CardDetailUtil.DetailColors;
+import forge.gui.card.CardTextRows;
 import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.localinstance.skin.FSkinProp;
 import forge.model.FModel;
@@ -42,9 +46,10 @@ import forge.toolbox.CardFaceSymbols;
 import forge.toolbox.FSkin;
 import forge.toolbox.FSkin.SkinIcon;
 import forge.util.CardTranslation;
+import forge.util.Lang;
 
 public class FCardImageRenderer {
-    private static boolean isInitialed = false;
+    private static boolean initialized = false;
     private static final float BASE_IMAGE_WIDTH = 488;
     private static final float BASE_IMAGE_HEIGHT = 680;
     private static final float NAME_BOX_TINT = 0.2f;
@@ -74,7 +79,7 @@ public class FCardImageRenderer {
 
         NAME_FONT = new Font(Font.SERIF, Font.BOLD, 26);
         TYPE_FONT = new Font(Font.SERIF, Font.BOLD, 22);
-        if ("ja-JP".equals(FModel.getPreferences().getPref(FPref.UI_LANGUAGE)) || "zh-CN".equals(FModel.getPreferences().getPref(FPref.UI_LANGUAGE))) {
+        if (Lang.initInstance(FModel.getPreferences().getPref(FPref.UI_LANGUAGE)).getFontFile() != null) {
             TEXT_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 24);
             REMINDER_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 22);
         } else {
@@ -99,7 +104,7 @@ public class FCardImageRenderer {
         cachedFonts.put(REMINDER_FONT, new Font[REMINDER_FONT.getSize() * arrayMultiplier]);
         cachedFonts.put(ARTIST_FONT, new Font[ARTIST_FONT.getSize() * arrayMultiplier]);
 
-        isInitialed = true;
+        initialized = true;
     }
 
     private static Color tintColor(Color source, Color tint, float alpha) {
@@ -129,16 +134,16 @@ public class FCardImageRenderer {
         if (rarity == null)// NPE from Rarity weird...
             return Color.MAGENTA;
         switch(rarity) {
-        case Uncommon:
-            return C_UNCOMMON;
-        case Rare:
-            return C_RARE;
-        case MythicRare:
-            return C_MYTHIC;
-        case Special: //"Timeshifted" or other Special Rarity Cards
-            return C_SPECIAL;
-        default: //case BasicLand: + case Common:
-            return C_COMMON;
+            case Uncommon:
+                return C_UNCOMMON;
+            case Rare:
+                return C_RARE;
+            case MythicRare:
+                return C_MYTHIC;
+            case Special: //"Timeshifted" or other Special Rarity Cards
+                return C_SPECIAL;
+            default: //case BasicLand: + case Common:
+                return C_COMMON;
         }
     }
 
@@ -170,7 +175,7 @@ public class FCardImageRenderer {
     }
 
     public static void drawCardImage(Graphics2D g, CardView card, boolean altState, int width, int height, BufferedImage art, String legalString) {
-        if (!isInitialed) {
+        if (!initialized) {
             initialize();
         }
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -189,7 +194,7 @@ public class FCardImageRenderer {
             boolean hasPTBox = false;
             if (!card.isSplitCard() && !card.isFlipCard()) {
                 final CardStateView state = card.getState(card.hasSecondaryState() ? false : altState);
-                if ((state.isCreature() && !state.getKeywordKey().contains("Level up"))
+                if ((state.isCreature() && !state.getOracleText().startsWith("Level up"))
                         || state.isPlaneswalker() || state.isBattle() || state.isVehicle())
                     hasPTBox = true;
             }
@@ -250,7 +255,7 @@ public class FCardImageRenderer {
                 drawCardStateImage(g, rightState, rightText, heightAdjust / 2, width + widthAdjust, rightArt);
             }
         } else if (card.isFlipCard()) {
-            boolean needTranslation = !card.isToken() || !(card.getCloneOrigin() == null);
+            boolean needTranslation = !card.isToken() || card.getCloneOrigin() != null;
             final CardStateView state = card.getState(false);
             final String text = card.getText(state, needTranslation ? CardTranslation.getTranslationTexts(state) : null);
             final CardStateView flipState = card.getState(true);
@@ -263,8 +268,8 @@ public class FCardImageRenderer {
                 g.rotate(Math.PI);
             }
             drawFlipCardImage(g, state, text, flipState, flipText, width, height - heightAdjust, art);
-        } else if (card.hasSecondaryState()) {
-            boolean needTranslation = !card.isToken() || !(card.getCloneOrigin() == null);
+        } else if (card.hasSecondaryState() || card.hasPreparedSpell()) {
+            boolean needTranslation = !card.isToken() || card.getCloneOrigin() != null;
             final CardStateView state = card.getState(false);
             final String text = card.getText(state, needTranslation ? CardTranslation.getTranslationTexts(state) : null);
             final CardStateView advState = card.getState(true);
@@ -273,7 +278,7 @@ public class FCardImageRenderer {
             updateAreaSizes(ratio, ratio);
             drawAdvCardImage(g, state, text, advState, advText, width, height, art);
         } else {
-            boolean needTranslation = !card.isToken() || !(card.getCloneOrigin() == null);
+            boolean needTranslation = !card.isToken() || card.getCloneOrigin() != null;
             final CardStateView state = card.getState(altState);
             final String text = card.getText(state, needTranslation ? CardTranslation.getTranslationTexts(state) : null);
             CARD_ART_RATIO = 1.37f;
@@ -340,8 +345,7 @@ public class FCardImageRenderer {
         }
 
         //handle leveler cards
-        boolean isLevelup = (state.getKeywordKey().contains("Level up"));
-        if (isLevelup) {
+        if (state.getOracleText().startsWith("Level up")) {
             int textBoxHeightDiv3 = Math.round(textBoxHeight / 3f);
             String [] paragraphs = linebreakPattern.split(text);
             StringBuilder sb = new StringBuilder();
@@ -432,7 +436,13 @@ public class FCardImageRenderer {
             //draw text box
             Color[] textBoxColors = tintColors(Color.WHITE, colors, TEXT_BOX_TINT);
             int textX = x + ART_INSET + (isClass ? artWidth : 0);
-            drawTextBox(g, state, text, textBoxColors, textX, textY, artWidth, textBoxHeight, ptBoxHeight > 0 ? 1 : 0);
+            // Station levels, loyalty abilities, Saga chapters and Class levels get a badge on the left of their text
+            List<CardTextRows.Row> rows = isDungeon ? Collections.<CardTextRows.Row>emptyList() : CardTextRows.parse(state, text);
+            if (rows.isEmpty()) {
+                drawTextBox(g, state, text, textBoxColors, textX, textY, artWidth, textBoxHeight, ptBoxHeight > 0 ? 1 : 0);
+            } else {
+                drawTextBoxRows(g, state, rows, textBoxColors, colors, textX, textY, artWidth, textBoxHeight, ptBoxHeight > 0);
+            }
 
             //draw P/T box
             if (ptBoxHeight > 0) {
@@ -520,6 +530,7 @@ public class FCardImageRenderer {
 
     private static void drawAdvCardImage(Graphics2D g, CardStateView state, String text, CardStateView advState, String advText, int w, int h, BufferedImage art) {
         int x = 0, y = 0;
+        boolean prepared = advState.getState() == CardStateName.PreparedSpell;
 
         //determine colors for borders
         final List<DetailColors> borderColors = CardDetailUtil.getBorderColors(state, true);
@@ -549,7 +560,7 @@ public class FCardImageRenderer {
 
         //draw text box
         Color[] textBoxColors = tintColors(Color.WHITE, colors, TEXT_BOX_TINT);
-        int textX = x + ART_INSET + textBoxWidth;
+        int textX = x + ART_INSET + (prepared? 0 : textBoxWidth);
         drawTextBox(g, state, text, textBoxColors, textX, textY, textBoxWidth, textBoxHeight, 1);
 
         //draw header containing name and mana cost
@@ -567,7 +578,7 @@ public class FCardImageRenderer {
         int advTypeHeight = advHeaderHeight - 1;
         NAME_SIZE = TYPE_SIZE - 2;
         TYPE_SIZE = NAME_SIZE - 1;
-        textX = x + ART_INSET;
+        textX = x + ART_INSET + (prepared ? textBoxWidth : 0);
 
         // refresh if adventure has different color
         colors = fillColorBackground(g, CardDetailUtil.getBorderColors(advState, true), 0, 0, 0, 0, BLACK_BORDER_THICKNESS);
@@ -585,7 +596,7 @@ public class FCardImageRenderer {
         //draw text box
         TEXT_COLOR = Color.BLACK;
         int yAdjust = advHeaderHeight + advTypeHeight;
-        drawTextBox(g, advState, advText, textBoxColors, textX, textY, textBoxWidth, textBoxHeight, (yAdjust << 16));
+        drawTextBox(g, advState, advText, textBoxColors, textX, textY, textBoxWidth, textBoxHeight - (prepared ? ptBoxHeight : 0), (yAdjust << 16));
     }
 
     private static Color[] fillColorBackground(Graphics2D g, List<DetailColors> backColors, int x, int y, int w, int h, int borderThickness) {
@@ -601,50 +612,50 @@ public class FCardImageRenderer {
     private static void fillColorBackground(Graphics2D g, Color[] colors, float x, float y, float w, float h) {
         Paint oldPaint = g.getPaint();
         switch (colors.length) {
-        case 1:
-            g.setColor(colors[0]);
-            g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-            break;
-        case 2:
-            GradientPaint gradient = new GradientPaint(x, y, colors[0], x + w, y, colors[1]);
-            g.setPaint(gradient);
-            g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-            break;
-        case 3:
-            float halfWidth = w / 2;
-            GradientPaint gradient1 = new GradientPaint(x, y, colors[0], x + halfWidth, y, colors[1]);
-            g.setPaint(gradient1);
-            g.fillRect(Math.round(x), Math.round(y), Math.round(halfWidth), Math.round(h));
-            GradientPaint gradient2 = new GradientPaint(x + halfWidth, y, colors[1], x + w, y, colors[2]);
-            g.setPaint(gradient2);
-            g.fillRect(Math.round(x + halfWidth), Math.round(y), Math.round(halfWidth), Math.round(h));
-            break;
+            case 1:
+                g.setColor(colors[0]);
+                g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+                break;
+            case 2:
+                GradientPaint gradient = new GradientPaint(x, y, colors[0], x + w, y, colors[1]);
+                g.setPaint(gradient);
+                g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+                break;
+            case 3:
+                float halfWidth = w / 2;
+                GradientPaint gradient1 = new GradientPaint(x, y, colors[0], x + halfWidth, y, colors[1]);
+                g.setPaint(gradient1);
+                g.fillRect(Math.round(x), Math.round(y), Math.round(halfWidth), Math.round(h));
+                GradientPaint gradient2 = new GradientPaint(x + halfWidth, y, colors[1], x + w, y, colors[2]);
+                g.setPaint(gradient2);
+                g.fillRect(Math.round(x + halfWidth), Math.round(y), Math.round(halfWidth), Math.round(h));
+                break;
         }
         g.setPaint(oldPaint);
     }
     private static void fillRoundColorBackground(Graphics2D g, Color[] colors, float x, float y, float w, float h, float arcWidth, float arcHeight) {
         Paint oldPaint = g.getPaint();
         switch (colors.length) {
-        case 1:
-            g.setColor(colors[0]);
-            g.fillRoundRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h), Math.round(arcWidth), Math.round(arcHeight));
-            break;
-        case 2:
-            GradientPaint gradient = new GradientPaint(x, y, colors[0], x + w, y, colors[1]);
-            g.setPaint(gradient);
-            g.fillRoundRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h), Math.round(arcWidth), Math.round(arcHeight));
-            break;
-        case 3:
-            float halfWidth = w / 2;
-            GradientPaint gradient1 = new GradientPaint(x, y, colors[0], x + halfWidth, y, colors[1]);
-            g.setPaint(gradient1);
-            g.fillRoundRect(Math.round(x), Math.round(y), Math.round(halfWidth), Math.round(h), Math.round(arcWidth), Math.round(arcHeight));
-            g.fillRect(Math.round(x + halfWidth - arcWidth), Math.round(y), Math.round(arcWidth), Math.round(h));
-            GradientPaint gradient2 = new GradientPaint(x + halfWidth, y, colors[1], x + w, y, colors[2]);
-            g.setPaint(gradient2);
-            g.fillRoundRect(Math.round(x + halfWidth), Math.round(y), Math.round(halfWidth), Math.round(h), Math.round(arcWidth), Math.round(arcHeight));
-            g.fillRect(Math.round(x + halfWidth), Math.round(y), Math.round(arcWidth), Math.round(h));
-            break;
+            case 1:
+                g.setColor(colors[0]);
+                g.fillRoundRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h), Math.round(arcWidth), Math.round(arcHeight));
+                break;
+            case 2:
+                GradientPaint gradient = new GradientPaint(x, y, colors[0], x + w, y, colors[1]);
+                g.setPaint(gradient);
+                g.fillRoundRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h), Math.round(arcWidth), Math.round(arcHeight));
+                break;
+            case 3:
+                float halfWidth = w / 2;
+                GradientPaint gradient1 = new GradientPaint(x, y, colors[0], x + halfWidth, y, colors[1]);
+                g.setPaint(gradient1);
+                g.fillRoundRect(Math.round(x), Math.round(y), Math.round(halfWidth), Math.round(h), Math.round(arcWidth), Math.round(arcHeight));
+                g.fillRect(Math.round(x + halfWidth - arcWidth), Math.round(y), Math.round(arcWidth), Math.round(h));
+                GradientPaint gradient2 = new GradientPaint(x + halfWidth, y, colors[1], x + w, y, colors[2]);
+                g.setPaint(gradient2);
+                g.fillRoundRect(Math.round(x + halfWidth), Math.round(y), Math.round(halfWidth), Math.round(h), Math.round(arcWidth), Math.round(arcHeight));
+                g.fillRect(Math.round(x + halfWidth), Math.round(y), Math.round(arcWidth), Math.round(h));
+                break;
         }
         g.setPaint(oldPaint);
     }
@@ -689,7 +700,7 @@ public class FCardImageRenderer {
         x += padding;
         w -= 2 * padding;
         drawVerticallyCenteredString(g, CardTranslation.getTranslatedName(state.getName()),
-            new Rectangle(x, y, w, h), NAME_FONT, NAME_SIZE);
+                new Rectangle(x, y, w, h), NAME_FONT, NAME_SIZE);
     }
 
     private static void drawArt(Graphics2D g, Color[] colors, int x, int y, int w, int h, BufferedImage art) {
@@ -769,7 +780,7 @@ public class FCardImageRenderer {
      * @param textBoxFlags [0] bit: has PT box, [1] bit: leveler PT box, [2] bit: leveler Level box, [16~31] bit: y adjust
      */
     private static void drawTextBox(Graphics2D g, CardStateView state, String text, Color[] colors,
-            int x, int y, int w, int h, int textBoxFlags) {
+                                    int x, int y, int w, int h, int textBoxFlags) {
         int yAdjust = (textBoxFlags >> 16);
         FSkinProp imageProp = null;
         if (state.isLand()) {
@@ -817,6 +828,289 @@ public class FCardImageRenderer {
                 w -= PT_BOX_WIDTH;
             drawTextBoxText(g, text, x, y + yAdjust, w, h - yAdjust, textBoxFlags);
         }
+    }
+
+    /** True if the row has a badge box on the left. The level of a Class is not a badge, it is the header of its row. */
+    private static boolean hasBadgeBox(CardTextRows.Row row) {
+        return row.hasBadge() && row.kind != CardTextRows.Kind.CLASS;
+    }
+
+    /** Height of the badge(s) of a row: a Saga row has a square badge for every chapter, stacked with a gap between them. */
+    private static int getBadgeHeight(CardTextRows.Row row, int badgeWidth, int badgeHeight, int gap) {
+        if (row.kind == CardTextRows.Kind.SAGA) {
+            final int parts = row.badgeParts().size();
+            return parts * badgeWidth + (parts - 1) * gap;
+        }
+        return badgeHeight;
+    }
+
+    /**
+     * Draws the badge of a row, vertically centered on centerY: a black circle for a Station level, an independent
+     * square for every chapter of a Saga, otherwise a rounded box in the colors of the P/T box of the card.
+     */
+    private static void drawRowBadge(Graphics2D g, CardTextRows.Row row, Color[] colors, Color[] frameColors, int x, int centerY,
+                                     int width, int height, int gap, int fontSize) {
+        if (row.kind == CardTextRows.Kind.SAGA) {
+            final List<String> chapters = row.badgeParts();
+            final int top = centerY - getBadgeHeight(row, width, height, gap) / 2;
+            for (int i = 0; i < chapters.size(); i++) {
+                drawRowBox(g, chapters.get(i), false, true, colors, Color.BLACK, Color.BLACK,
+                        x, top + i * (width + gap) + width / 2, width, width, fontSize);
+            }
+        } else if (row.kind == CardTextRows.Kind.STATION) {
+            drawRowBox(g, row.badge, true, false, new Color[] { Color.BLACK }, frameColors[0], Color.WHITE, x, centerY, width, height);
+        } else {
+            drawRowBox(g, row.badge, false, false, colors, Color.BLACK, Color.BLACK, x, centerY, width, height);
+        }
+    }
+
+    /**
+     * Draws the small header of a Class level: the cost with its mana symbols on the left, the level on the right.
+     * It is as wide as the text box and only has a line on top, so it connects to the frame like on the original card.
+     */
+    private static void drawClassHeader(Graphics2D g, String cost, String level, Color[] colors, int x, int y, int w, int h) {
+        // the gradient does not cover the lines of the frame on both sides
+        fillColorBackground(g, colors, x + BOX_LINE_THICKNESS, y, w - 2 * BOX_LINE_THICKNESS, h);
+        g.setStroke(new BasicStroke(BOX_LINE_THICKNESS));
+        g.setColor(Color.BLACK);
+        g.drawLine(x, y, x + w, y);
+
+        final int padding = h / 4;
+        final Font font = getFontBySize(TYPE_FONT, TYPE_SIZE);
+        final FontMetrics metrics = g.getFontMetrics(font);
+        final int lineHeight = metrics.getAscent() + metrics.getDescent();
+        final int textY = y + (h - lineHeight) / 2;
+        final int levelWidth = metrics.stringWidth(level);
+        g.setFont(font);
+        g.drawString(level, x + w - padding - levelWidth, textY + metrics.getAscent());
+        new Paragraph(cost).drawPieces(g, x + padding, textY, Math.max(w - levelWidth - 3 * padding, 1), lineHeight, font, metrics, font, metrics);
+    }
+
+    /**
+     * Draws the text box of a card with rows that have a badge: Station levels, loyalty abilities, Saga chapters
+     * and Class levels. Every row is centered on its own slot, so the badge on the left, the text and the P/T box on
+     * the right of a row are aligned with each other. The badge sticks out of the left side of the text box, the
+     * P/T box of a Station level out of the right side. The level of a Class is not a badge but a small header above
+     * the text of its row. The badges and the P/T boxes have the colors of the P/T box of the card: the color of
+     * the card, with a black outline and black text.
+     *
+     * @param frameColors the border colors of the card
+     * @param hasBottomPTBox true if the P/T box of the card itself overlaps the bottom right of the text box
+     */
+    private static void drawTextBoxRows(Graphics2D g, CardStateView state, List<CardTextRows.Row> rows, Color[] boxColors, Color[] frameColors,
+                                        int x, int y, int w, int h, boolean hasBottomPTBox) {
+        drawTextBox(g, state, "", boxColors, x, y, w, h, 0); // only the background and the border, there is no text
+        final int count = rows.size();
+        final int padding = TEXT_SIZE / 4;
+        final int badgeHeight = Math.round((NAME_SIZE + 2 * HEADER_PADDING) * 0.9f);
+        final int headerHeight = TYPE_SIZE + 2 * TYPE_PADDING; // header of a Class level, as high as a type line
+
+        // all badges have the same width, so they line up; the square of a Saga chapter is small, the box of a loyalty ability is wide enough for its text
+        final int badgeGap = Math.max(padding / 2, 1);
+        final FontMetrics badgeMetrics = g.getFontMetrics(getFontBySize(PT_FONT, PT_SIZE));
+        int badgeWidth = 0;
+        for (CardTextRows.Row row : rows) {
+            if (!hasBadgeBox(row)) {
+                continue;
+            }
+            if (row.kind == CardTextRows.Kind.SAGA) {
+                badgeWidth = Math.max(badgeWidth, Math.round(badgeHeight * 0.7f));
+            } else if (row.isRoundBadge()) {
+                badgeWidth = Math.max(badgeWidth, Math.round(badgeHeight * 1.15f));
+            } else {
+                int textWidth = 0;
+                for (String part : row.badgeParts()) {
+                    textWidth = Math.max(textWidth, badgeMetrics.stringWidth(part));
+                }
+                badgeWidth = Math.max(badgeWidth, Math.max(Math.round(badgeHeight * 1.15f), textWidth + PT_SIZE));
+            }
+        }
+        // the chapters of a Saga all have the same font size, small enough for the widest one
+        int badgeFontSize = 0;
+        for (CardTextRows.Row row : rows) {
+            if (row.kind == CardTextRows.Kind.SAGA) {
+                badgeFontSize = badgeFontSize == 0 ? PT_SIZE : badgeFontSize;
+                for (String part : row.badgeParts()) {
+                    while (badgeFontSize > 8 && g.getFontMetrics(getFontBySize(PT_FONT, badgeFontSize)).stringWidth(part) > Math.round(badgeWidth * 0.85f)) {
+                        --badgeFontSize;
+                    }
+                }
+            }
+        }
+        final int badgeOverhang = Math.round(badgeWidth * 0.4f);
+        final Color[] badgeColors = tintColors(Color.WHITE, frameColors, PT_BOX_TINT);
+        final Color[] headerColors = tintColors(Color.WHITE, frameColors, NAME_BOX_TINT);
+        final Color[] darkColors = { Color.BLACK };
+        final int ptOverlap = PT_BOX_WIDTH - ART_INSET; // how far a P/T box reaches into the text box
+        final boolean hideReminder = FModel.getPreferences().getPrefBoolean(FPref.UI_CARD_IMAGE_RENDER_HIDE_REMINDER_TEXT);
+
+        List<List<Paragraph>> paragraphs = new ArrayList<>(count);
+        String[][] headers = new String[count][];
+        int[] textX = new int[count];
+        int[] textW = new int[count];
+        for (int i = 0; i < count; i++) {
+            CardTextRows.Row row = rows.get(i);
+            headers[i] = row.classHeader();
+            String body = headers[i] != null ? headers[i][2] : row.text;
+            String rowText = hideReminder ? reminderHidePattern.matcher(body).replaceAll("") : body;
+            List<Paragraph> list = new ArrayList<>();
+            for (String pg : linebreakPattern.split(rowText)) {
+                if (!pg.isEmpty()) {
+                    list.add(new Paragraph(pg));
+                }
+            }
+            if (list.isEmpty() && headers[i] == null) {
+                list.add(new Paragraph(""));
+            }
+            paragraphs.add(list);
+            int left = x + padding + (hasBadgeBox(row) ? badgeWidth - badgeOverhang : 0);
+            int right = x + w - padding;
+            if (row.pt != null || (hasBottomPTBox && i == count - 1)) {
+                right -= ptOverlap;
+            }
+            textX[i] = left;
+            textW[i] = Math.max(right - left, 1);
+        }
+
+        // Find font size that fit in the text box area
+        final int lineSpacing = -2;
+        int txFontSize = TEXT_SIZE, rmFontSize = REMINDER_SIZE;
+        Font txFont, rmFont;
+        FontMetrics txMetrics, rmMetrics;
+        int lineHeight, paraSpacing, total;
+        int[] needed = new int[count];
+        int[] visible = new int[count];
+        while (true) {
+            txFont = getFontBySize(TEXT_FONT, txFontSize);
+            rmFont = getFontBySize(REMINDER_FONT, rmFontSize);
+            txMetrics = g.getFontMetrics(txFont);
+            rmMetrics = g.getFontMetrics(rmFont);
+            paraSpacing = txMetrics.getLeading() + txMetrics.getDescent();
+            lineHeight = txMetrics.getAscent() + txMetrics.getDescent();
+            total = 0;
+            for (int i = 0; i < count; i++) {
+                CardTextRows.Row row = rows.get(i);
+                int rowHeight = 0;
+                for (Paragraph pg : paragraphs.get(i)) {
+                    int lines = pg.calculateLines(textW[i], txMetrics, rmMetrics, 0);
+                    rowHeight += lines * (lineHeight + lineSpacing) + paraSpacing - lineSpacing;
+                }
+                visible[i] = paragraphs.get(i).isEmpty() ? 0 : rowHeight - (paraSpacing - lineSpacing);
+                if (headers[i] != null) {
+                    needed[i] = headerHeight + (paragraphs.get(i).isEmpty() ? 0 : padding + visible[i]) + paraSpacing;
+                } else {
+                    int boxNeeded = hasBadgeBox(row) ? getBadgeHeight(row, badgeWidth, badgeHeight, badgeGap) : 0;
+                    if (row.pt != null) {
+                        boxNeeded = Math.max(boxNeeded, badgeHeight);
+                    }
+                    needed[i] = boxNeeded > 0 ? Math.max(rowHeight, boxNeeded + paraSpacing) : rowHeight;
+                }
+                total += needed[i];
+            }
+            if (total <= h || txFontSize <= 8 || rmFontSize <= 8) {
+                break;
+            }
+            --txFontSize;
+            --rmFontSize;
+        }
+
+        // Draw the rows, spreading the space that is left evenly over them
+        final int extra = Math.max(h - total, 0) / count;
+        final int ptRight = x + w + ART_INSET; // right side of the card's inner area, where the P/T box of a card ends
+        int rowTop = y;
+        for (int i = 0; i < count; i++) {
+            CardTextRows.Row row = rows.get(i);
+            int slot = needed[i] + extra;
+            int centerY = rowTop + slot / 2;
+
+            g.setColor(Color.BLACK);
+            if (headers[i] != null) {
+                // the header on top, the text of the level below it, both centered in the slot
+                int top = rowTop + Math.max((slot - (needed[i] - paraSpacing)) / 2, 0);
+                drawClassHeader(g, headers[i][0], headers[i][1], headerColors, x, top, w, headerHeight);
+                g.setColor(Color.BLACK);
+                int bodyY = top + headerHeight + padding;
+                for (Paragraph pg : paragraphs.get(i)) {
+                    bodyY += pg.drawPieces(g, textX[i], bodyY, textW[i], lineSpacing + lineHeight, txFont, txMetrics, rmFont, rmMetrics);
+                    bodyY += paraSpacing - lineSpacing;
+                }
+                rowTop += slot;
+                continue;
+            }
+            int textY = rowTop + (slot - visible[i]) / 2;
+            for (Paragraph pg : paragraphs.get(i)) {
+                textY += pg.drawPieces(g, textX[i], textY, textW[i], lineSpacing + lineHeight, txFont, txMetrics, rmFont, rmMetrics);
+                textY += paraSpacing - lineSpacing;
+            }
+
+            if (hasBadgeBox(row)) {
+                drawRowBadge(g, row, badgeColors, frameColors, x - badgeOverhang, centerY, badgeWidth, badgeHeight, badgeGap, badgeFontSize);
+            }
+            if (row.pt != null) {
+                if (row.isStation) {
+                    // the P/T box of a Station level: black with white text and the color of the card as outline
+                    drawRowBox(g, row.pt, false, false, darkColors, frameColors[0], Color.WHITE,
+                            ptRight - PT_BOX_WIDTH, centerY, PT_BOX_WIDTH, badgeHeight);
+                } else {
+                    drawRowBox(g, row.pt, false, false, badgeColors, Color.BLACK, Color.BLACK,
+                            ptRight - PT_BOX_WIDTH, centerY, PT_BOX_WIDTH, badgeHeight);
+                }
+            }
+            rowTop += slot;
+        }
+        g.setColor(Color.BLACK);
+    }
+
+    /**
+     * Draws a box with text, vertically centered on centerY: a circle for the threshold of a Station level, a
+     * square with small corners for a chapter of a Saga, otherwise a rounded box like the P/T box of a card.
+     */
+    private static void drawRowBox(Graphics2D g, String text, boolean circle, boolean square, Color[] fill, Color outline, Color textColor,
+                                   int x, int centerY, int w, int h) {
+        drawRowBox(g, text, circle, square, fill, outline, textColor, x, centerY, w, h, 0);
+    }
+
+    /** @param fontSize the size of the text, or 0 for the size of the P/T box, made smaller if the text does not fit */
+    private static void drawRowBox(Graphics2D g, String text, boolean circle, boolean square, Color[] fill, Color outline, Color textColor,
+                                   int x, int centerY, int w, int h, int fontSize) {
+        final int top = centerY - h / 2;
+        g.setStroke(new BasicStroke(BOX_LINE_THICKNESS));
+        int maxTextWidth;
+        if (circle) {
+            int d = Math.min(w, h);
+            int left = x + (w - d) / 2;
+            if (fill.length == 1) {
+                g.setColor(fill[0]);
+                g.fillOval(left, top, d, d);
+            } else {
+                Shape oldClip = g.getClip();
+                g.setClip(new Ellipse2D.Float(left, top, d, d));
+                fillColorBackground(g, fill, left, top, d, d);
+                g.setClip(oldClip);
+            }
+            g.setColor(outline);
+            g.drawOval(left, top, d, d);
+            maxTextWidth = Math.round(d * 0.75f);
+        } else {
+            int arcWidth = square ? h / 6 : h / 3;
+            int arcHeight = square ? h / 6 : h;
+            fillRoundColorBackground(g, fill, x, top, w, h, arcWidth, arcHeight);
+            g.setColor(outline);
+            g.drawRoundRect(x, top, w, h, arcWidth, arcHeight);
+            maxTextWidth = Math.round(w * 0.85f);
+        }
+
+        int size = fontSize > 0 ? fontSize : PT_SIZE;
+        Font font = getFontBySize(PT_FONT, size);
+        FontMetrics metrics = g.getFontMetrics(font);
+        while (fontSize <= 0 && metrics.stringWidth(text) > maxTextWidth && size > 8) {
+            --size;
+            font = getFontBySize(PT_FONT, size);
+            metrics = g.getFontMetrics(font);
+        }
+        g.setFont(font);
+        g.setColor(textColor);
+        g.drawString(text, x + (w - metrics.stringWidth(text)) / 2, centerY + (metrics.getAscent() - metrics.getDescent()) / 2);
     }
 
     private static void drawPTBox(Graphics2D g, CardStateView state, String ptOverride, Color[] colors, int x, int y, int w, int h) {
@@ -1072,7 +1366,7 @@ public class FCardImageRenderer {
         }
 
         public int drawPieces(Graphics2D g, int x, int y, int width, int lineHeight,
-                Font txFont, FontMetrics txMetrics, Font rmFont, FontMetrics rmMetrics) {
+                              Font txFont, FontMetrics txMetrics, Font rmFont, FontMetrics rmMetrics) {
             int pos = 0;
             int lines = 1;
             for (Piece p : pieces) {

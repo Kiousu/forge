@@ -92,26 +92,14 @@ public final class FImageUtil {
         String imageKey = key;
         if (prefix.equals(ImageKeys.CARD_PREFIX)) {
             PaperCard card = ImageUtil.getPaperCardFromImageKey(key);
+            // An unresolved card key falls back to the standard image in CardZoomer.
+            if (card == null) {
+                return null;
+            }
             if (altState) {
                 imageKey = card.getCardAltImageKey();
             } else if (!specColor.isEmpty()) {
-                switch (specColor) {
-                    case "white":
-                        imageKey = card.getCardWSpecImageKey();
-                        break;
-                    case "blue":
-                        imageKey = card.getCardUSpecImageKey();
-                        break;
-                    case "black":
-                        imageKey = card.getCardBSpecImageKey();
-                        break;
-                    case "red":
-                        imageKey = card.getCardRSpecImageKey();
-                        break;
-                    case "green":
-                        imageKey = card.getCardGSpecImageKey();
-                        break;
-                }
+                imageKey = ImageUtil.getImageKey(card, specColor, true);
             } else {
                 imageKey = card.getCardImageKey();
             }

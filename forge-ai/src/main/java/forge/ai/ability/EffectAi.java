@@ -28,13 +28,12 @@ import forge.game.zone.MagicStack;
 import forge.game.zone.ZoneType;
 import forge.util.FileSection;
 import forge.util.MyRandom;
-import forge.util.TextUtil;
 import forge.util.collect.FCollectionView;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.Map;
+import java.util.Set;
 
 public class EffectAi extends SpellAbilityAi {
     @Override
@@ -108,9 +107,8 @@ public class EffectAi extends SpellAbilityAi {
 
                 if (currentAttackers.size() > possibleBlockers.size()) {
                     return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
-                } else {
-                    return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
                 }
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
             } else if (logic.equals("Fog")) {
                 FogAi fogAi = new FogAi();
                 if (!fogAi.canPlay(ai, sa).willingToPlay()) {
@@ -135,8 +133,10 @@ public class EffectAi extends SpellAbilityAi {
                             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
                         }
                     } else {
-                        List<Card> list = game.getCombat().getAttackers();
+                        Combat combat = game.getCombat();
+                        List<Card> list = combat.getAttackers();
                         list = CardLists.getTargetableCards(list, sa);
+                        list = CardLists.filter(list, c -> ai.equals(combat.getDefenderPlayerByAttacker(c)));
                         Card target = ComputerUtilCard.getBestCreatureAI(list);
                         if (target == null) {
                             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
@@ -150,12 +150,42 @@ public class EffectAi extends SpellAbilityAi {
                     return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
                 }
                 randomReturn = true;
+            } else if (logic.equals("SecretTunnel")) {
+                randomReturn = false;
+                if (phase.is(PhaseType.COMBAT_BEGIN, ai)) {
+                    for (String s : CardFactoryUtil.getMostProminentCreatureType(ai.getCreaturesInPlay())) {
+                        CardCollection typedCards = CardLists.filter(ai.getCreaturesInPlay(), CardPredicates.isType(s));
+                        if (typedCards.size() >= 2) {
+                            Card tgt1 = typedCards.get(0);
+                            Card tgt2 = typedCards.get(1);
+                            if (ComputerUtilCard.doesCreatureAttackAI(ai, tgt1) || ComputerUtilCard.doesCreatureAttackAI(ai, tgt2)) {
+                                sa.getTargets().add(tgt1);
+                                sa.getTargets().add(tgt2);
+                                randomReturn = true;
+                                break;
+                            }
+                        }
+                    }
+                }
             } else if (logic.equals("WillCastCreature") && ai.isAI()) {
                 AiController aic = ((PlayerControllerAi) ai.getController()).getAi();
                 SpellAbility saCreature = aic.predictSpellToCastInMain2(ApiType.PermanentNoncreature);
                 randomReturn = saCreature != null;
             } else if (logic.equals("Always")) {
                 randomReturn = true;
+            } else if (logic.equals("CombatDamageToughness")) {
+                // The Kingpin of Crime: pay life when the attackers that deal damage equal to their toughness add real damage (#10922)
+                final forge.game.combat.Combat combat = game.getCombat();
+                if (combat == null || ai.getLife() <= 8) {
+                    return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                }
+                int extra = 0;
+                for (final Card atk : combat.getAttackers()) {
+                    if (atk.getController().equals(ai) && atk.getNetPower() < atk.getNetToughness()) {
+                        extra += atk.getNetToughness() - atk.getNetPower();
+                    }
+                }
+                randomReturn = extra >= 3;
             } else if (logic.equals("Main1")) {
                 if (phase.getPhase().isBefore(PhaseType.MAIN1)) {
                     return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
@@ -219,7 +249,7 @@ public class EffectAi extends SpellAbilityAi {
                 final SpellAbility saTop = game.getStack().peekAbility();
                 final Card host = saTop.getHostCard();
                 if (saTop.getActivatingPlayer() != ai // from opponent
-                        && host.canDamagePrevented(false) // no prevent damage
+                        && host.canDamagePrevented(null, false) // no prevent damage
                         && (host.isInstant() || host.isSorcery())
                         && !host.hasKeyword("Prevent all damage that would be dealt by CARDNAME.")) { // valid target
                     final ApiType type = saTop.getApi();
@@ -292,6 +322,47 @@ public class EffectAi extends SpellAbilityAi {
                 if (!options.isEmpty() && phase.isPlayerTurn(ai) && phase.getPhase().isBefore(PhaseType.COMBAT_DECLARE_BLOCKERS)) {
                     sa.getTargets().add(ComputerUtilCard.getBestCreatureAI(options));
                     return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+                }
+                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+            } else if (logic.equals("MakeUnblockable")) {
+                if (ai.getOpponents().getCreaturesInPlay().isEmpty()) {
+                    return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
+                }
+                sa.resetTargets();
+                CardCollection options = new CardCollection(CardUtil.getValidCardsToTarget(sa));
+                options = CardLists.filterControlledBy(options, ai);
+                options = CardLists.filter(options, CombatUtil::canAttack);
+                if (sa.getPayCosts().hasTapCost()) {
+                    options.remove(sa.getHostCard());
+                }
+                if (options.isEmpty()) {
+                    return new AiAbilityDecision(0, AiPlayDecision.AnotherTime);
+                }
+                if (phase.is(PhaseType.MAIN1, ai)) {
+                    int predictedLife = ai.getLife();
+                    if (ai.canLoseLife() && !ai.cantLoseForZeroOrLessLife()) {
+                        predictedLife = ComputerUtil.predictNextCombatsRemainingLife(ai, false, false, 0, options);
+                    }
+                    ComputerUtilCard.sortByEvaluateCreature(options);
+                    for (Card card : options) {
+                        if (!CombatUtil.canBeBlocked(card, ai.getOpponents().getCreaturesInPlay(), phase.getCombat())) {
+                            continue;
+                        }
+                        if (card.getNetPower() >= ai.getWeakestOpponent().getLife() && ai.getWeakestOpponent().canLoseLife() && !ai.getWeakestOpponent().cantLoseForZeroOrLessLife()) {
+                            // try to finish off the opponent with an unblockable creature
+                            sa.getTargets().add(card);
+                            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+                        }
+                        final Card copy = CardCopyService.getLKICopy(card);
+                        String cantBeBlocked = "Mode$ CantBlockBy | ValidAttacker$ Creature.Self";
+                        copy.addStaticAbility(cantBeBlocked);
+                        copy.setSickness(false); // for some reason is copied as if having summoning sickness
+                        // TODO: also check the case where the AI would attack with the creature but it will be traded, to avoid trading unfavorably?
+                        if (predictedLife > 0 && ComputerUtilCard.doesSpecifiedCreatureAttackAI(ai, copy) && !ComputerUtilCard.doesCreatureAttackAI(ai, card)) {
+                            sa.getTargets().add(card);
+                            return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+                        }
+                    }
                 }
                 return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
             } else if (logic.equals("Burn")) {
@@ -479,13 +550,9 @@ public class EffectAi extends SpellAbilityAi {
                     return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
                 }
 
-                List<Card> oppCreatures = CardLists.filterAsList(list, c -> {
-                    return c.isCreature() && c.getController().isOpponentOf(ai);
-                });
+                List<Card> oppCreatures = CardLists.filterAsList(list, c -> c.isCreature() && c.getController().isOpponentOf(ai));
 
-                List<Card> oppWithAbilities = CardLists.filterAsList(list, c -> {
-                    return !c.isCreature() && c.getController().isOpponentOf(ai) && c.getSpellAbilities().anyMatch(SpellAbility::isActivatedAbility);
-                });
+                List<Card> oppWithAbilities = CardLists.filterAsList(list, c -> !c.isCreature() && c.getController().isOpponentOf(ai) && c.getSpellAbilities().anyMatch(SpellAbility::isActivatedAbility));
 
                 if (cantAttack || cantBlock) {
                     if (oppCreatures.isEmpty()) {
@@ -526,12 +593,11 @@ public class EffectAi extends SpellAbilityAi {
                         if (!sa.isMinTargetChosen() || sa.isZeroTargets()) {
                             sa.resetTargets();
                             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
-                        } else {
-                            if (!ComputerUtil.shouldCastLessThanMax(ai, sa.getHostCard())) {
-                                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
-                            }
-                            break;
                         }
+                        if (!ComputerUtil.shouldCastLessThanMax(ai, sa.getHostCard())) {
+                            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                        }
+                        break;
                     }
 
                     list.remove(choice);
@@ -670,19 +736,6 @@ public class EffectAi extends SpellAbilityAi {
                 }
                 String valid = subAbility.getParamOrDefault("ValidCards", "");
 
-                // Ugh. If calculateAmount needs to be called with DestroyAll it _needs_
-                // to use the X variable
-                // We really need a better solution to this
-                if (valid.contains("X")) {
-                    valid = TextUtil.fastReplace(valid,
-                            "X", Integer.toString(AbilityUtils.calculateAmount(subAbility.getHostCard(), "X", subAbility)));
-                }
-
-                // host card is valid
-                if (host.isValid(valid.split(","), subAbility.getActivatingPlayer(), subAbility.getHostCard(), subAbility)) {
-                    return true;
-                }
-                // failed to check via valid, need to pass through the filterList method
                 CardCollectionView list = game.getCardsIn(ZoneType.Battlefield);
 
                 if (subAbility.usesTargeting()) {
@@ -801,6 +854,9 @@ public class EffectAi extends SpellAbilityAi {
     @Override
     public boolean willPayUnlessCost(Player payer, SpellAbility sa, Cost cost, boolean alreadyPaid, FCollectionView<Player> payers) {
         final String aiLogic = sa.getParam("UnlessAI");
+        if ("AttackTaxDraw".equals(aiLogic) && !AttackRestrictionDeal.worthTaking(payer, sa.getHostCard().getController())) {
+            return false; // Willie Lumpkin: the card is not worth an attack it wants to make
+        }
         if ("WillAttack".equals(aiLogic)) {
             // TODO use AiController::getPredictedCombat
             AiAttackController aiAtk = new AiAttackController(payer);

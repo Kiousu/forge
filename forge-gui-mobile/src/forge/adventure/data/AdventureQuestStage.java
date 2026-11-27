@@ -59,6 +59,7 @@ public class AdventureQuestStage implements Serializable {
     private transient List<Integer> _parsedPrerequisiteNames;
     private transient List<PointOfInterest> validPOIs;
     public boolean allowInactivePOI = false;
+    public boolean unseen; // status changed since the quest log last showed this quest
 
     public UUID stageID;
 
@@ -78,6 +79,7 @@ public class AdventureQuestStage implements Serializable {
             }
         }
         status = ACTIVE;
+        unseen = true;
     }
 
     public AdventureQuestController.QuestStatus getStatus() {
@@ -205,6 +207,7 @@ public class AdventureQuestStage implements Serializable {
 
     public AdventureQuestStage(AdventureQuestStage other) {
         this.status = other.status;
+        this.unseen = other.unseen;
         this.prologueDisplayed = other.prologueDisplayed;
         this.prologue = new DialogData(other.prologue);
         this.epilogueDisplayed = other.epilogueDisplayed;
@@ -266,6 +269,19 @@ public class AdventureQuestStage implements Serializable {
     }
 
     public AdventureQuestController.QuestStatus handleEvent(AdventureQuestEvent event) {
+        boolean wasComplete = status == COMPLETE;
+        updateStatus(event);
+        if (!wasComplete && status == COMPLETE)
+            unseen = true;
+        return status;
+    }
+
+    private AdventureQuestController.QuestStatus updateStatus(AdventureQuestEvent event) {
+        if (objective == Fetch && hasRequiredFetchItems()) {
+            status = COMPLETE;
+            return status;
+        }
+
         if (!checkIfTargetLocation(event.poi))
             return status;
 
@@ -378,5 +394,23 @@ public class AdventureQuestStage implements Serializable {
                 break;
         }
         return status;
+    }
+
+    public boolean hasRequiredFetchItems() {
+        if (objective != Fetch || itemNames == null || itemNames.isEmpty()) {
+            return false;
+        }
+
+        int owned = 0;
+        for (String itemName : itemNames) {
+            if (itemName == null || itemName.isEmpty()) {
+                continue;
+            }
+            owned += Current.player().countItem(itemName);
+            if (owned >= count1) {
+                return true;
+            }
+        }
+        return false;
     }
 }

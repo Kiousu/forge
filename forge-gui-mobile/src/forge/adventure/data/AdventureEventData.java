@@ -7,20 +7,27 @@ import forge.adventure.character.EnemySprite;
 import forge.adventure.pointofintrest.PointOfInterestChanges;
 import forge.adventure.scene.RewardScene;
 import forge.adventure.util.AdventureEventController;
+import forge.adventure.util.AdventureOverrides;
+import forge.adventure.util.CardUtil;
 import forge.adventure.util.Config;
 import forge.adventure.util.Current;
 import forge.adventure.util.Reward;
 import forge.card.CardEdition;
-import forge.card.PrintSheet;
+import forge.deck.CardPool;
 import forge.deck.Deck;
+import forge.deck.DeckSection;
 import forge.game.GameType;
 import forge.gamemodes.limited.BoosterDraft;
 import forge.gamemodes.limited.LimitedPlayer;
 import forge.gamemodes.limited.LimitedPoolType;
+import forge.gamemodes.limited.SealedDeckBuilder;
+import forge.item.SealedTemplate;
+import forge.item.generation.IUnOpenedProduct;
 import forge.model.CardBlock;
 import forge.model.FModel;
 import forge.util.Aggregates;
 import forge.util.IterableUtil;
+import forge.util.Localizer;
 import forge.util.MyRandom;
 import forge.util.StreamUtil;
 
@@ -48,7 +55,7 @@ public class AdventureEventData implements Serializable {
     public AdventureEventController.EventFormat format;
     private transient Random random = new Random();
     public Deck registeredDeck;
-    public Deck draftedDeck; //Copy of registered before basic lands are added for event reward purposes
+    public Deck rewardDeck; //Copy of registered before basic lands are added for event reward purposes
     public List<Deck> jumpstartBoosters = new ArrayList<>();
     public boolean isDraftComplete = false;
     public String description = "";
@@ -114,6 +121,8 @@ public class AdventureEventData implements Serializable {
         cardBlockName = cardBlock.getName();
         if (format == AdventureEventController.EventFormat.Draft) {
             setupDraftRewards();
+        } else if (format == AdventureEventController.EventFormat.Sealed) {
+            setupSealedRewards();
         } else if (format == AdventureEventController.EventFormat.Jumpstart) {
             jumpstartBoosters = AdventureEventController.instance().getJumpstartBoosters(cardBlock, JUMPSTART_TO_PICK_FROM);
             packConfiguration = new String[]{cardBlock.getLandSet().getCode(), cardBlock.getLandSet().getCode(), cardBlock.getLandSet().getCode()};
@@ -137,7 +146,7 @@ public class AdventureEventData implements Serializable {
 
     public CardBlock getCardBlock() {
         if (cardBlock == null) {
-            cardBlock = FModel.getBlocks().get(cardBlockName);
+            cardBlock = AdventureOverrides.instance().getBlock(cardBlockName);
         }
         return cardBlock;
     }
@@ -149,9 +158,12 @@ public class AdventureEventData implements Serializable {
         Random placeholder = MyRandom.getRandom();
         MyRandom.setRandom(getEventRandom());
         if (draft == null && (eventStatus == AdventureEventController.EventStatus.Available || eventStatus == AdventureEventController.EventStatus.Entered)) {
-            draft = BoosterDraft.createDraft(LimitedPoolType.Block, getCardBlock(), packConfiguration, participants.length);
-            registeredDeck = draft.getHumanPlayer().getDeck();
-            assignPlayerNames(draft);
+            CardBlock block = getCardBlock();
+            CardUtil.withRestrictedAwareBoosterResolver(block, () -> {
+                draft = BoosterDraft.createDraft(LimitedPoolType.Block, block, packConfiguration, participants.length);
+                registeredDeck = draft.getHumanPlayer().getDeck();
+                assignPlayerNames(draft);
+            });
         }
         if (packConfiguration == null) {
             packConfiguration = getBoosterConfiguration(getCardBlock());
@@ -162,10 +174,9 @@ public class AdventureEventData implements Serializable {
 
     private static CardBlock pickCardBlockByFormat(AdventureEventController.EventFormat format) {
         return switch (format) {
-            case Draft -> pickWeightedCardBlock();
+            case Draft, Sealed -> pickWeightedCardBlock();
             case Jumpstart -> pickJumpstartCardBlock();
             case Constructed -> null;
-            case Sealed -> null;
         };
     }
 
@@ -175,6 +186,10 @@ public class AdventureEventData implements Serializable {
     private static final Predicate<CardEdition> filterStandard = FModel.getFormats().getStandard().editionLegalPredicate;
 
     public static Predicate<CardEdition> selectSetPool() {
+        if (Config.instance().getConfigData().vintageOnlyEditions) {
+            return filterVintage;
+        }
+
         final int rollD100 = MyRandom.getRandom().nextInt(100);
         Predicate<CardEdition> rolledFilter;
         if (rollD100 < 30) {
@@ -189,8 +204,6 @@ public class AdventureEventData implements Serializable {
         }
         return rolledFilter;
     }
-
-    private static final Set<String> POWER_NINE = Set.of("Black Lotus", "Mox Emerald", "Mox Pearl", "Mox Ruby", "Mox Sapphire", "Mox Jet", "Ancestral Recall", "Timetwister", "Time Walk");
 
     private static CardBlock pickWeightedCardBlock() {
         CardEdition.Collection editions = FModel.getMagicDb().getEditions();
@@ -223,6 +236,10 @@ public class AdventureEventData implements Serializable {
             if(editions.stream().anyMatch(setPoolFilter))
                 filter = filter.and(setPoolFilter);
         }
+        if (Config.instance().appliesUserExclusions()) {
+            Set<String> excluded = Config.instance().getExcludedEditionCodes();
+            filter = filter.and(q -> !excluded.contains(q.getCode()));
+        }
 
         List<CardEdition> allEditions = new ArrayList<>();
         StreamUtil.stream(editions)
@@ -237,7 +254,7 @@ public class AdventureEventData implements Serializable {
 
     public static List<CardBlock> getValidDraftBlocks(List<CardEdition> validEditions) {
         List<CardBlock> legalBlocks = new ArrayList<>();
-        for (CardBlock b : FModel.getBlocks()) { // for each block
+        for (CardBlock b : AdventureOverrides.instance().allBlocks()) { // for each block
             if (b.getSets().isEmpty() || (b.getCntBoostersDraft() < 1))
                 continue;
             if (!isValidDraftBlock(b, validEditions))
@@ -253,19 +270,14 @@ public class AdventureEventData implements Serializable {
                 return false;
             if (!c.hasBoosterTemplate())
                 return false;
-            if(c.getBoosterTemplate().getNumberOfCardsExpected() <= 11)
+            if(c.getBoosterTemplate().getNumberOfCardsExpected() <= 7)
                 return false;
-            for (PrintSheet ps : c.getPrintSheetsBySection()) {
-                //exclude block with sets containing P9 cards.
-                if(!Collections.disjoint(ps.toNameLookup().keySet(), POWER_NINE))
-                    return false;
-            }
         }
         return true;
     }
 
     private static CardBlock pickJumpstartCardBlock() {
-        Iterable<CardBlock> src = FModel.getBlocks(); //all blocks
+        Iterable<CardBlock> src = AdventureOverrides.instance().allBlocks(); //all blocks
         List<CardBlock> legalBlocks = new ArrayList<>();
         ConfigData configData = Config.instance().getConfigData();
         if (configData.allowedJumpstart != null) {
@@ -300,6 +312,101 @@ public class AdventureEventData implements Serializable {
         return legalBlocks.isEmpty() ? null : Aggregates.random(legalBlocks);
     }
 
+    /**
+     * Opens the player's boosters and stores the result as the registered deck's sideboard.
+     * The opponents' pools and decks are deliberately not built here: building an AI deck is by far the most
+     * expensive part of a sealed event (especially for sets with a lot of tokens/deck hints) and only the next
+     * opponent's deck is ever needed. See {@link #generateOpponentDeck(AdventureEventParticipant)}.
+     */
+    public void generateSealedPool() {
+        //cardBlock is transient, so it is null for an event that was loaded from a save.
+        CardBlock block = getCardBlock();
+        if (block == null) return;
+
+        try {
+            // Open all boosters; restricted cards are excluded from non-meta packs.
+            CardPool humanPool = new CardPool();
+
+            for (String setCode : packConfiguration) {
+                IUnOpenedProduct booster = openSealedBooster(block, setCode);
+                if (booster == null) {
+                    continue;
+                }
+                humanPool.addAllFlat(booster.get());
+            }
+
+            if (humanPool.isEmpty()) return;
+
+            // Store the pool in sideboard
+            registeredDeck = new Deck();
+            registeredDeck.getOrCreate(DeckSection.Sideboard).addAll(humanPool);
+            registeredDeck.setName("Sealed Pool - " + cardBlockName);
+
+            // Store the reward deck consisting of every card in the opened sealed boosters
+            rewardDeck = new Deck();
+            rewardDeck.getOrCreate(DeckSection.Main).addAll(humanPool);
+            rewardDeck.setName("Sealed Pool Cards");
+
+            eventStatus = AdventureEventController.EventStatus.Entered;
+
+        } catch (Exception e) {
+            System.err.println("Error generating Sealed pool: " + e.getMessage());
+        }
+    }
+
+    /**
+     * True if this is a sealed event and the given opponent has no deck yet, i.e. {@link #generateOpponentDeck}
+     * still has work to do. Events saved by earlier versions already have all opponent decks and return false.
+     */
+    public boolean needsOpponentDeck(AdventureEventParticipant participant) {
+        return format == AdventureEventController.EventFormat.Sealed
+                && participant != null
+                && !(participant instanceof AdventureEventHuman)
+                && participant.getDeck() == null;
+    }
+
+    /**
+     * Opens a fresh set of boosters for one sealed opponent and builds their deck from it. This is slow, so callers
+     * should run it off the render thread; it is a no-op if the opponent already has a deck.
+     */
+    public void generateOpponentDeck(AdventureEventParticipant participant) {
+        if (!needsOpponentDeck(participant)) return;
+        CardBlock block = getCardBlock();
+        if (block == null || packConfiguration == null) return;
+
+        try {
+            CardPool aiPool = new CardPool();
+            for (String setCode : packConfiguration) {
+                IUnOpenedProduct booster = openSealedBooster(block, setCode);
+                if (booster == null) {
+                    continue;
+                }
+                aiPool.addAllFlat(booster.get());
+            }
+
+            if (aiPool.isEmpty()) return;
+
+            SealedDeckBuilder deckBuilder = new SealedDeckBuilder(aiPool.toFlatList());
+            String landSet = block.getLandSet() != null ? block.getLandSet().getCode() : null;
+            participant.setDeck(deckBuilder.buildDeck(landSet));
+        } catch (Exception e) {
+            System.err.println("Error generating Sealed opponent deck: " + e.getMessage());
+        }
+    }
+
+    private IUnOpenedProduct openSealedBooster(CardBlock block, String setCode) {
+        for (String metaSetName : block.getMetaSetNames()) {
+            if (metaSetName.equals(setCode)) {
+                return block.getBooster(setCode);
+            }
+        }
+        SealedTemplate template = AdventureOverrides.instance().getBoosterTemplate(setCode);
+        if (template == null) {
+            return null;
+        }
+        return CardUtil.createRestrictedAwareBooster(template);
+    }
+
     private void setupDraftRewards() {
         //Below all to be fully generated in later release
         rewardPacks = getRewardPacks(3);
@@ -324,6 +431,33 @@ public class AdventureEventData implements Serializable {
             r2.itemRewards = new String[]{"Challenge Coin"};
             rewards[2] = r2;
         }
+    }
+
+    private void setupSealedRewards() {
+        packConfiguration = getBoosterConfiguration(cardBlock);
+
+        rewardPacks = getRewardPacks(3);
+        rewards = new AdventureEventReward[4];
+
+        AdventureEventReward r0 = new AdventureEventReward();
+        AdventureEventReward r1 = new AdventureEventReward();
+        AdventureEventReward r2 = new AdventureEventReward();
+        AdventureEventReward r3 = new AdventureEventReward();
+        r0.minWins = 0;
+        r0.maxWins = 0;
+        r0.cardRewards = new Deck[]{rewardPacks[0]};
+        rewards[0] = r0;
+        r1.minWins = 1;
+        r1.maxWins = 3;
+        r1.cardRewards = new Deck[]{rewardPacks[1], rewardPacks[2]};
+        rewards[1] = r1;
+        r2.minWins = 2;
+        r2.maxWins = 3;
+        r2.itemRewards = new String[]{"Silver Challenge Coin"};
+        rewards[2] = r2;
+        r3.minWins = 3;
+        r3.maxWins = 3;
+        rewards[3] = r3;
     }
 
     private void setupJumpstartRewards() {
@@ -364,14 +498,29 @@ public class AdventureEventData implements Serializable {
     public String[] getBoosterConfiguration(CardBlock selectedBlock) {
         Random placeholder = MyRandom.getRandom();
         MyRandom.setRandom(getEventRandom());
-        String[] ret = new String[selectedBlock.getCntBoostersDraft()];
 
-        for (int i = 0; i < selectedBlock.getCntBoostersDraft(); i++) {
-            if (i < selectedBlock.getNumberSets())
-                ret[i] = selectedBlock.getSets().get(i).getCode();
-            else
-                ret[i] = Aggregates.random(selectedBlock.getSets()).getCode();
+        int numBoosters;
+        String[] ret;
+
+        if (format == AdventureEventController.EventFormat.Sealed) {
+            numBoosters = selectedBlock.getCntBoostersSealed();
+            ret = new String[numBoosters];
+
+            for (int i = 0; i < numBoosters; i++) {
+                ret[i] = selectedBlock.getSets().get(i % selectedBlock.getNumberSets()).getCode();
+            }
+        } else {
+            numBoosters = selectedBlock.getCntBoostersDraft();
+            ret = new String[numBoosters];
+
+            for (int i = 0; i < numBoosters; i++) {
+                if (i < selectedBlock.getNumberSets())
+                    ret[i] = selectedBlock.getSets().get(i).getCode();
+                else
+                    ret[i] = Aggregates.random(selectedBlock.getSets()).getCode();
+            }
         }
+
         MyRandom.setRandom(placeholder);
         return ret;
     }
@@ -606,9 +755,18 @@ public class AdventureEventData implements Serializable {
             rewards[3] = new AdventureEventReward();
             rewards[3].minWins = 3;
             rewards[3].maxWins = 3;
-            draftedDeck.setName("Drafted Deck");
-            draftedDeck.setComment("Prize for placing 1st overall in draft event");
-            rewards[3].cardRewards = new Deck[]{draftedDeck};
+            rewardDeck.setName("Drafted Deck");
+            rewardDeck.setComment(Forge.getLocalizer().getMessage("advPrizeDraftFirst"));
+            rewards[3].cardRewards = new Deck[]{rewardDeck};
+
+        } else if (format == AdventureEventController.EventFormat.Sealed) {
+
+            rewards[3] = new AdventureEventReward();
+            rewards[3].minWins = 3;
+            rewards[3].maxWins = 3;
+            rewardDeck.setName("Sealed Card Pool");
+            rewardDeck.setComment(Forge.getLocalizer().getMessage("advPrizeSealedFirst"));
+            rewards[3].cardRewards = new Deck[]{rewardDeck};
 
         } else if (format == AdventureEventController.EventFormat.Jumpstart) {
 
@@ -646,7 +804,7 @@ public class AdventureEventData implements Serializable {
             }
         }
         if (ret.size > 0) {
-            RewardScene.instance().loadRewards(ret, RewardScene.Type.Loot, null);
+            RewardScene.instance().loadRewards(ret, RewardScene.Type.EventReward, null);
             Forge.switchScene(RewardScene.instance());
         }
 
@@ -708,9 +866,10 @@ public class AdventureEventData implements Serializable {
     }
 
     public String getDescription(PointOfInterestChanges changes) {
+        Localizer localizer = Forge.getLocalizer();
         float townPriceModifier = changes == null ? 1f : changes.getTownPriceModifier();
         if (format == AdventureEventController.EventFormat.Draft) {
-            description = "Event Type: Booster Draft\n";
+            description = localizer.getMessage("advEventTypeBoosterDraft");
             description += "Block: " + getCardBlock() + "\n";
             description += "Boosters: " + String.join(", ", packConfiguration) + "\n";
             description += "Competition Style: " + participants.length + " players, matches played as best of " + eventRules.gamesPerMatch + ", " + (eventRules.getPairingDescription()) + "\n\n";
@@ -742,8 +901,33 @@ public class AdventureEventData implements Serializable {
             } else {
                 description += "\n";
             }
-            description += "Prizes\n3 round wins: 500 gold\n2 round wins: 200 gold\n1 round win: 100 gold\n";
-            description += "Participating in this event will award a valueless copy of each card in your Jumpstart deck.";
+            description += localizer.getMessage("advDraftPrizesDesc");
+            description += localizer.getMessage("advJumpstartParticipationPrize");
+        } else if (format == AdventureEventController.EventFormat.Sealed) {
+            description = "Event Type: Sealed Deck\n";
+            description += "Block: " + getCardBlock() + "\n";
+            description += "Boosters: " + packConfiguration.length + " Packs (" +
+                    String.join(", ", packConfiguration) + ")\n";
+            description += "Competition Style: " + participants.length + " players, matches played as best of " +
+                    eventRules.gamesPerMatch + ", " + (eventRules.getPairingDescription()) + "\n\n";
+
+            if (eventStatus == AdventureEventController.EventStatus.Available) {
+                description += String.format("Pay 1 Entry Fee\n- Gold %d[][+Gold][BLACK]\n- Mana Shards %d[][+Shards][BLACK]\n",
+                        Math.round(eventRules.goldToEnter * townPriceModifier),
+                        Math.round(eventRules.shardsToEnter * townPriceModifier));
+
+                if (eventRules.acceptsSilverChallengeCoin) {
+                    description += "- Silver Challenge Coin [][+SilverChallengeCoin][BLACK]\n\n";
+                } else {
+                    description += "\n";
+                }
+            }
+
+            description += "Prizes\n";
+            description += localizer.getMessage("advSealedChampionPrize", packConfiguration.length);
+            description += "2+ wins: Silver Challenge Coin\n";
+            description += String.format("1+ wins: %s Booster, %s Booster\n", rewardPacks[1].getComment(), rewardPacks[2].getComment());
+            description += String.format("0 wins: %s Booster", rewardPacks[0].getComment());
         }
         return description;
     }
@@ -780,7 +964,7 @@ public class AdventureEventData implements Serializable {
         public String getName() {
             EnemyData enemyData = WorldData.getEnemy(enemyDataName);
             if (enemyData != null)
-                return enemyData.getName();
+                return enemyData.getDisplayName();
             return "";
         }
 
@@ -882,6 +1066,15 @@ public class AdventureEventData implements Serializable {
                     acceptsBronzeChallengeCoin = false;
                     baseGoldEntry = 3000;
                     baseShardEntry = 50;
+                    startingLife = 20;
+                    allowsAddBasicLands = true;
+                    break;
+                case Sealed:
+                    acceptsChallengeCoin = false;
+                    acceptsSilverChallengeCoin = true;
+                    acceptsBronzeChallengeCoin = false;
+                    baseGoldEntry = 6000;
+                    baseShardEntry = 100;
                     startingLife = 20;
                     allowsAddBasicLands = true;
                     break;

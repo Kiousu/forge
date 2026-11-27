@@ -1,6 +1,5 @@
 package forge.gamemodes.quest;
 
-import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 import forge.LobbyPlayer;
 import forge.card.CardEdition;
@@ -36,6 +35,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map.Entry;
+import java.util.stream.Collectors;
 
 public class QuestWinLoseController {
     private final GameView lastGame;
@@ -98,13 +98,19 @@ public class QuestWinLoseController {
                 // Won/lost cards should already be calculated (even in a draw)
                 final GameOutcome.AnteResult anteResult = lastGame.getAnteResult(questPlayer);
                 if (anteResult != null) {
+                    List<PaperCard> wonCards = null;
                     if (anteResult.wonCards != null) {
-                        qc.getCards().addAllCards(anteResult.wonCards);
+                        // an opponent's deck keeps the cards the player hides, so one can be won by ante
+                        wonCards = anteResult.wonCards.stream()
+                                .filter(card -> !FModel.getMagicDb().isHidden(card)).collect(Collectors.toList());
+                        qc.getCards().addAllCards(wonCards);
+                        if (wonCards.size() < anteResult.wonCards.size())
+                            showRewardsChangedByExclusions();
                     }
                     if (anteResult.lostCards != null) {
                         qc.getCards().loseCards(anteResult.lostCards);
                     }
-                    anteReport(anteResult.wonCards, anteResult.lostCards);
+                    anteReport(wonCards, anteResult.lostCards);
                 }
             }
 
@@ -160,6 +166,11 @@ public class QuestWinLoseController {
                 }
             }
         });
+    }
+
+    private void showRewardsChangedByExclusions() {
+        view.showMessage(Localizer.getInstance().getMessage("lblRewardsChangedByExclusions"),
+                Localizer.getInstance().getMessage("lblExcludedSets"), FSkinProp.ICO_QUEST_NOTES);
     }
 
     private void anteReport(final List<PaperCard> cardsWon, final List<PaperCard> cardsLost) {
@@ -507,7 +518,6 @@ public class QuestWinLoseController {
 
         String title;
         if (qData.getFormat() == null) {
-
             final List<GameFormat> formats = new ArrayList<>();
             final String preferredFormat = FModel.getQuestPreferences().getPref(QPref.BOOSTER_FORMAT);
 
@@ -528,9 +538,7 @@ public class QuestWinLoseController {
             qData.getCards().addAllCards(cardsWon);
 
             title = Localizer.getInstance().getMessage("lblBonusFormatBoosterPack", selected.getName());
-
         } else {
-
             final List<String> sets = new ArrayList<>();
 
             for (final SealedTemplate bd : FModel.getMagicDb().getBoosters()) {
@@ -575,7 +583,7 @@ public class QuestWinLoseController {
             final CardEdition chooseEd = SGuiChoose.one(Localizer.getInstance().getMessage("lblChooseBonusBoosterSet"), options);
 
             if (customBooster) {
-                List<PaperCard> cards = FModel.getMagicDb().getCommonCards().getAllCards(PaperCardPredicates.printedInSet(chooseEd.getCode()));
+                List<PaperCard> cards = FModel.getQuest().getAllAllowedCards().filter(PaperCardPredicates.printedInSet(chooseEd.getCode())).collect(Collectors.toList());
                 final IUnOpenedProduct product = new UnOpenedProduct(getBoosterTemplate(), cards);
                 cardsWon = product.get();
             } else {
@@ -593,7 +601,6 @@ public class QuestWinLoseController {
 
             qData.getCards().addAllCards(cardsWon);
             title = Localizer.getInstance().getMessage("lblBonusSetBoosterPack", chooseEd.getName());
-
         }
 
         if (cardsWon != null) {
@@ -603,7 +610,7 @@ public class QuestWinLoseController {
     }
 
     private SealedTemplate getBoosterTemplate() {
-        return new SealedTemplate(ImmutableList.of(
+        return new SealedTemplate(List.of(
                 Pair.of(BoosterSlots.COMMON, FModel.getQuestPreferences().getPrefInt(QPref.BOOSTER_COMMONS)),
                 Pair.of(BoosterSlots.UNCOMMON, FModel.getQuestPreferences().getPrefInt(QPref.BOOSTER_UNCOMMONS)),
                 Pair.of(BoosterSlots.RARE_MYTHIC, FModel.getQuestPreferences().getPrefInt(QPref.BOOSTER_RARES))
@@ -647,10 +654,15 @@ public class QuestWinLoseController {
         }
 
         final List<PaperCard> cardsWon = new ArrayList<>();
+        boolean cardsLeftOut = false;
 
         for (final InventoryItem ii : itemsWon) {
-            if (ii instanceof PaperCard) {
-                cardsWon.add((PaperCard) ii);
+            if (ii instanceof PaperCard pc) {
+                // a fixed reward names its card, and a hidden card is still found by name
+                if (FModel.getMagicDb().isHidden(pc))
+                    cardsLeftOut = true;
+                else
+                    cardsWon.add(pc);
             }
             else if (ii instanceof TournamentPack || ii instanceof BoosterPack) {
                 final List<PaperCard> boosterCards = new ArrayList<>();
@@ -674,6 +686,9 @@ public class QuestWinLoseController {
                     cardsWon.add(chosenCard);
                 }
             }
+        }
+        if (cardsLeftOut) {
+            showRewardsChangedByExclusions();
         }
         if (!cardsWon.isEmpty()) {
             if (message == null) {

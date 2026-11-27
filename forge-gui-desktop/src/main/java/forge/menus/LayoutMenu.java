@@ -4,7 +4,6 @@ import java.awt.Cursor;
 import java.awt.Image;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
-import java.awt.event.MouseEvent;
 import java.util.Set;
 
 import javax.swing.ButtonGroup;
@@ -21,7 +20,6 @@ import forge.control.KeyboardShortcuts;
 import forge.gui.GuiChoose;
 import forge.gui.MouseUtil;
 import forge.gui.framework.FScreen;
-import forge.gui.framework.IVTopLevelUI;
 import forge.gui.framework.SLayoutIO;
 import forge.game.GameLogEntryType;
 import forge.game.GameLogVerbosity;
@@ -30,8 +28,12 @@ import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.localinstance.skin.FSkinProp;
 import forge.model.FModel;
 import forge.screens.match.VMatchUI;
+import forge.screens.match.views.VField;
+import forge.screens.match.views.VHand;
+import forge.view.arcane.FloatingZone;
 import forge.toolbox.FButton;
 import forge.toolbox.FCheckBox;
+import forge.toolbox.FOptionPane;
 import forge.toolbox.FScrollPane;
 import forge.toolbox.FSkin;
 import forge.toolbox.FSkin.SkinnedMenuItem;
@@ -42,59 +44,59 @@ import forge.view.FFrame;
 import forge.view.FView;
 
 /**
- * Returns a JMenu containing options associated with game screen layout.
- * <p>
- * Replicates options available in Dock tab.
+ * Returns a JMenu containing options associated with screen layout, theming,
+ * and panel/window options. Some entries are only shown on the match screen.
  */
 public final class LayoutMenu {
     public LayoutMenu() {
     }
 
-    private FScreen currentScreen;
     private static final ForgePreferences prefs = FModel.getPreferences();
-    private final boolean showIcons = false;
+    private static final Localizer localizer = Localizer.getInstance();
 
     public JMenu getMenu() {
-        currentScreen = Singletons.getControl().getCurrentScreen();
-        final Localizer localizer = Localizer.getInstance();
+        final FScreen currentScreen = Singletons.getControl().getCurrentScreen();
+        final boolean isMatch = currentScreen != null && currentScreen.isMatchScreen();
+        final boolean isHome = currentScreen == FScreen.HOME_SCREEN;
+
         final JMenu menu = new JMenu(localizer.getMessage("lblLayout"));
         menu.setMnemonic(KeyEvent.VK_L);
-        if (currentScreen != FScreen.HOME_SCREEN) {
+
+        if (!isHome) {
             menu.add(getMenu_FileOptions());
-            menu.add(getMenu_ViewOptions());
+            menu.add(getMenuItem_RevertLayout());
+            menu.add(getMenuItem_ResetMatchLayout());
+        }
+        if (!isHome) {
+            menu.addSeparator();
         }
         menu.add(getMenu_ThemeOptions());
-        menu.addSeparator();
+        if (isMatch) {
+            menu.add(getMenuItem_ShowBackgroundImage());
+        }
+
+        if (menu.getItemCount() > 0) {
+            menu.addSeparator();
+        }
         menu.add(getMenuItem_FullScreen());
         menu.add(getMenuItem_SetWindowSize());
-        if (currentScreen != FScreen.HOME_SCREEN) {
-            menu.add(getMenuItem_RevertLayout());
-        }
-        return menu;
-    }
 
-    private JMenu getMenu_ViewOptions() {
-        final Localizer localizer = Localizer.getInstance();
-        final JMenu menu = new JMenu(localizer.getMessage("lblView"));
-        menu.add(getMenuItem_ShowTabs());
-        if (currentScreen != null && currentScreen.isMatchScreen()) {
-            menu.add(getMenuItem_ShowBackgroundImage());
-
-            menu.addSeparator();
+        menu.addSeparator();
+        if (isMatch) {
+            menu.add(getMenu_HandOptions());
             menu.add(getMenu_LogPane());
+        }
+        menu.add(getMenuItem_ShowTabs());
+        menu.add(getMenuItem_NewCardCountInTab());
 
+        if (isMatch) {
             menu.addSeparator();
-            final JMenu layoutMenu = getMenu_MultiplayerFieldLayout();
-            final JMenu panelsMenu = getMenu_MultiplayerFieldPanels();
-            menu.add(getMenuItem_SortMultiplayerFields(layoutMenu, panelsMenu));
-            menu.add(layoutMenu);
-            menu.add(panelsMenu);
+            menu.add(getMenu_SortMultiplayerFields());
         }
         return menu;
     }
 
     private JMenu getMenu_FileOptions() {
-        final Localizer localizer = Localizer.getInstance();
         final JMenu menu = new JMenu(localizer.getMessage("lblFile"));
         menu.add(getMenuItem_OpenLayout());
         menu.add(getMenuItem_SaveLayout());
@@ -102,7 +104,6 @@ public final class LayoutMenu {
     }
 
     private static JMenu getMenu_ThemeOptions() {
-        final Localizer localizer = Localizer.getInstance();
         final JMenu menu = new JMenu(localizer.getMessage("lblTheme"));
         JRadioButtonMenuItem menuItem;
         final ButtonGroup group = new ButtonGroup();
@@ -127,8 +128,7 @@ public final class LayoutMenu {
     };
 
     private static JMenuItem getMenuItem_ShowBackgroundImage() {
-        final Localizer localizer = Localizer.getInstance();
-        final JCheckBoxMenuItem menuItem = new JCheckBoxMenuItem(localizer.getMessage("lblBackgroundImage"));
+        final JCheckBoxMenuItem menuItem = MenuUtil.createStayOpenCheckBox(localizer.getMessage("lblBackgroundImage"));
         menuItem.setState(prefs.getPrefBoolean(FPref.UI_MATCH_IMAGE_VISIBLE));
         menuItem.addActionListener(getShowBackgroundImageAction(menuItem));
         return menuItem;
@@ -148,48 +148,130 @@ public final class LayoutMenu {
                         FView.SINGLETON_INSTANCE.getPnlInsets().setForegroundImage(FSkin.getIcon(FSkinProp.BG_NIGHT), true);
                 }
             } else {
-                FView.SINGLETON_INSTANCE.getPnlInsets().setForegroundImage((Image)null);
+                FView.SINGLETON_INSTANCE.getPnlInsets().setForegroundImage((Image) null);
             }
             FView.SINGLETON_INSTANCE.getPnlInsets().repaint();
         };
     }
 
-    /** Creates a JCheckBoxMenuItem that stays open on click. */
-    private static JCheckBoxMenuItem createStayOpenCheckBox(final String text) {
-        return new JCheckBoxMenuItem(text) {
-            @Override
-            protected void processMouseEvent(final MouseEvent e) {
-                if (e.getID() == MouseEvent.MOUSE_RELEASED && contains(e.getPoint())) {
-                    doClick(0);
-                    setArmed(true);
-                } else {
-                    super.processMouseEvent(e);
-                }
+    private static JMenu getMenu_HandOptions() {
+        final JMenu menu = new JMenu(localizer.getMessage("lblHandPanel"));
+
+        // Order Hand by CMC and Color
+        final JCheckBoxMenuItem orderHandItem = MenuUtil.createStayOpenCheckBox(localizer.getMessage("nlOrderHand"));
+        orderHandItem.setState(prefs.getPrefBoolean(FPref.UI_ORDER_HAND));
+        orderHandItem.addActionListener(e -> {
+            prefs.setPref(FPref.UI_ORDER_HAND, orderHandItem.getState());
+            prefs.save();
+            refreshHandCards();
+            refreshHandLayout();
+        });
+        menu.add(orderHandItem);
+
+        // Prevent Card Overlap
+        final JCheckBoxMenuItem noOverlapItem = MenuUtil.createStayOpenCheckBox(localizer.getMessage("lblPreventCardOverlap"));
+        noOverlapItem.setState(prefs.getPrefBoolean(FPref.UI_HAND_NO_OVERLAP));
+        noOverlapItem.addActionListener(e -> {
+            prefs.setPref(FPref.UI_HAND_NO_OVERLAP, noOverlapItem.getState());
+            prefs.save();
+            refreshHandLayout();
+        });
+        menu.add(noOverlapItem);
+
+        // Limit Cards Per Row — checkbox + slider
+        int currentMax = prefs.getPrefInt(FPref.UI_HAND_MAX_CARDS_PER_ROW);
+        final boolean limitEnabled = currentMax > 0;
+
+        final java.awt.Color bg = javax.swing.UIManager.getColor("PopupMenu.background");
+        final JPanel sliderPanel = new JPanel(new java.awt.BorderLayout());
+        sliderPanel.setBackground(bg);
+
+        final JCheckBoxMenuItem limitItem = MenuUtil.createStayOpenCheckBox(localizer.getMessage("lblLimitCardsPerRow"));
+        limitItem.setState(limitEnabled);
+
+        final FSkin.SkinnedSlider slider = new FSkin.SkinnedSlider(javax.swing.SwingConstants.HORIZONTAL, 4, 12,
+                limitEnabled ? currentMax : 8);
+        slider.setMajorTickSpacing(1);
+        slider.setPaintTicks(true);
+        slider.setPaintLabels(true);
+        slider.setSnapToTicks(true);
+        slider.setBackground(bg);
+        slider.setForeground(FSkin.getColor(FSkin.Colors.CLR_TEXT));
+        slider.setFont(FSkin.getFont());
+        slider.setEnabled(limitEnabled);
+
+        limitItem.addActionListener(e -> {
+            final boolean on = limitItem.getState();
+            slider.setEnabled(on);
+            if (on) {
+                prefs.setPref(FPref.UI_HAND_MAX_CARDS_PER_ROW, String.valueOf(slider.getValue()));
+            } else {
+                prefs.setPref(FPref.UI_HAND_MAX_CARDS_PER_ROW, "0");
             }
-        };
+            prefs.save();
+            refreshHandLayout();
+        });
+
+        slider.addChangeListener(e -> {
+            if (limitItem.getState()) {
+                prefs.setPref(FPref.UI_HAND_MAX_CARDS_PER_ROW, String.valueOf(slider.getValue()));
+                prefs.save();
+                refreshHandLayout();
+            }
+        });
+
+        sliderPanel.add(slider, java.awt.BorderLayout.CENTER);
+
+        menu.add(limitItem);
+        menu.add(sliderPanel);
+
+        return menu;
     }
 
-    /** Creates a JRadioButtonMenuItem that stays open on click. */
-    private static JRadioButtonMenuItem createStayOpenRadioButton(final String text) {
-        return new JRadioButtonMenuItem(text) {
-            @Override
-            protected void processMouseEvent(final MouseEvent e) {
-                if (e.getID() == MouseEvent.MOUSE_RELEASED && contains(e.getPoint())) {
-                    doClick(0);
-                    setArmed(true);
-                } else {
-                    super.processMouseEvent(e);
-                }
+    private static void refreshHandCards() {
+        MenuUtil.withMatchUI(vmu -> {
+            for (final VHand h : vmu.getControl().getHandViews()) {
+                h.getLayoutControl().updateHand();
             }
-        };
+        });
     }
 
-    private static JCheckBoxMenuItem getMenuItem_SortMultiplayerFields(
+    private static void refreshFieldTabLabels() {
+        MenuUtil.withMatchUI(vmu -> {
+            for (final VField f : vmu.getControl().getFieldViews()) {
+                f.updateTabLabel();
+            }
+        });
+    }
+
+    private static void refreshHandLayout() {
+        MenuUtil.withMatchUI(vmu -> {
+            final int maxCards = prefs.getPrefInt(FPref.UI_HAND_MAX_CARDS_PER_ROW);
+            final boolean noOverlap = prefs.getPrefBoolean(FPref.UI_HAND_NO_OVERLAP);
+            for (final VHand h : vmu.getControl().getHandViews()) {
+                h.getHandArea().setMaxCardsPerRow(maxCards);
+                h.getHandArea().setNoOverlap(noOverlap);
+                h.getHandArea().doLayout();
+                h.getHandArea().repaint();
+            }
+        });
+    }
+
+    private static JMenu getMenu_SortMultiplayerFields() {
+        final JMenu menu = new JMenu(localizer.getMessage("lblSortMultiplayerFields"));
+        final JMenu layoutMenu = getMenu_MultiplayerFieldLayout();
+        final JMenu panelsMenu = getMenu_MultiplayerFieldPanels();
+        menu.add(getMenuItem_SortFieldsInTurnOrder(layoutMenu, panelsMenu));
+        menu.add(layoutMenu);
+        menu.add(panelsMenu);
+        return menu;
+    }
+
+    private static JCheckBoxMenuItem getMenuItem_SortFieldsInTurnOrder(
             final JMenu layoutMenu, final JMenu panelsMenu) {
-        final Localizer localizer = Localizer.getInstance();
         final boolean enabled = !"OFF".equals(prefs.getPref(FPref.UI_MULTIPLAYER_FIELD_LAYOUT));
-        final JCheckBoxMenuItem menuItem = createStayOpenCheckBox(
-                localizer.getMessage("lblSortMultiplayerFields"));
+        final JCheckBoxMenuItem menuItem = MenuUtil.createStayOpenCheckBox(
+                localizer.getMessage("lblSortFieldsInTurnOrder"));
         menuItem.setToolTipText(localizer.getMessage("lblSortMultiplayerFieldsTooltip"));
         menuItem.setState(enabled);
         layoutMenu.setEnabled(enabled);
@@ -206,7 +288,6 @@ public final class LayoutMenu {
     }
 
     private static JMenu getMenu_MultiplayerFieldLayout() {
-        final Localizer localizer = Localizer.getInstance();
         final JMenu menu = new JMenu(localizer.getMessage("lblMultiplayerFieldLayout"));
         final ButtonGroup group = new ButtonGroup();
         final String current = prefs.getPref(FPref.UI_MULTIPLAYER_FIELD_LAYOUT);
@@ -216,7 +297,7 @@ public final class LayoutMenu {
         final String[] tooltipKeys = {"lblFieldLayoutGridTooltip", "lblFieldLayoutRowsTooltip"};
 
         for (int i = 0; i < values.length; i++) {
-            final JRadioButtonMenuItem item = createStayOpenRadioButton(
+            final JRadioButtonMenuItem item = MenuUtil.createStayOpenRadioButton(
                     localizer.getMessage(labelKeys[i]));
             item.setToolTipText(localizer.getMessage(tooltipKeys[i]));
             item.setSelected(values[i].equals(current));
@@ -233,7 +314,6 @@ public final class LayoutMenu {
     }
 
     private static JMenu getMenu_MultiplayerFieldPanels() {
-        final Localizer localizer = Localizer.getInstance();
         final JMenu menu = new JMenu(localizer.getMessage("lblMultiplayerFieldPanels"));
         final ButtonGroup group = new ButtonGroup();
         final String current = prefs.getPref(FPref.UI_MULTIPLAYER_FIELD_PANELS);
@@ -243,7 +323,7 @@ public final class LayoutMenu {
         final String[] tooltipKeys = {"lblFieldPanelsTabbedTooltip", "lblFieldPanelsSplitTooltip"};
 
         for (int i = 0; i < values.length; i++) {
-            final JRadioButtonMenuItem item = createStayOpenRadioButton(
+            final JRadioButtonMenuItem item = MenuUtil.createStayOpenRadioButton(
                     localizer.getMessage(labelKeys[i]));
             item.setToolTipText(localizer.getMessage(tooltipKeys[i]));
             item.setSelected(values[i].equals(current));
@@ -260,17 +340,10 @@ public final class LayoutMenu {
     }
 
     private static void relayoutMatchFields() {
-        final FScreen screen = Singletons.getControl().getCurrentScreen();
-        if (screen != null && screen.isMatchScreen()) {
-            final IVTopLevelUI view = screen.getView();
-            if (view instanceof VMatchUI) {
-                ((VMatchUI) view).relayoutMultiplayerFields();
-            }
-        }
+        MenuUtil.withMatchUI(VMatchUI::relayoutMultiplayerFields);
     }
 
     private static JMenu getMenu_LogPane() {
-        final Localizer localizer = Localizer.getInstance();
         final JMenu menu = new JMenu(localizer.getMessage("lblLogPanel"));
         final ButtonGroup group = new ButtonGroup();
         final GameLogVerbosity currentVerbosity = GameLogVerbosity.fromString(prefs.getPref(FPref.DEV_LOG_ENTRY_TYPE));
@@ -324,17 +397,10 @@ public final class LayoutMenu {
     }
 
     private static void refreshLog() {
-        final FScreen screen = Singletons.getControl().getCurrentScreen();
-        if (screen != null && screen.isMatchScreen()) {
-            final IVTopLevelUI view = screen.getView();
-            if (view instanceof VMatchUI) {
-                ((VMatchUI) view).getControl().refreshLog();
-            }
-        }
+        MenuUtil.withMatchUI(vmu -> vmu.getControl().refreshLog());
     }
 
     public static void showCustomLogCategoriesDialog() {
-        final Localizer localizer = Localizer.getInstance();
         final FDialog dlg = new FDialog();
         dlg.setTitle(localizer.getMessage("lblCustomLogSettings"));
 
@@ -370,8 +436,7 @@ public final class LayoutMenu {
     }
 
     private static JMenuItem getMenuItem_ShowTabs() {
-        final Localizer localizer = Localizer.getInstance();
-        final JCheckBoxMenuItem menuItem = new JCheckBoxMenuItem(localizer.getMessage("lblPanelTabs"));
+        final JCheckBoxMenuItem menuItem = MenuUtil.createStayOpenCheckBox(localizer.getMessage("lblPanelTabs"));
         final KeyStroke ks = KeyboardShortcuts.getKeyStrokeForPref(FPref.SHORTCUT_PANELTABS);
         if (ks != null) { menuItem.setAccelerator(ks); }
         menuItem.setState(!prefs.getPrefBoolean(FPref.UI_HIDE_GAME_TABS));
@@ -387,10 +452,23 @@ public final class LayoutMenu {
         };
     }
 
-    private JMenuItem getMenuItem_SaveLayout() {
-        final Localizer localizer = Localizer.getInstance();
+    private static JCheckBoxMenuItem getMenuItem_NewCardCountInTab() {
+        final JCheckBoxMenuItem menuItem = MenuUtil.createStayOpenCheckBox(
+                localizer.getMessage("lblNewCardCountInTab"));
+        menuItem.setToolTipText(localizer.getMessage("lblNewCardCountInTabTooltip"));
+        menuItem.setState(prefs.getPrefBoolean(FPref.UI_ZONE_TAB_NEW_COUNT));
+        menuItem.addActionListener(e -> {
+            prefs.setPref(FPref.UI_ZONE_TAB_NEW_COUNT, menuItem.getState());
+            prefs.save();
+            FloatingZone.refreshAll();
+            refreshHandCards();
+            refreshFieldTabLabels();
+        });
+        return menuItem;
+    }
+
+    private static JMenuItem getMenuItem_SaveLayout() {
         final SkinnedMenuItem menuItem = new SkinnedMenuItem(localizer.getMessage("lblSaveCurrentLayout"));
-        menuItem.setIcon((showIcons ? MenuUtil.getMenuIcon(FSkinProp.ICO_SAVELAYOUT) : null));
         menuItem.addActionListener(getSaveLayoutAction());
         return menuItem;
     }
@@ -399,10 +477,8 @@ public final class LayoutMenu {
         return e -> SLayoutIO.saveLayout();
     }
 
-    private JMenuItem getMenuItem_OpenLayout() {
-        final Localizer localizer = Localizer.getInstance();
-        final SkinnedMenuItem menuItem = new SkinnedMenuItem(localizer.getMessage("lblOpen") +"..");
-        menuItem.setIcon((showIcons ? MenuUtil.getMenuIcon(FSkinProp.ICO_OPENLAYOUT) : null));
+    private static JMenuItem getMenuItem_OpenLayout() {
+        final SkinnedMenuItem menuItem = new SkinnedMenuItem(localizer.getMessage("lblOpen") + "..");
         menuItem.addActionListener(getOpenLayoutAction());
         return menuItem;
     }
@@ -411,10 +487,8 @@ public final class LayoutMenu {
         return e -> SLayoutIO.openLayout();
     }
 
-    private JMenuItem getMenuItem_RevertLayout() {
-        final Localizer localizer = Localizer.getInstance();
-        final SkinnedMenuItem menuItem = new SkinnedMenuItem(localizer.getMessage("lblRefresh"));
-        menuItem.setIcon((showIcons ? MenuUtil.getMenuIcon(FSkinProp.ICO_REVERTLAYOUT) : null));
+    private static JMenuItem getMenuItem_RevertLayout() {
+        final SkinnedMenuItem menuItem = new SkinnedMenuItem(localizer.getMessage("lblReloadLayout"));
         menuItem.addActionListener(getRevertLayoutAction());
         return menuItem;
     }
@@ -423,8 +497,21 @@ public final class LayoutMenu {
         return e -> SLayoutIO.revertLayout();
     }
 
+    private static JMenuItem getMenuItem_ResetMatchLayout() {
+        final JMenuItem menuItem = new JMenuItem(localizer.getMessage("btnDeleteMatchUI"));
+        menuItem.addActionListener(e -> {
+            if (FOptionPane.showConfirmDialog(
+                    localizer.getMessage("AresetMatchScreenLayout"),
+                    localizer.getMessage("TresetMatchScreenLayout"))) {
+                if (FScreen.deleteMatchLayoutFile()) {
+                    SLayoutIO.revertLayout();
+                }
+            }
+        });
+        return menuItem;
+    }
+
     private static JMenuItem getMenuItem_SetWindowSize() {
-        final Localizer localizer = Localizer.getInstance();
         final JMenuItem menuItem = new JMenuItem(localizer.getMessage("lblSetWindowSize"));
         menuItem.addActionListener(getSetWindowSizeAction());
         return menuItem;
@@ -433,7 +520,6 @@ public final class LayoutMenu {
     private static ActionListener getSetWindowSizeAction() {
         return e -> {
             final String[] options = {"800x600", "1024x768", "1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160"};
-            final Localizer localizer = Localizer.getInstance();
             final String choice = GuiChoose.oneOrNone(localizer.getMessage("lblChooseNewWindowSize"), options);
             if (choice != null) {
                 final String[] dims = choice.split("x");
@@ -444,11 +530,9 @@ public final class LayoutMenu {
 
     private static JMenuItem fullScreenItem;
     public static void updateFullScreenItemText() {
-        final Localizer localizer = Localizer.getInstance();
         fullScreenItem.setText(Singletons.getView().getFrame().isFullScreen() ? localizer.getMessage("lblExitFullScreen") : localizer.getMessage("lblFullScreen"));
     }
     private static JMenuItem getMenuItem_FullScreen() {
-        final Localizer localizer = Localizer.getInstance();
         fullScreenItem = new JMenuItem(localizer.getMessage("lblFullScreen"));
         updateFullScreenItemText();
         fullScreenItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F11, 0));

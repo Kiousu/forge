@@ -88,8 +88,9 @@ public class ConquestAEtherScreen extends FScreen {
         }
 
         pool.clear();
-        for (PaperCard card : plane.getCardPool().getAllCards()) {
-            if (!model.hasUnlockedCard(card) && !card.getRules().getType().isBasicLand()) { //don't allow pulling basic lands
+        for (PaperCard original : plane.getCardPool().getAllCards()) {
+            PaperCard card = plane.awardablePrint(original);
+            if (card != null && !model.hasUnlockedCard(card) && !model.hasUnlockedCard(original) && !card.getRules().getType().isBasicLand()) { //don't allow pulling basic lands
                 pool.add(card);
             }
         }
@@ -120,6 +121,14 @@ public class ConquestAEtherScreen extends FScreen {
                 if (selectedRarity == card.getRarity()) {
                     strictPool.add(card);
                 }
+            } else if (card.getRarity() == CardRarity.BasicLand
+                    && !card.isVeryBasicLand()
+                    && !card.getName().equals("Wastes")
+                    && !MagicColor.Constant.SNOW_LANDS.contains(card.getName())
+                    && selectedRarity == CardRarity.Common
+                    && btnCMCFilter.selectedOption == ConquestUtil.CMCFilter.CMC_LOW
+                    && card.getRules().getColorIdentity().hasNoColorsExcept(commander.getCard().getRules().getColorIdentity())) {
+                filteredPool.add(card);
             }
         }
         updateShardCost();
@@ -153,7 +162,8 @@ public class ConquestAEtherScreen extends FScreen {
         while (true) {
             final CardRarity allowedRarity = rarity;
             rewardPool = IterableUtil.filter(filteredPool, card -> allowedRarity == card.getRarity()
-                    || allowedRarity == CardRarity.Rare && card.getRarity() == CardRarity.Special);
+                    || allowedRarity == CardRarity.Rare && card.getRarity() == CardRarity.Special
+                    || allowedRarity == CardRarity.Common && card.getRarity() == CardRarity.BasicLand); // allow L rarity for Common (except very basic lands)
             if (Iterables.isEmpty(rewardPool)) { //if pool is empty, must reduce rarity and try again
                 if (rarity == minRarity) {
                     return;

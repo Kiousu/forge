@@ -2,6 +2,7 @@ package forge;
 
 import com.badlogic.gdx.Application.ApplicationType;
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.controllers.Controllers;
 import com.badlogic.gdx.graphics.Texture;
 import forge.adventure.stage.MapStage;
 import forge.assets.*;
@@ -9,7 +10,10 @@ import forge.card.CardRenderer;
 import forge.deck.Deck;
 import forge.deck.FDeckViewer;
 import forge.error.BugReportDialog;
+import forge.game.GameView;
 import forge.gamemodes.match.HostedMatch;
+import forge.gamemodes.tutorial.TutorialLayout;
+import forge.gamemodes.tutorial.TutorialTarget;
 import forge.gui.FThreads;
 import forge.gui.GuiBase;
 import forge.gui.download.GuiDownloadService;
@@ -21,7 +25,10 @@ import forge.localinstance.skin.FSkinProp;
 import forge.localinstance.skin.ISkinImage;
 import forge.screens.LoadingOverlay;
 import forge.screens.match.MatchController;
+import forge.screens.match.MatchScreen;
 import forge.screens.quest.QuestMenu;
+import forge.screens.rogue.RogueDialog;
+import forge.screens.rogue.RogueScreen;
 import forge.screens.settings.GuiDownloader;
 import forge.sound.*;
 import forge.toolbox.FOptionPane;
@@ -29,6 +36,7 @@ import forge.toolbox.GuiChoose;
 import forge.util.*;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -70,6 +78,11 @@ public class GuiMobile implements IGuiBase {
     }
 
     @Override
+    public String getUserAgent() {
+        return "Forge/" + getCurrentVersion() + " (gui-mobile)";
+    }
+
+    @Override
     public String getAssetsDir() {
         return assetsDir;
     }
@@ -105,9 +118,75 @@ public class GuiMobile implements IGuiBase {
         }
     }
 
+    private volatile Thread glThread;
+
+    void captureGlThread() {
+        this.glThread = Thread.currentThread();
+    }
+
     @Override
     public boolean isGuiThread() {
-        return !ThreadUtil.isGameThread();
+        return Thread.currentThread() == glThread;
+    }
+
+    @Override
+    public boolean isMatchInProgress() {
+        final MatchController mc = MatchController.instance;
+        final GameView gv = mc.getGameView();
+        return gv != null && !mc.isReplay() && !gv.isGameOver();
+    }
+
+    /**
+     * A match is hosted before its screen is on show: Forge.openScreen switches screens asynchronously (the old screen
+     * is asked first), so for a moment the current screen is still the home screen. A tutorial note sent in that gap
+     * has nowhere to go, so the tutorial waits for this to be true before it starts talking.
+     */
+    @Override
+    public boolean isTutorialBoardReady() {
+        return Forge.getCurrentScreen() instanceof MatchScreen screen
+                && screen.getWidth() > 0 && screen.getHeight() > 0
+                && MatchController.instance.getGameView() != null;
+    }
+
+    @Override
+    public boolean showCoach(final String title, final String text, final String nextLabel, final Runnable onNext) {
+        if (!isTutorialBoardReady()) {
+            return false; // nothing to draw on yet; the caller tries again shortly, then shows a dialog instead
+        }
+        FThreads.invokeInEdtNowOrLater(() -> {
+            if (Forge.getCurrentScreen() instanceof MatchScreen screen) {
+                screen.showCoach(title, text, nextLabel, onNext);
+            } else {
+                onNext.run(); // the match screen went away meanwhile; don't leave the tutorial waiting
+            }
+        });
+        return true;
+    }
+    @Override
+    public TutorialLayout getTutorialLayout() {
+        if (Forge.getCurrentScreen() instanceof MatchScreen screen) {
+            return screen.getTutorialLayout();
+        }
+        return Forge.isLandscapeMode() ? TutorialLayout.MOBILE_LANDSCAPE : TutorialLayout.MOBILE_PORTRAIT;
+    }
+
+    @Override
+    public void highlightGui(final Collection<TutorialTarget> targets) {
+        final List<TutorialTarget> copy = new ArrayList<>(targets);
+        FThreads.invokeInEdtNowOrLater(() -> {
+            if (Forge.getCurrentScreen() instanceof MatchScreen screen) {
+                screen.highlightTutorial(copy);
+            }
+        });
+    }
+
+    @Override
+    public void hideCoach() {
+        FThreads.invokeInEdtNowOrLater(() -> {
+            if (Forge.getCurrentScreen() instanceof MatchScreen screen) {
+                screen.hideCoach();
+            }
+        });
     }
 
     @Override
@@ -124,11 +203,6 @@ public class GuiMobile implements IGuiBase {
 
         //use a delay load image to avoid an error if called from background thread
         return new FDelayLoadImage(path);
-    }
-
-    @Override
-    public ISkinImage getCardArt(final PaperCard card) {
-        return CardRenderer.getCardArt(card);
     }
 
     @Override
@@ -153,8 +227,12 @@ public class GuiMobile implements IGuiBase {
                     }
                 } else if (paperCard != null) {
                     Texture cardImage = ImageCache.getInstance().getImage(paperCard.getCardImageKey(), false);
-                    if (cardImage != null)
-                        g.drawCardRoundRect(cardImage, null, (background.getWidth() - cardImageWidth) / 2, (background.getHeight() - cardImageHeight) / 3.8f, cardImageWidth, cardImageHeight, false, false, paperCard.isFoil());
+                    if (cardImage != null) {
+                        g.drawCardRoundRect(cardImage, null, (background.getWidth() - cardImageWidth) / 2, (background.getHeight() - cardImageHeight) / 3.8f, cardImageWidth, cardImageHeight, false, false, 0);
+                    } else if (ImageKeys.getImageFile(paperCard.getCardImageKey()) != null) {
+                        // The picture is on disk but loads over the next frame; draw again then rather than keep this one
+                        Gdx.app.postRunnable(this::clear);
+                    }
                 }
 
                 Gdx.graphics.requestRendering(); //ensure image appears right away
@@ -166,6 +244,10 @@ public class GuiMobile implements IGuiBase {
     public void showImageDialog(final ISkinImage image, final String message, final String title) {
         if (Forge.isMobileAdventureMode) {
             FThreads.invokeInEdtNowOrLater(() -> MapStage.getInstance().showImageDialog("Achievement Earned\n"+message, (FBufferedImage)image, null));
+            return;
+        }
+        if (Forge.getCurrentScreen() instanceof RogueScreen) {
+            RogueDialog.notice((FImage) image, message, title);
             return;
         }
         new WaitCallback<Integer>() {
@@ -209,10 +291,15 @@ public class GuiMobile implements IGuiBase {
     @Override
     public <T> List<T> order(final String title, final String top, final int remainingObjectsMin, final int remainingObjectsMax,
             final List<T> sourceChoices, final List<T> destChoices) {
-        return new WaitCallback<List<T>>() {
+        return order(title, top, remainingObjectsMin, remainingObjectsMax, sourceChoices, destChoices, false).ordered();
+    }
+
+    public <T> IGuiGame.OrderResult<T> order(final String title, final String top, final int remainingObjectsMin, final int remainingObjectsMax,
+            final List<T> sourceChoices, final List<T> destChoices, final boolean showRememberCheckbox) {
+        return new WaitCallback<IGuiGame.OrderResult<T>>() {
             @Override
             public void run() {
-                GuiChoose.order(title, top, remainingObjectsMin, remainingObjectsMax, sourceChoices, destChoices, null, this);
+                GuiChoose.order(title, top, remainingObjectsMin, remainingObjectsMax, sourceChoices, destChoices, null, showRememberCheckbox, this);
             }
         }.invokeAndWait();
     }
@@ -287,11 +374,6 @@ public class GuiMobile implements IGuiBase {
     }
 
     @Override
-    public void refreshSkin() {
-        //todo refresh skin selector
-    }
-
-    @Override
     public void copyToClipboard(final String text) {
         Forge.getClipboard().setContents(text);
     }
@@ -339,6 +421,7 @@ public class GuiMobile implements IGuiBase {
 
     @Override
     public IGuiGame getNewGuiGame() {
+        MatchController.instance.resetForNewMatch();
         return MatchController.instance;
     }
 
@@ -370,5 +453,24 @@ public class GuiMobile implements IGuiBase {
     @Override
     public float getScreenScale() {
         return 1f;
+    }
+
+    @Override
+    public void vibrate(int milliseconds, int amplitude) {
+        if (milliseconds > 0 && amplitude > 0 && Gdx.app.getType() != ApplicationType.Desktop) {
+            Gdx.input.vibrate(milliseconds, amplitude, true);
+        }
+    }
+
+    @Override
+    public void vibrateController(int milliseconds, float amplitude) {
+        if (milliseconds > 0 && Controllers.getCurrent() != null && Controllers.getCurrent().canVibrate()) {
+            Controllers.getCurrent().startVibration(milliseconds, amplitude);
+        }
+    }
+
+    @Override
+    public boolean useControllerForHaptics() {
+        return Forge.hasGamepad() && Forge.lastInputWasController();
     }
 }

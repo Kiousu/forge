@@ -1098,7 +1098,7 @@ public class FSkin {
             str = str.replaceAll(pattern, replacement);
         }
         // Just return the string unencoded if we're optimizing for screen readers.
-        if (FModel.getPreferences().getPrefBoolean(FPref.UI_SR_OPTIMIZE)) {
+        if (FModel.getPreferences().getPrefBoolean(FPref.UI_SCREENREADER_OPTIMIZE)) {
             return str;
         }
         // format mana symbols to display as icons
@@ -1108,7 +1108,7 @@ public class FSkin {
           "|\\{([A-Z0-9]+)/([A-Z0-9]+)\\}" +    // {DOUBLE}
           "|(?:(?<=\\s)|(?<=^))(A-)" +      // A- after ' ' or start of string
           "|\\{([A-Z0-9]+)/([A-Z0-9]+)/([A-Z0-9]+)\\}"; // {TRIPLE}
- 
+
         try {
             replacement = "<img src=\"" + new File(ForgeConstants.CACHE_SYMBOLS_DIR + "/$1$2$3$4$5$6$7.png").toURI().toURL().toString() + "\" width=" + SYMBOL_WIDTH + " height=" + SYMBOL_HEIGHT + ">";
             str = str.replaceAll(pattern, replacement);
@@ -1506,7 +1506,7 @@ public class FSkin {
         return mySkins;
     }
 
-    public static Iterable<String> getAllSkins() {
+    public static List<String> getAllSkins() {
         return allSkins;
     }
 
@@ -1516,6 +1516,11 @@ public class FSkin {
 
     public static Map<Integer, SkinImage> getSleeves() {
         return sleeves;
+    }
+
+    public static BufferedImage getSleeveImage(int index) {
+        SkinImage s = sleeves.get(index);
+        return (s != null && s.image instanceof BufferedImage bi) ? bi : null;
     }
 
     public static boolean isLoaded() { return loaded; }
@@ -1559,32 +1564,24 @@ public class FSkin {
 
         // Test if various points of requested sub-image are transparent.
         // If any return true, image exists.
-        int x, y;
         Color c;
 
         if (bimPreferredSprite != null) {
-            // Center
-            x = (x0 + w0 / 2);
-            y = (y0 + h0 / 2);
-            c = getColorFromPixel(bimPreferredSprite.getRGB(x, y));
-            if (c.getAlpha() != 0) { return bimPreferredSprite; }
-
-            x += 2;
-            y += 2;
-            c = getColorFromPixel(bimPreferredSprite.getRGB(x, y));
-            if (c.getAlpha() != 0) { return bimPreferredSprite; }
-
-            x -= 4;
-            c = getColorFromPixel(bimPreferredSprite.getRGB(x, y));
-            if (c.getAlpha() != 0) { return bimPreferredSprite; }
-
-            y -= 4;
-            c = getColorFromPixel(bimPreferredSprite.getRGB(x, y));
-            if (c.getAlpha() != 0) { return bimPreferredSprite; }
-
-            x += 4;
-            c = getColorFromPixel(bimPreferredSprite.getRGB(x, y));
-            if (c.getAlpha() != 0) { return bimPreferredSprite; }
+            // Probe wider than the centre to catch icons with a transparent middle.
+            final int cx = x0 + w0 / 2;
+            final int cy = y0 + h0 / 2;
+            final int r  = Math.min(8, Math.min(w0, h0) / 2);
+            final int[][] probes = {
+                { cx,     cy     },
+                { cx + r, cy + r },
+                { cx - r, cy + r },
+                { cx - r, cy - r },
+                { cx + r, cy - r },
+            };
+            for (int[] p : probes) {
+                c = getColorFromPixel(bimPreferredSprite.getRGB(p[0], p[1]));
+                if (c.getAlpha() != 0) { return bimPreferredSprite; }
+            }
         }
 
         return bimDefaultSprite;
@@ -1688,6 +1685,7 @@ public class FSkin {
         private final Color FORE_COLOR = getColor(Colors.CLR_TEXT).color;
         private final Color BACK_COLOR = getColor(Colors.CLR_THEME2).color;
         private final Color HIGHLIGHT_COLOR = BACK_COLOR.brighter();
+        private final Color MENU_HIGHLIGHT_COLOR = getColor(Colors.CLR_ACTIVE).color;
         private final Border LINE_BORDER = BorderFactory.createLineBorder(FORE_COLOR.darker(), 1);
         private final Border EMPTY_BORDER = BorderFactory.createEmptyBorder(2, 2, 2, 2);
 
@@ -1741,7 +1739,7 @@ public class FSkin {
             UIManager.put("Menu.foreground", FORE_COLOR);
             UIManager.put("Menu.background", BACK_COLOR);
             UIManager.put("Menu.borderPainted", false);
-            UIManager.put("Menu.selectionBackground", HIGHLIGHT_COLOR);
+            UIManager.put("Menu.selectionBackground", MENU_HIGHLIGHT_COLOR);
             UIManager.put("Menu.selectionForeground", FORE_COLOR);
             UIManager.put("Menu.border", EMPTY_BORDER);
             UIManager.put("Menu.opaque", false);
@@ -1753,7 +1751,7 @@ public class FSkin {
             UIManager.put("MenuItem.foreground", FORE_COLOR);
             UIManager.put("MenuItem.background", BACK_COLOR);
             UIManager.put("MenuItem.border", EMPTY_BORDER);
-            UIManager.put("MenuItem.selectionBackground", HIGHLIGHT_COLOR);
+            UIManager.put("MenuItem.selectionBackground", MENU_HIGHLIGHT_COLOR);
             UIManager.put("MenuItem.selectionForeground", FORE_COLOR);
             UIManager.put("MenuItem.acceleratorForeground", FORE_COLOR.darker());
             UIManager.put("MenuItem.opaque", true);
@@ -1763,14 +1761,14 @@ public class FSkin {
             // JRadioButtonMenuItem
             UIManager.put("RadioButtonMenuItem.foreground", FORE_COLOR);
             UIManager.put("RadioButtonMenuItem.background", BACK_COLOR);
-            UIManager.put("RadioButtonMenuItem.selectionBackground", HIGHLIGHT_COLOR);
+            UIManager.put("RadioButtonMenuItem.selectionBackground", MENU_HIGHLIGHT_COLOR);
             UIManager.put("RadioButtonMenuItem.selectionForeground", FORE_COLOR);
             UIManager.put("RadioButtonMenuItem.border", EMPTY_BORDER);
             UIManager.put("RadioButtonMenuItem.acceleratorForeground", FORE_COLOR.darker());
             // JCheckboxMenuItem
             UIManager.put("CheckBoxMenuItem.foreground", FORE_COLOR);
             UIManager.put("CheckBoxMenuItem.background", BACK_COLOR);
-            UIManager.put("CheckBoxMenuItem.selectionBackground", HIGHLIGHT_COLOR);
+            UIManager.put("CheckBoxMenuItem.selectionBackground", MENU_HIGHLIGHT_COLOR);
             UIManager.put("CheckBoxMenuItem.selectionForeground", FORE_COLOR);
             UIManager.put("CheckBoxMenuItem.border", EMPTY_BORDER);
             UIManager.put("CheckBoxMenuItem.acceleratorForeground", FORE_COLOR.darker());

@@ -21,6 +21,7 @@ package forge.gui;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
@@ -32,6 +33,7 @@ import java.util.function.Function;
 
 import javax.swing.AbstractListModel;
 import javax.swing.DefaultListCellRenderer;
+import javax.swing.DefaultListSelectionModel;
 import javax.swing.ImageIcon;
 import javax.swing.JList;
 import javax.swing.JPanel;
@@ -39,16 +41,21 @@ import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
+import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.ListSelectionListener;
+import java.awt.image.BufferedImage;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 
 import forge.card.CardType;
 import forge.card.MagicColor;
+import forge.game.card.CounterKeywordType;
+import forge.game.card.CounterType;
+import forge.gui.util.ListHeading;
 import forge.localinstance.skin.FSkinProp;
 import forge.toolbox.FList;
 import forge.toolbox.FMouseAdapter;
@@ -58,6 +65,7 @@ import forge.toolbox.FSkin;
 import forge.toolbox.FTextField;
 import forge.util.ITranslatable;
 import forge.util.Localizer;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * A simple class that shows a list of choices in a dialog. Two properties
@@ -67,8 +75,9 @@ import forge.util.Localizer;
  * and the choice doesn't matter.
  * <ul>
  * <li>If minSelection is 0, there will be a Cancel button.</li>
- * <li>If minSelection is -1, 0 or 1, double-clicking a choice will also close
- * the dialog.</li>
+ * <li>If maxSelection is 1, or minSelection is -1, double-clicking a choice
+ * will also close the dialog.</li>
+ * <li>If more than one choice is allowed, clicking a choice toggles it.</li>
  * <li>If the number of selections is out of bounds, the "OK" button is
  * disabled.</li>
  * <li>The dialog was "committed" if "OK" was clicked or a choice was double
@@ -88,7 +97,10 @@ public class ListChooser<T> {
     private final List<T> allItems;
     private List<T> displayedItems;
     private final int minChoices, maxChoices;
+    private final boolean toggleOnClick;
     private final Function<T, String> display;
+    private final boolean hasHeadings;
+    private static final int HEADING_INDENT = 12;
 
     // Flag: was the dialog already shown?
     private boolean called;
@@ -105,8 +117,13 @@ public class ListChooser<T> {
         this.display = display;
         this.allItems = list.getClass().isInstance(List.class) ? (List<T>)list : Lists.newArrayList(list);
         this.displayedItems = new ArrayList<>(this.allItems);
+        this.hasHeadings = this.allItems.stream().anyMatch(ListHeading.class::isInstance);
         this.listModel = new ChooserListModel();
-        this.lstChoices = new FList<>(this.listModel);
+        this.toggleOnClick = maxChoices > 1 && minChoices != -1;
+        this.lstChoices = this.toggleOnClick ? new ToggleOnClickList() : new FList<>(this.listModel);
+        if (this.hasHeadings) {
+            this.lstChoices.setSelectionModel(new HeadingSkipSelectionModel());
+        }
 
         final ImmutableList<String> options;
         if (minChoices == 0) {
@@ -125,6 +142,9 @@ public class ListChooser<T> {
         int minWidth = this.lstChoices.getAutoSizeWidth();
         if (this.lstChoices.getModel().getSize() > this.lstChoices.getVisibleRowCount()) {
             minWidth += listScroller.getVerticalScrollBar().getPreferredSize().width;
+        }
+        if (this.hasHeadings) {
+            minWidth += HEADING_INDENT;
         }
         listScroller.setMinimumSize(new Dimension(minWidth, listScroller.getMinimumSize().height));
 
@@ -182,24 +202,42 @@ public class ListChooser<T> {
                 }
             }
         });
-        this.lstChoices.addMouseListener(new FMouseAdapter() {
-            @Override public void onLeftDoubleClick(final MouseEvent e) {
-                    ListChooser.this.commit();
-            }
-        });
+        // A double click toggles the row off again, so it only commits when one choice is allowed
+        if (!this.toggleOnClick) {
+            this.lstChoices.addMouseListener(new FMouseAdapter() {
+                @Override public void onLeftDoubleClick(final MouseEvent e) {
+                        ListChooser.this.commit();
+                }
+            });
+        }
     }
 
     private void applyFilter(final FTextField searchField) {
-        final String text = searchField.getText().toLowerCase();
+        final String text = normalize(searchField.getText());
         lstChoices.clearSelection();
 
         if (text.isEmpty()) {
             displayedItems = new ArrayList<>(allItems);
+        } else if (hasHeadings) {
+            // In list order, so each match stays under its heading
+            displayedItems = new ArrayList<>();
+            T heading = null;
+            for (final T item : allItems) {
+                if (item instanceof ListHeading) {
+                    heading = item;
+                } else if (normalize(getDisplayText(item)).contains(text)) {
+                    if (heading != null) {
+                        displayedItems.add(heading);
+                        heading = null;
+                    }
+                    displayedItems.add(item);
+                }
+            }
         } else {
             final List<T> startsWith = new ArrayList<>();
             final List<T> contains = new ArrayList<>();
             for (final T item : allItems) {
-                final String name = getDisplayText(item).toLowerCase();
+                final String name = normalize(getDisplayText(item));
                 if (name.startsWith(text)) {
                     startsWith.add(item);
                 } else if (name.contains(text)) {
@@ -213,9 +251,17 @@ public class ListChooser<T> {
         }
 
         listModel.fireDataChanged();
-        if (!displayedItems.isEmpty() && maxChoices > 0) {
+        if (toggleOnClick) {
+            // clearSelection keeps the anchor, which may point past the filtered rows
+            lstChoices.getSelectionModel().setAnchorSelectionIndex(-1);
+            lstChoices.getSelectionModel().setLeadSelectionIndex(-1);
+        } else if (!displayedItems.isEmpty() && maxChoices > 0) {
             lstChoices.setSelectedIndex(0);
         }
+    }
+
+    private static String normalize(final String s) {
+        return StringUtils.stripAccents(s.toLowerCase()).replaceAll("[^a-z0-9 ]", "");
     }
 
     private String getDisplayText(final T value) {
@@ -261,7 +307,7 @@ public class ListChooser<T> {
                             .toArray();
                     lstChoices.setSelectedIndices(indices);
                 }
-                else {
+                else if (!toggleOnClick) {
                     lstChoices.setSelectedIndex(0);
                 }
             });
@@ -372,6 +418,61 @@ public class ListChooser<T> {
         }
     }
 
+    /** Moves a selection that lands on a heading to the choice below it, or above it when moving up. */
+    private class HeadingSkipSelectionModel extends DefaultListSelectionModel {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public void setSelectionInterval(final int index0, final int index1) {
+            final int step = !isSelectionEmpty() && index1 < getLeadSelectionIndex() ? -1 : 1;
+            int index = index1;
+            while (index >= 0 && index < displayedItems.size() && displayedItems.get(index) instanceof ListHeading) {
+                index += step;
+            }
+            if (index >= 0 && index < displayedItems.size()) {
+                super.setSelectionInterval(index, index);
+            }
+        }
+    }
+
+    /** A click toggles its row and Shift-click adds a range, so picking several choices needs no modifier key. */
+    private class ToggleOnClickList extends FList<T> {
+        private static final long serialVersionUID = 1L;
+
+        ToggleOnClickList() {
+            super(listModel);
+        }
+
+        // Consumed events are skipped by the list UI, which would otherwise replace the selection
+        @Override
+        protected void processMouseEvent(final MouseEvent e) {
+            if (e.getID() == MouseEvent.MOUSE_PRESSED && SwingUtilities.isLeftMouseButton(e) && isEnabled()) {
+                e.consume();
+                requestFocusInWindow();
+                final int row = locationToIndex(e.getPoint());
+                if (row >= 0 && getCellBounds(row, row).contains(e.getPoint())) {
+                    final int anchor = getAnchorSelectionIndex();
+                    if (e.isShiftDown() && anchor >= 0) {
+                        addSelectionInterval(anchor, row);
+                    } else if (isSelectedIndex(row)) {
+                        removeSelectionInterval(row, row);
+                    } else {
+                        addSelectionInterval(row, row);
+                    }
+                }
+            }
+            super.processMouseEvent(e);
+        }
+
+        @Override
+        protected void processMouseMotionEvent(final MouseEvent e) {
+            if (e.getID() == MouseEvent.MOUSE_DRAGGED) {
+                e.consume();
+            }
+            super.processMouseMotionEvent(e);
+        }
+    }
+
     private class SelListener implements ListSelectionListener {
         @Override
         public void valueChanged(final ListSelectionEvent e) {
@@ -383,6 +484,8 @@ public class ListChooser<T> {
     private class TransformedCellRenderer implements ListCellRenderer<T> {
         public final Function<T, String> transformer;
         public final DefaultListCellRenderer defRenderer;
+
+        static ImageIcon emptyIcon = new ImageIcon(new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB));
 
         /**
          * TODO: Write javadoc for Constructor.
@@ -397,21 +500,33 @@ public class ListChooser<T> {
          */
         @Override
         public Component getListCellRendererComponent(final JList<? extends T> list, final T value, final int index, final boolean isSelected, final boolean cellHasFocus) {
+            if (value instanceof ListHeading) {
+                final Component heading = defRenderer.getListCellRendererComponent(list, getLabel(value), index, false, false);
+                heading.setForeground(heading.getForeground().darker());
+                heading.setFont(list.getFont().deriveFont(Font.PLAIN, list.getFont().getSize2D() - 2));
+                defRenderer.setBorder(new EmptyBorder(4, 2, 0, 2));
+                return heading;
+            }
             Component result = defRenderer.getListCellRendererComponent(list, getLabel(value), index, isSelected, cellHasFocus);
+            if (hasHeadings) {
+                defRenderer.setBorder(new EmptyBorder(0, HEADING_INDENT, 0, 2));
+            }
             if (value instanceof MagicColor.Color c) {
                 defRenderer.setIcon(fromSkinProp(FSkinProp.iconFromColor(c)));
-            }
-            if (value instanceof CardType.CoreType c) {
+            } else if (value instanceof CardType.CoreType c) {
                 defRenderer.setIcon(fromSkinProp(FSkinProp.iconFromCoreType(c)));
+            } else if (value instanceof CounterType) {
+                if (value instanceof CounterKeywordType c) {
+                    defRenderer.setIcon(fromSkinProp(FSkinProp.iconFromKeyword(c.keyword())));
+                } else {
+                    defRenderer.setIcon(fromSkinProp(null));
+                }
             }
             return result;
         }
 
         protected ImageIcon fromSkinProp(FSkinProp prop) {
-            if (prop == null) {
-                return null;
-            }
-            return FSkin.getImage(prop, 24, 24).getIcon();
+            return prop == null ? emptyIcon : FSkin.getImage(prop, 24, 24).getIcon();
         }
 
         protected String getLabel(final T value) {

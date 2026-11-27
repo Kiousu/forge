@@ -15,7 +15,7 @@ import forge.game.ability.AbilityKey;
 import forge.game.ability.AbilityUtils;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
-import forge.game.card.CardDamageMap;
+import forge.game.card.CardDamageTable;
 import forge.game.card.CardLists;
 import forge.game.card.CardUtil;
 import forge.game.keyword.Keyword;
@@ -27,6 +27,14 @@ import forge.util.*;
 import forge.util.collect.FCollection;
 
 public class DamageDealEffect extends DamageBaseEffect {
+    public static final String[] OPTIONAL_PARAMS = {
+        "CardChoices", "ChoiceAmount", "ChoicePrompt", "DamageMap", "DamageSource", "Defined",
+        "DivideEvenly", "DividerOnResolution", "ExcessDamage", "ExcessDamageCondition",
+        "OptionalDecider", "PlayerChoices", "Radiance", "Random", "RelativeTarget",
+        "RememberRedirectedExcess", "ReplaceDyingCondition", "ReplaceDyingDefined",
+        "ReplaceDyingExiledWith", "ReplaceDyingValid", "ReplaceDyingZone",
+    };
+    public static final String[][] REQUIRED_PARAMS = {{"NumDmg"}};
 
     /* (non-Javadoc)
      * @see forge.game.ability.SpellAbilityEffect#getStackDescription(forge.game.spellability.SpellAbility)
@@ -50,9 +58,9 @@ public class DamageDealEffect extends DamageBaseEffect {
         // if use targeting we show all targets and corresponding damage
         if (spellAbility.usesTargeting()) {
             if (spellAbility.hasParam("DivideEvenly")) {
-                stringBuilder.append("divided evenly (rounded down) to \n");
+                stringBuilder.append("divided evenly (rounded down) to\n");
             } else if (spellAbility.isDividedAsYouChoose()) {
-                stringBuilder.append("divided to \n");
+                stringBuilder.append("divided to\n");
             } else
                 stringBuilder.append("to ");
 
@@ -100,7 +108,7 @@ public class DamageDealEffect extends DamageBaseEffect {
         }
 
         if (spellAbility.hasParam("Radiance")) {
-            stringBuilder.append(" and each other ").append(spellAbility.getParam("ValidTgts"))
+            stringBuilder.append(" and each other ").append(Lang.getInstance().describeValidList(spellAbility.getParam("ValidTgts")))
                     .append(" that shares a color with ");
             if (targets.size() > 1) {
                 stringBuilder.append("them");
@@ -144,7 +152,6 @@ public class DamageDealEffect extends DamageBaseEffect {
 
         int dmg = AbilityUtils.calculateAmount(hostCard, sa.getParam("NumDmg"), sa);
 
-        final boolean removeDamage = sa.hasParam("Remove");
         final boolean divideOnResolution = sa.hasParam("DividerOnResolution");
 
         List<GameEntity> tgts = Lists.newArrayList();
@@ -180,7 +187,9 @@ public class DamageDealEffect extends DamageBaseEffect {
 
         if (sa.hasParam("OptionalDecider")) {
             Player decider = Iterables.getFirst(AbilityUtils.getDefinedPlayers(hostCard, sa.getParam("OptionalDecider"), sa), null);
-            if (decider != null && !decider.getController().confirmAction(sa, null, Localizer.getInstance().getMessage("lblDoyouWantDealTargetDamageToTarget", String.valueOf(dmg), tgts.toString()), null)) {
+            final Card cardToShow = tgts.size() == 1 && tgts.get(0) instanceof Card ? (Card) tgts.get(0) : null;
+            if (decider != null && !decider.getController().confirmAction(sa, null,
+                    Localizer.getInstance().getMessage("lblDoyouWantDealTargetDamageToTarget", dmg, tgts), cardToShow, null)) {
                 return;
             }
         }
@@ -197,14 +206,14 @@ public class DamageDealEffect extends DamageBaseEffect {
 
         //Remember params from this effect have been moved to dealDamage in GameAction
         boolean usedDamageMap = true;
-        CardDamageMap damageMap = sa.getDamageMap();
-        CardDamageMap preventMap = sa.getPreventMap();
+        CardDamageTable damageMap = sa.getDamageMap();
+        CardDamageTable preventMap = sa.getPreventMap();
         GameEntityCounterTable counterTable = sa.getCounterTable();
 
         if (damageMap == null) {
             // make a new damage map
-            damageMap = new CardDamageMap();
-            preventMap = new CardDamageMap();
+            damageMap = new CardDamageTable();
+            preventMap = new CardDamageTable();
             counterTable = new GameEntityCounterTable();
             usedDamageMap = false;
         }
@@ -246,11 +255,9 @@ public class DamageDealEffect extends DamageBaseEffect {
             }
 
             for (final GameEntity o : tgts) {
-                if (!removeDamage) {
-                    dmg = (sa.usesTargeting() && sa.isDividedAsYouChoose()) ? sa.getDividedValue(o) : dmg;
-                    if (dmg <= 0) {
-                        continue;
-                    }
+                dmg = (sa.usesTargeting() && sa.isDividedAsYouChoose()) ? sa.getDividedValue(o) : dmg;
+                if (dmg <= 0) {
+                    continue;
                 }
                 if (o instanceof Card c) {
                     final Card gc = game.getCardState(c, null);
@@ -275,7 +282,7 @@ public class DamageDealEffect extends DamageBaseEffect {
         replaceDying(sa);
     }
 
-    protected void internalDamageDeal(SpellAbility sa, Card sourceLKI, Card c, int dmg, CardDamageMap damageMap) {
+    protected void internalDamageDeal(SpellAbility sa, Card sourceLKI, Card c, int dmg, CardDamageTable damageMap) {
         final Card hostCard = sa.getHostCard();
         final Player activationPlayer = sa.getActivatingPlayer();
         int excess = 0;
@@ -286,11 +293,7 @@ public class DamageDealEffect extends DamageBaseEffect {
             excess = dmg - dmgToTarget;
         }
 
-        if (sa.hasParam("Remove")) {
-            c.setDamage(0);
-            c.setHasBeenDealtDeathtouchDamage(false);
-            c.clearAssignedDamage();
-        } else if (sa.hasParam("ExcessDamage") && (!sa.hasParam("ExcessDamageCondition") ||
+        if (sa.hasParam("ExcessDamage") && (!sa.hasParam("ExcessDamageCondition") ||
                 sourceLKI.isValid(sa.getParam("ExcessDamageCondition").split(","), activationPlayer, hostCard, sa))) {
             damageMap.put(sourceLKI, c, dmgToTarget);
 

@@ -102,6 +102,9 @@ OrzhovShop
 IzzetShop
   xy: 336, 752
   size: 16, 16
+FunnyShop
+  xy: 320, 960
+  size: 16, 16
 GolgariShop
   xy: 352, 752
   size: 16, 16    
@@ -143,6 +146,12 @@ NobleShop
   size: 16, 16
 BoosterShop
   xy: 384,944
+  size:16, 16
+NinjaShop
+  xy: 384, 976
+  size:16, 16
+FaerieShop
+  xy: 370, 976
   size:16, 16
 MerfolkShop
   xy: 368, 768

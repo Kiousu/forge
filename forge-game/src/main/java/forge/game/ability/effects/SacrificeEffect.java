@@ -5,6 +5,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import forge.game.card.*;
 import forge.util.Lang;
@@ -53,7 +55,7 @@ public class SacrificeEffect extends SpellAbilityEffect {
             GameEntityCounterTable table = new GameEntityCounterTable();
             host.addCounter(CounterEnumType.AGE, 1, activator, table);
 
-            table.replaceCounterEffect(game, sa, true);
+            table.replaceCounterEffect(game, sa);
 
             Cost payCost = new Cost(ManaCost.ZERO, true);
             int n = host.getCounters(CounterEnumType.AGE);
@@ -76,8 +78,6 @@ public class SacrificeEffect extends SpellAbilityEffect {
 
         // Expand Sacrifice keyword here depending on what we need out of it.
         final int amount = AbilityUtils.calculateAmount(host, sa.getParamOrDefault("Amount", "1"), sa);
-        final boolean devour = sa.isKeyword(Keyword.DEVOUR);
-        final boolean exploit = sa.isKeyword(Keyword.EXPLOIT);
         final boolean sacEachValid = sa.hasParam("SacEachValid");
 
         String valid = sa.getParamOrDefault("SacValid", "Self");
@@ -110,7 +110,6 @@ public class SacrificeEffect extends SpellAbilityEffect {
 
                 if (sacEachValid) { // Sacrifice maximum permanents in any combination of types specified by SacValid
                     String [] validArray = valid.split(" & ");
-                    String [] msgArray = msg.split(" & ");
                     List<CardCollection> validTargetsList = new ArrayList<>(validArray.length);
                     for (String subValid : validArray) {
                         CardCollection validTargets = CardLists.filter(AbilityUtils.filterListByType(battlefield, subValid, sa), CardPredicates.canBeSacrificedBy(sa, true));
@@ -123,7 +122,7 @@ public class SacrificeEffect extends SpellAbilityEffect {
                         if (validTargets.size() > 1 && i < validArray.length - 1) {
                             removeCandidates(validTargets, validTargetsList, new HashSet<>(), i + 1, 0, amount);
                         }
-                        choosenToSacrifice = p.getController().choosePermanentsToSacrifice(sa, amount, amount, validTargets, msgArray[i]);
+                        choosenToSacrifice = p.getController().choosePermanentsToSacrifice(sa, amount, amount, validTargets, Lang.getInstance().formatValidDesc(validArray[i]));
                         for (int j = i + 1; j < validArray.length; ++j) {
                             validTargetsList.get(j).removeAll(choosenToSacrifice);
                         }
@@ -163,14 +162,13 @@ public class SacrificeEffect extends SpellAbilityEffect {
                 } else {
                     for (Card sac : game.getAction().sacrifice(choosenToSacrifice, sa, true, params)) {
                         Card lKICopy = zoneMovements.getLastStateBattlefield().get(sac);
-                        // Run Devour Trigger
-                        if (devour) {
+                        if (sa.isKeyword(Keyword.DEVOUR)) {
                             host.addDevoured(lKICopy);
                             final Map<AbilityKey, Object> runParams = AbilityKey.newMap();
                             runParams.put(AbilityKey.Devoured, lKICopy);
                             game.getTriggerHandler().runTrigger(TriggerType.Devoured, runParams, false);
                         }
-                        if (exploit) {
+                        if (sa.isKeyword(Keyword.EXPLOIT)) {
                             host.addExploited(lKICopy);
                             final Map<AbilityKey, Object> runParams = AbilityKey.mapFromCard(host);
                             runParams.put(AbilityKey.Exploited, lKICopy);
@@ -196,34 +194,57 @@ public class SacrificeEffect extends SpellAbilityEffect {
         String valid = sa.getParamOrDefault("SacValid", "Self");
         String num = sa.getParamOrDefault("Amount", "1");
 
-        if (sa.hasParam("Optional")) { // TODO make boolean and handle verb reconjugation throughout
-            sb.append("(OPTIONAL) ");
-        }
+        final boolean optional = sa.hasParam("Optional");
+        final boolean oneTgtP = tgts.size() == 1;
+        final String subject = tgts.isEmpty() ? "You" : Lang.joinHomogenous(tgts);
+        // "may" takes the base form of the verb, the others agree with the subject
+        final boolean thirdPerson = !optional && oneTgtP;
+        final String verb = sa.hasParam("Destroy") ? "destroy" : "sacrifice";
+        final String verbForm = verb + (thirdPerson ? "s" : "");
+        final String lead = subject + (optional ? " may " : " ") + verbForm + " ";
 
-        final int amount = AbilityUtils.calculateAmount(sa.getHostCard(), num, sa);
+        int amount = AbilityUtils.calculateAmount(sa.getHostCard(), num, sa);
 
         if (valid.equals("Self")) {
-            sb.append("Sacrifices ").append(sa.getHostCard());
+            sb.append(lead).append(sa.getHostCard()).append(".");
         } else if (valid.equals("Card.AttachedBy")) {
             final Card toSac = sa.getHostCard().getEnchantingCard();
-            sb.append(toSac.getController()).append(" sacrifices ").append(toSac).append(".");
+            if (toSac == null) {
+                sb.append(lead).append("the creature enchanted by ").append(sa.getHostCard()).append(".");
+            } else {
+                sb.append(toSac.getController()).append(optional ? " may " : " ").append(verb)
+                        .append(thirdPerson ? "s " : " ").append(toSac).append(".");
+            }
         } else {
-            sb.append(Lang.joinHomogenous(tgts)).append(" ");
-            boolean oneTgtP = tgts.size() == 1;
-
             String msg;
             if (sa.hasParam("SacMessage")) {
                 msg = sa.getParam("SacMessage");
+                // "Creature" in the script is a noun in the sentence ("non-Zombie Creature" keeps its subtype)
+                final StringBuffer sbMsg = new StringBuffer(); // StringBuffer: the StringBuilder overloads are API 34 too
+                final Matcher tm = Pattern.compile("\\b(?:Creature|Permanent|Artifact|Enchantment|Land|Planeswalker|Battle|Card)\\b").matcher(msg);
+                while (tm.find()) {
+                    tm.appendReplacement(sbMsg, Matcher.quoteReplacement(tm.group().toLowerCase()));
+                }
+                tm.appendTail(sbMsg);
+                msg = sbMsg.toString();
             } else {
                 msg = Lang.getInstance().buildValidDesc(List.of(valid.split(",")), false);
             }
-
-            if (sa.hasParam("Destroy")) {
-                sb.append(oneTgtP ? "destroys " : " destroy ");
+            sb.append(lead);
+            if (amount == 0 && isAmountDeferred(sa, num)) {
+                sb.append("any number of ").append(Lang.getPlural(msg));
+            } else if (amount == 0 && !num.matches("\\d+")) {
+                // X is not known before it resolves
+                sb.append("X ").append(Lang.getPlural(msg));
+            } else if (msg.matches("(?i)^(?:a|an|the|\\d+|one|two|three|four|five|six|seven|eight|nine|ten|x|that|those|each|all|any)\\b.*")
+                    && (amount == 1 || sa.hasParam("SacMessage"))) {
+                sb.append(msg); // the script wrote the amount into the message
+            } else if (sa.hasParam("SacMessage") && amount != 1 && msg.endsWith("s")) {
+                sb.append(Lang.getNumeral(amount)).append(" ").append(msg);
             } else {
-                sb.append(oneTgtP ? "sacrifices " : "sacrifice ");
+                sb.append(Lang.nounWithNumeralExceptOne(amount, msg));
             }
-            sb.append(Lang.nounWithNumeralExceptOne(amount, msg)).append(".");
+            sb.append(".");
         }
 
         return sb.toString();

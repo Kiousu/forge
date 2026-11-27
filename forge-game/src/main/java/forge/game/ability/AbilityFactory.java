@@ -19,6 +19,7 @@ package forge.game.ability;
 
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
+import com.google.common.collect.Sets;
 import forge.card.CardStateName;
 import forge.game.CardTraitBase;
 import forge.game.IHasSVars;
@@ -35,6 +36,7 @@ import io.sentry.Sentry;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -45,7 +47,10 @@ import java.util.stream.Collectors;
  * @author Forge
  * @version $Id$
  */
-public final class AbilityFactory {
+public final class AbilityFactory implements IHasForgeParams {
+    /** APIs whose Choices$ param lists the SVars of their choices. */
+    public static final Set<ApiType> CHOICE_APIS = Sets.immutableEnumSet(
+            ApiType.Charm, ApiType.GenericChoice, ApiType.AssignGroup, ApiType.VillainousChoice, ApiType.Vote);
 
     public static final List<String> additionalAbilityKeys = Lists.newArrayList(
             "WinSubAbility", "OtherwiseSubAbility", // Clash
@@ -65,6 +70,11 @@ public final class AbilityFactory {
             "VoteSubAbility", // for Vote with VoteCard
             "VoteTiedAbility" // for fallback to Choices
         );
+
+    public static final String[] OPTIONAL_PARAMS = {
+        "Choices", "Cost", "NonBasicSpell", "PreventionSubAbility", "SpellDescription",
+        "SubAbility", "ValidTgts",
+    };
 
     public enum AbilityRecordType {
         Ability("AB"),
@@ -91,21 +101,23 @@ public final class AbilityFactory {
         }
 
         public ApiType getApiTypeOf(Map<String, String> abParams) {
-            return ApiType.smartValueOf(abParams.get(this.getPrefix()));
+            return ApiType.smartValueOf(abParams.get(getPrefix()));
         }
 
         public static AbilityRecordType getRecordType(Map<String, String> abParams) {
             if (abParams.containsKey(AbilityRecordType.Ability.getPrefix())) {
                 return AbilityRecordType.Ability;
-            } else if (abParams.containsKey(AbilityRecordType.Spell.getPrefix())) {
-                return AbilityRecordType.Spell;
-            } else if (abParams.containsKey(AbilityRecordType.StaticAbility.getPrefix())) {
-                return AbilityRecordType.StaticAbility;
-            } else if (abParams.containsKey(AbilityRecordType.SubAbility.getPrefix())) {
-                return AbilityRecordType.SubAbility;
-            } else {
-                return null;
             }
+            if (abParams.containsKey(AbilityRecordType.Spell.getPrefix())) {
+                return AbilityRecordType.Spell;
+            }
+            if (abParams.containsKey(AbilityRecordType.StaticAbility.getPrefix())) {
+                return AbilityRecordType.StaticAbility;
+            }
+            if (abParams.containsKey(AbilityRecordType.SubAbility.getPrefix())) {
+                return AbilityRecordType.SubAbility;
+            }
+            return null;
         }
     }
 
@@ -148,11 +160,11 @@ public final class AbilityFactory {
             return getAbility(mapParams, type, state, sVarHolder);
         } catch (Error | Exception ex) {
             String msg = "AbilityFactory:getAbility: crash when trying to create ability ";
-            
+
             Breadcrumb bread = new Breadcrumb(msg);
             bread.setData("Card", state.getName());
             bread.setData("Ability", abString);
-            
+
             Sentry.addBreadcrumb(bread);
             throw new RuntimeException(msg + " of card: " + state.getName(), ex);
         }
@@ -243,7 +255,7 @@ public final class AbilityFactory {
             }
         }
 
-        if (api == ApiType.Charm || api == ApiType.GenericChoice || api == ApiType.AssignGroup || api == ApiType.VillainousChoice || api == ApiType.Vote) {
+        if (CHOICE_APIS.contains(api)) {
             final String key = "Choices";
             if (mapParams.containsKey(key)) {
                 List<String> names = Lists.newArrayList(mapParams.get(key).split(","));

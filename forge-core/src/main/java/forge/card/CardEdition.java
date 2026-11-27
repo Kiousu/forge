@@ -18,6 +18,7 @@
 package forge.card;
 
 import com.google.common.collect.*;
+import com.google.common.primitives.Ints;
 
 import forge.StaticData;
 import forge.card.CardDb.CardArtPreference;
@@ -52,15 +53,6 @@ import java.util.stream.Collectors;
  */
 public final class CardEdition implements Comparable<CardEdition> {
 
-    public DraftOptions getDraftOptions() {
-        return draftOptions;
-    }
-
-    public void setDraftOptions(DraftOptions draftOptions) {
-        this.draftOptions = draftOptions;
-    }
-
-    // immutable
     public enum Type {
         UNKNOWN,
         CORE,
@@ -115,6 +107,23 @@ public final class CardEdition implements Comparable<CardEdition> {
         MODERN // 8th Edition and newer
     }
 
+    /** The draft-mode variant for this edition (e.g. Normal limited or Commander draft). */
+    public enum DraftType {
+        Normal,
+        Commander;
+
+        public static DraftType fromString(String value) {
+            if (value == null || value.isEmpty()) {
+                return Normal;
+            }
+            try {
+                return DraftType.valueOf(value);
+            } catch (IllegalArgumentException e) {
+                return Normal;
+            }
+        }
+    }
+
     public enum BorderColor {
         WHITE,
         BLACK,
@@ -165,6 +174,10 @@ public final class CardEdition implements Comparable<CardEdition> {
             }
             return list;
         }
+    }
+
+    public DraftOptions getDraftOptions() {
+        return draftOptions;
     }
 
     private static final Map<String, String> sortableCollNumberLookup = new HashMap<>();
@@ -249,21 +262,15 @@ public final class CardEdition implements Comparable<CardEdition> {
         }
 
         public String getFlavorName() {
-            if(extraParams == null)
+            if (extraParams == null)
                 return null;
             return extraParams.get("flavorname");
         }
 
         public String getFunctionalVariantName() {
-            if(extraParams == null)
+            if (extraParams == null)
                 return null;
             return extraParams.get("variant");
-        }
-
-        public String getScriptOverride() {
-            if(extraParams == null)
-                return null;
-            return extraParams.get("script");
         }
     }
 
@@ -286,11 +293,16 @@ public final class CardEdition implements Comparable<CardEdition> {
     private String name;
     private String alias = null;
     private BorderColor borderColor = BorderColor.BLACK;
+    private final Set<String> tags = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+
+    public static final String REBALANCED_TAG = "Rebalanced";
+    // hides cards from the card pools when excluded, rather than only steering default art
+    public static final String FUNNY_TAG = "Funny";
 
     // SealedProduct
     private String prerelease = null;
-    private int boosterBoxCount = 36;
-    private int fatPackCount = 10;
+    private int boosterBoxCount;
+    private int fatPackCount;
     private String fatPackExtraSlots = "";
 
     // Booster/draft info
@@ -312,6 +324,7 @@ public final class CardEdition implements Comparable<CardEdition> {
 
     // Draft options
     private DraftOptions draftOptions = null;
+    private DraftType draftType = DraftType.Normal;
     private String[] chaosDraftThemes = new String[0];
 
     private final ListMultimap<String, EditionEntry> cardMap;
@@ -360,6 +373,13 @@ public final class CardEdition implements Comparable<CardEdition> {
         this.name  = name;
         this.date = parseDate(date);
         this.foilType = foil;
+        // Only the file-parsing path assigned these, so the hardcoded UNKNOWN edition
+        // built through this constructor left them null and getScryfallCode() threw an
+        // NPE on any pass over all editions. Cards land in UNKNOWN whenever they are not
+        // assigned to a set, which happens in practice. Defaults mirror the parser's.
+        this.scryfallCode = code;
+        this.tokensCode = "T" + code;
+        this.cardsLanguage = "en";
     }
 
     private static Date parseDate(String date) {
@@ -399,10 +419,10 @@ public final class CardEdition implements Comparable<CardEdition> {
     public String getSheetReplaceCardFromSheet() { return sheetReplaceCardFromSheet; }
     public String getSheetReplaceCardFromSheet2() { return sheetReplaceCardFromSheet2; }
     public String[] getChaosDraftThemes() { return chaosDraftThemes; }
+    public DraftType getDraftType() { return draftType; }
 
     public List<EditionEntry> getCards() { return cardMap.get(EditionSectionWithCollectorNumbers.CARDS.getName()); }
     public List<EditionEntry> getRebalancedCards() { return cardMap.get(EditionSectionWithCollectorNumbers.REBALANCED.getName()); }
-    public List<EditionEntry> getFunnyEternalCards() { return cardMap.get(EditionSectionWithCollectorNumbers.ETERNAL.getName()); }
     public List<EditionEntry> getObtainableCards() { 
         List<EditionEntry> allCards = new ArrayList<>(getAllCardsInSet());
         List<EditionEntry> conjuredCards = cardMap.get(EditionSectionWithCollectorNumbers.CONJURED.getName());
@@ -439,6 +459,20 @@ public final class CardEdition implements Comparable<CardEdition> {
         return null;
     }
 
+    /** Returns the section name (e.g. "cards", "full art", "borderless") that contains the given collector number, or null. */
+    public String getSectionForCollectorNumber(String collectorNumber) {
+        if (collectorNumber == null || collectorNumber.isEmpty())
+            return null;
+        for (Entry<String, java.util.Collection<EditionEntry>> section : cardMap.asMap().entrySet()) {
+            for (EditionEntry ee : section.getValue()) {
+                if (collectorNumber.equalsIgnoreCase(ee.collectorNumber)) {
+                    return section.getKey();
+                }
+            }
+        }
+        return null;
+    }
+
     public boolean isRebalanced(String cardName) {
         for (EditionEntry cis : getRebalancedCards()) {
             if (cis.name.equals(cardName)) {
@@ -458,6 +492,74 @@ public final class CardEdition implements Comparable<CardEdition> {
     }
 
     public boolean isModern() { return getDate().after(parseDate("2003-07-27")); } //8ED and above are modern except some promo cards and others
+
+    // lower case collector numbers of the prints in the main "cards" section, built on first use
+    private volatile Set<String> traditionalCollectorNumbers;
+
+    /**
+     * True if the print with the given collector number has the traditional frame, that is, it is listed in the
+     * main "cards" section of the edition rather than in a special one (borderless, extended art, showcase,
+     * etched, full art, promo, buy a box...).
+     */
+    public boolean isTraditionalFrame(String collectorNumber) {
+        if (collectorNumber == null || collectorNumber.isEmpty())
+            return false;
+        Set<String> numbers = traditionalCollectorNumbers;
+        if (numbers == null) {
+            numbers = new HashSet<>();
+            for (EditionEntry entry : getCards()) {
+                if (entry.collectorNumber() != null)
+                    numbers.add(entry.collectorNumber().toLowerCase(Locale.ROOT));
+            }
+            traditionalCollectorNumbers = numbers;
+        }
+        return numbers.contains(collectorNumber.toLowerCase(Locale.ROOT));
+    }
+
+    // tag -> lower case collector numbers of the entries carrying it
+    private final Map<String, Set<String>> taggedCollectorNumbers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+
+    /** The tags of the whole edition. */
+    public Set<String> getTags() {
+        return Collections.unmodifiableSet(tags);
+    }
+
+    /** The tags carried by single entries of the edition. */
+    public Set<String> getPrintTags() {
+        return Collections.unmodifiableSet(taggedCollectorNumbers.keySet());
+    }
+
+    public boolean hasTag(String tag) {
+        return tags.contains(tag);
+    }
+
+    /** True if the whole edition carries the tag, or the entry with the given collector number does. */
+    public boolean hasTag(String tag, String collectorNumber) {
+        if (hasTag(tag))
+            return true;
+        if (collectorNumber == null || collectorNumber.isEmpty())
+            return false;
+        Set<String> tagged = taggedCollectorNumbers.get(tag);
+        // a back face listed as "123☇" shares the tags of its front, 123
+        String number = collectorNumber.endsWith("☇") ? collectorNumber.substring(0, collectorNumber.length() - 1) : collectorNumber;
+        return tagged != null && (tagged.contains(collectorNumber.toLowerCase(Locale.ROOT))
+                || tagged.contains(number.toLowerCase(Locale.ROOT)));
+    }
+
+    private void addPrintTag(String tag, String collectorNumber) {
+        taggedCollectorNumbers.computeIfAbsent(tag, k -> new HashSet<>()).add(collectorNumber.toLowerCase(Locale.ROOT));
+    }
+
+    // case-insensitive, keeping the spelling the file uses
+    private static Set<String> parseTags(String text) {
+        Set<String> result = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        if (StringUtils.isBlank(text))
+            return result;
+        for (String t : text.split(","))
+            if (!t.isBlank())
+                result.add(t.trim());
+        return result;
+    }
 
     public Multimap<String, EditionEntry> getTokens() { return tokenMap; }
 
@@ -543,14 +645,7 @@ public final class CardEdition implements Comparable<CardEdition> {
         return boosterTemplates.get(boosterType);
     }
     public String getRandomBoosterKind() {
-        List<String> boosterTypes = Lists.newArrayList(boosterTemplates.keySet());
-
-        if (boosterTypes.isEmpty()) {
-            return null;
-        }
-
-        Collections.shuffle(boosterTypes);
-        return boosterTypes.get(0);
+        return Aggregates.random(boosterTemplates.keySet());
     }
 
     public Set<String> getAvailableBoosterTypes() {
@@ -630,10 +725,8 @@ public final class CardEdition implements Comparable<CardEdition> {
         private final boolean isCustomEditions;
 
         public Reader(File path) {
-            super(path, CardEdition::getCode);
-            this.isCustomEditions = false;
+            this(path, false);
         }
-
         public Reader(File path, boolean isCustomEditions) {
             super(path, CardEdition::getCode);
             this.isCustomEditions = isCustomEditions;
@@ -646,15 +739,15 @@ public final class CardEdition implements Comparable<CardEdition> {
 
         @Override
         protected CardEdition read(File file) {
-            final Map<String, List<String>> contents = FileSection.parseSections(FileUtil.readFile(file));
-
             ListMultimap<String, EditionEntry> cardMap = ArrayListMultimap.create();
-            List<BoosterSlot> boosterSlots = null;
             Map<String, List<String>> customPrintSheetsToParse = new HashMap<>();
             List<String> editionSectionsWithCollectorNumbers = EditionSectionWithCollectorNumbers.getNames();
 
+            final Map<String, List<String>> contents = FileSection.parseSections(FileUtil.readFile(file));
             FileSection metadata = FileSection.parse(contents.get("metadata"), FileSection.EQUALS_KV_SEPARATOR);
+
             List<String> boosterSlotsToParse = Lists.newArrayList();
+            List<BoosterSlot> boosterSlots = null;
             if (metadata.contains("BoosterSlots")) {
                 boosterSlotsToParse = Lists.newArrayList(metadata.get("BoosterSlots").split(","));
                 boosterSlots = Lists.newArrayList();
@@ -668,52 +761,47 @@ public final class CardEdition implements Comparable<CardEdition> {
 
                 if (sectionName.endsWith("Types")) {
                     CardType.Helper.parseTypes(sectionName, contents.get(sectionName));
-                } else {
-                    // Parse cards
-
+                } else if (editionSectionsWithCollectorNumbers.contains(sectionName)) {
                     // parse sections of the format "<collector number> <rarity> <name>"
-                    if (editionSectionsWithCollectorNumbers.contains(sectionName)) {
-                        for(String line : contents.get(sectionName)) {
-                            Matcher matcher = CARD_PATTERN.matcher(line);
+                    for (String line : contents.get(sectionName)) {
+                        Matcher matcher = CARD_PATTERN.matcher(line);
 
-                            if (!matcher.matches()) {
-                                continue;
-                            }
-
-                            String collectorNumber = matcher.group(2);
-                            CardRarity r = CardRarity.smartValueOf(matcher.group(4));
-                            String cardName = matcher.group(5);
-                            String artistName = matcher.group(7);
-                            String extraParamText = matcher.group(9);
-                            Map<String, String> extraParams = null;
-                            if(!StringUtils.isBlank(extraParamText)) {
-                                Matcher paramMatcher = EXTRA_PARAMS_PATTERN.matcher(extraParamText);
-                                if(!paramMatcher.lookingAt())
-                                    System.err.println("Ignoring malformed parameter text: " + extraParamText);
-                                else {
-                                    extraParams = new HashMap<>(2);
-                                    do {
-                                        String k = paramMatcher.group(1).trim().toLowerCase();
-                                        String v = paramMatcher.group(2).trim();
-                                        if(k.isEmpty() || v.isEmpty())
-                                            continue;
-                                        extraParams.put(k, v);
-                                    } while(paramMatcher.find());
-                                }
-                            }
-
-                            EditionEntry cis = new EditionEntry(cardName, collectorNumber, r, artistName, extraParams);
-
-                            cardMap.put(sectionName, cis);
+                        if (!matcher.matches()) {
+                            continue;
                         }
-                    } else if (boosterSlotsToParse.contains(sectionName)) {
-                        // parse booster slots of the format "Base=N\n|Replace=<amount> <sheet>"
-                        boosterSlots.add(BoosterSlot.parseSlot(sectionName, contents.get(sectionName)));
-                    } else {
-                        // save custom print sheets of the format "<amount> <name>|<setcode>|<art index>"
-                        // to parse later when printsheets are loaded lazily (and the cardpool is already initialized)
-                        customPrintSheetsToParse.put(sectionName, contents.get(sectionName));
+
+                        String collectorNumber = matcher.group(2);
+                        CardRarity r = CardRarity.smartValueOf(matcher.group(4));
+                        String cardName = matcher.group(5);
+                        String artistName = matcher.group(7);
+                        String extraParamText = matcher.group(9);
+                        Map<String, String> extraParams = null;
+                        if(!StringUtils.isBlank(extraParamText)) {
+                            Matcher paramMatcher = EXTRA_PARAMS_PATTERN.matcher(extraParamText);
+                            if(!paramMatcher.lookingAt())
+                                System.err.println("Ignoring malformed parameter text: " + extraParamText);
+                            else {
+                                extraParams = new HashMap<>(2);
+                                do {
+                                    String k = paramMatcher.group(1).trim().toLowerCase();
+                                    String v = paramMatcher.group(2).trim();
+                                    if(k.isEmpty() || v.isEmpty())
+                                        continue;
+                                    extraParams.put(k, v);
+                                } while(paramMatcher.find());
+                            }
+                        }
+
+                        EditionEntry cis = new EditionEntry(cardName, collectorNumber, r, artistName, extraParams);
+                        cardMap.put(sectionName, cis);
                     }
+                } else if (boosterSlotsToParse.contains(sectionName)) {
+                    // parse booster slots of the format "Base=N\n|Replace=<amount> <sheet>"
+                    boosterSlots.add(BoosterSlot.parseSlot(sectionName, contents.get(sectionName)));
+                } else {
+                    // save custom print sheets of the format "<amount> <name>|<setcode>|<art index>"
+                    // to parse later when printsheets are loaded lazily (and the cardpool is already initialized)
+                    customPrintSheetsToParse.put(sectionName, contents.get(sectionName));
                 }
             }
 
@@ -756,7 +844,6 @@ public final class CardEdition implements Comparable<CardEdition> {
             }
 
             CardEdition res = new CardEdition(cardMap, tokenMap, customPrintSheetsToParse);
-            res.boosterSlots = boosterSlots;
             // parse metadata section
             res.name  = metadata.get("name");
             res.date  = parseDate(metadata.get("date"));
@@ -766,15 +853,16 @@ public final class CardEdition implements Comparable<CardEdition> {
             res.tokensCode = metadata.get("TokensCode", "T" + res.scryfallCode);
             res.tokenFallbackCode = metadata.get("TokenFallbackCode");
             res.cardsLanguage = metadata.get("CardLang", "en");
+            res.tags.addAll(parseTags(metadata.get("Tags")));
             res.boosterArts = metadata.getInt("BoosterCovers", 1);
 
             res.otherMap = otherMap;
 
+            res.boosterSlots = boosterSlots;
             String boosterDesc = metadata.get("Booster");
 
             if (metadata.contains("Booster")) {
                 // Historical naming convention in Forge for "DraftBooster"
-                // Do i have access to editions slots?
                 if (res.boosterSlots != null) {
                     res.boosterTpl = new SealedTemplateWithSlots(res.code, SealedTemplate.Reader.parseSlots(boosterDesc), res.boosterSlots);
                 } else {
@@ -793,13 +881,11 @@ public final class CardEdition implements Comparable<CardEdition> {
                 }
             }
 
-            res.alias = metadata.get("alias");
-            res.borderColor = BorderColor.valueOf(metadata.get("border", "Black").toUpperCase(Locale.ENGLISH));
             Type enumType = Type.UNKNOWN;
-            if (this.isCustomEditions){
+            if (this.isCustomEditions) {
                 enumType = Type.CUSTOM_SET; // Forcing ThirdParty Edition Type to avoid inconsistencies
             } else {
-                String type  = metadata.get("type");
+                String type = metadata.get("type");
                 if (null != type && !type.isEmpty()) {
                     try {
                         enumType = Type.valueOf(type.toUpperCase(Locale.ENGLISH));
@@ -811,10 +897,11 @@ public final class CardEdition implements Comparable<CardEdition> {
 
             }
             res.type = enumType;
-            res.prerelease = metadata.get("Prerelease", null);
-            res.boosterBoxCount = Integer.parseInt(metadata.get("BoosterBox", enumType.getBoosterBoxDefault()));
-            res.fatPackCount = Integer.parseInt(metadata.get("FatPack", enumType.getFatPackDefault()));
-            res.fatPackExtraSlots = metadata.get("FatPackExtraSlots", "");
+            if (res.hasBoosterTemplate()) {
+                res.boosterBoxCount = Integer.parseInt(metadata.get("BoosterBox", enumType.getBoosterBoxDefault()));
+                res.fatPackCount = Integer.parseInt(metadata.get("FatPack", enumType.getFatPackDefault()));
+                res.fatPackExtraSlots = metadata.get("FatPackExtraSlots", "");
+            }
 
             switch (metadata.get("foil", "newstyle").toLowerCase()) {
                 case "oldstyle":
@@ -849,21 +936,29 @@ public final class CardEdition implements Comparable<CardEdition> {
             res.sheetReplaceCardFromSheet2 = metadata.get("SheetReplaceCardFromSheet2", "");
             res.chaosDraftThemes = metadata.get("ChaosDraftThemes", "").split(";"); // semicolon separated list of theme names
 
+            res.alias = metadata.get("alias");
+            res.borderColor = BorderColor.valueOf(metadata.get("border", "Black").toUpperCase(Locale.ENGLISH));
+            res.prerelease = metadata.get("Prerelease", null);
+
+            // DraftType: governs the deck-building mode for this edition's draft (e.g. Normal or Commander)
+            res.draftType = DraftType.fromString(metadata.get("DraftType", "Normal"));
+
             // Draft options
             String doublePick = metadata.get("DoublePick", "Never");
             int maxPodSize = metadata.getInt("MaxPodSize", 8);
             int recommendedPodSize = metadata.getInt("RecommendedPodSize", 8);
             int maxMatchPlayers = metadata.getInt("MaxMatchPlayers", 2);
-            String deckType = metadata.get("DeckType", "Normal");
-            String freeCommander = metadata.get("FreeCommander", "");
+            String freeCommander = metadata.get("DraftFreeCommander", "");
+            String impliedPartner = metadata.get("DraftImpliedPartnership", "");
 
             res.draftOptions = new DraftOptions(
                     doublePick,
                     maxPodSize,
                     recommendedPodSize,
                     maxMatchPlayers,
-                    deckType,
-                    freeCommander
+                    res.draftType,
+                    freeCommander,
+                    impliedPartner
             );
 
             return res;
@@ -887,7 +982,36 @@ public final class CardEdition implements Comparable<CardEdition> {
                 initAliases(ee);
             }
         }
-        private void initAliases(CardEdition E){ //Add the alias to the edition here, to ensure it's always done equally.
+        /**
+         * Reads a tag file of [Tag] sections. A line names an edition, followed by the collector numbers of its
+         * tagged prints, or by nothing when the whole edition carries the tag. 1..21 stands for 1 to 21.
+         */
+        public void loadPrintTags(File file) {
+            for (Entry<String, List<String>> section : FileSection.parseSections(FileUtil.readFile(file)).entrySet()) {
+                String tag = section.getKey();
+                for (String line : section.getValue()) {
+                    String[] words = line.split("\\s+");
+                    CardEdition edition = get(words[0]);
+                    if (edition == null)
+                        continue;
+                    if (words.length == 1)
+                        edition.tags.add(tag);
+                    for (int i = 1; i < words.length; i++) {
+                        String[] range = words[i].split("\\.\\.");
+                        Integer first = range.length == 2 ? Ints.tryParse(range[0]) : null;
+                        Integer last = range.length == 2 ? Ints.tryParse(range[1]) : null;
+                        if (first != null && last != null) {
+                            for (int n = first; n <= last; n++)
+                                edition.addPrintTag(tag, String.valueOf(n));
+                        } else {
+                            edition.addPrintTag(tag, words[i]);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void initAliases(CardEdition E) { //Add the alias to the edition here, to ensure it's always done equally.
             String alias = E.getAlias();
             if (null != alias)
                 aliasToEdition.put(alias, E);
@@ -895,12 +1019,12 @@ public final class CardEdition implements Comparable<CardEdition> {
         }
         @Override
         public void add(CardEdition item) { //Even though we want it to be read only, make an exception for custom content.
-            if(lock) throw new UnsupportedOperationException("This is a read-only storage");
+            if (lock) throw new UnsupportedOperationException("This is a read-only storage");
             else map.put(item.getCode(), item);
         }
-        public void append(CardEdition.Collection C){ //Append custom editions
+        public void append(CardEdition.Collection C) { //Append custom editions
             if (lock) throw new UnsupportedOperationException("This is a read-only storage");
-            for(CardEdition E : C){ //Update the alias list as above or else it'll fail to look up.
+            for (CardEdition E : C) { //Update the alias list as above or else it'll fail to look up.
                 this.add(E);
                 initAliases(E); //Made a method in case the system changes, so it's consistent.
             }
@@ -1032,7 +1156,6 @@ public final class CardEdition implements Comparable<CardEdition> {
             int editionIndex = artPreference.latestFirst ? 0 : selectedEditions.size() - 1;
             return selectedEditions.get(editionIndex);
         }
-
 
         public static final Predicate<CardEdition> HAS_TOURNAMENT_PACK = edition -> StaticData.instance().getTournamentPacks().contains(edition.getCode());
 

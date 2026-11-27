@@ -2,26 +2,33 @@ package forge.screens.match.views;
 
 import java.util.*;
 
-import forge.Forge;
 import forge.game.card.CardView;
 import forge.game.card.CardView.CardStateView;
 import forge.game.player.PlayerView;
 import forge.gui.FThreads;
 import forge.localinstance.properties.ForgePreferences;
 import forge.model.FModel;
+import forge.screens.match.MatchController;
 import forge.screens.match.MatchScreen;
 import forge.screens.match.views.VCardDisplayArea.CardAreaPanel;
 import forge.toolbox.FCardPanel;
 import forge.toolbox.FContainer;
 import forge.toolbox.FDisplayObject;
+import forge.util.collect.FCollectionView;
 
 public class VField extends FContainer {
     private final PlayerView player;
     private final FieldRow row1, row2;
     private boolean flipped;
     private float commandZoneWidth;
+    private float innerCover; //compact zone tabs: width at the end of the inner row that the command zone box covers
     private float fieldModifier;
+    private float endPadding;
+    private float contentAlignment; //0 cards start on the left, 0.5 they are centered, 1 they end on the right
     private final boolean stackNonTokenCreatures;
+    private final List<CardView> creatures = new ArrayList<>();
+    private final List<CardView> lands = new ArrayList<>();
+    private final List<CardView> otherPermanents = new ArrayList<>();
 
     public VField(PlayerView player0) {
         player = player0;
@@ -61,11 +68,16 @@ public class VField extends FContainer {
         @Override
         public void run() {
             clear();
+            creatures.clear();
+            lands.clear();
+            otherPermanents.clear();
 
-            Iterable<CardView> model = player.getBattlefield();
-            if (model == null) {
+            FCollectionView<CardView> battlefield = player.getBattlefield();
+            if (battlefield.isEmpty()) {
                 return;
             }
+            Iterable<CardView> model = MatchController.instance.isNetGame()
+                    ? battlefield.threadSafeIterable() : battlefield;
 
             for (CardView card : model) {
                 CardAreaPanel cardPanel = CardAreaPanel.get(card);
@@ -75,10 +87,7 @@ public class VField extends FContainer {
                 cardPanel.setPrevPanelInStack(null);
             }
 
-            List<CardView> creatures = new ArrayList<>();
-            List<CardView> lands = new ArrayList<>();
             List<CardView> contraptions = null; //Usually not used; create on demand.
-            List<CardView> otherPermanents = new ArrayList<>();
 
             for (CardView card : model) {
                 CardAreaPanel cardPanel = CardAreaPanel.get(card);
@@ -136,7 +145,7 @@ public class VField extends FContainer {
                         cardName.equals(cState.getOracleName()) &&
                         card.hasSameCounters(c) &&
                         card.hasSamePT(c) && //don't stack token with different PT
-                        cardState.getKeywordKey().equals(cState.getKeywordKey()) &&
+                        cardState.getKeywords().equals(cState.getKeywords()) &&
                         card.isTapped() == c.isTapped() && // don't stack tapped tokens on untapped tokens
                         card.isSick() == c.isSick() && //don't stack sick tokens on non sick
                         card.isToken() == c.isToken()) { //don't stack tokens on top of non-tokens
@@ -147,7 +156,7 @@ public class VField extends FContainer {
                 if (!c.hasCardAttachments() &&
                         cardName.equals(cState.getOracleName()) &&
                         card.hasSameCounters(c) &&
-                        cardState.getKeywordKey().equals(cState.getKeywordKey()) &&
+                        cardState.getKeywords().equals(cState.getKeywords()) &&
                         cardState.getColors() == cState.getColors() &&
                         card.isSick() == c.isSick() && //don't stack sick tokens on non sick
                         card.isToken() == c.isToken()) { //don't stack tokens on top of non-tokens
@@ -222,6 +231,41 @@ public class VField extends FContainer {
 
     void setCommandZoneWidth(float commandZoneWidth0) {
         commandZoneWidth = commandZoneWidth0;
+        innerCover = 0f; //only the compact zone tabs layout covers the inner row
+    }
+
+    //Compact zone tabs: the zone boxes float over the right end of the field, so each row ends where the box over it begins instead
+    //of its cards running under the box. The card zone box is over the outer row, the command zone box over the inner one.
+    void setZoneCovers(float outer, float inner) {
+        outer = Math.round(Math.max(0f, outer));
+        inner = Math.round(Math.max(0f, inner));
+        if (commandZoneWidth == outer && innerCover == inner) { return; }
+        final boolean outerWas = commandZoneWidth > 0, innerWas = innerCover > 0;
+        commandZoneWidth = outer;
+        innerCover = inner;
+        row2.followEndPadding(outerWas, outer > 0); //the rows scroll their cards clear of the box when it opens, and back when it closes
+        row1.followEndPadding(innerWas, inner > 0);
+        revalidate();
+    }
+
+    void setContentAlignment(float alignment) {
+        if (contentAlignment == alignment) { return; }
+        contentAlignment = alignment;
+        row1.revalidate(true);
+        row2.revalidate(true);
+    }
+
+    //compact zone tabs: the zone box covers the field's right end, so the rows keep (or can scroll) their cards clear of it
+    void setEndPadding(float padding) {
+        padding = Math.round(Math.max(0f, padding));
+        if (endPadding == padding) { return; }
+        final boolean wasOpen = endPadding > 0;
+        endPadding = padding;
+        //the rows scroll their cards out from under the box when it opens, and back when it closes
+        row1.followEndPadding(wasOpen, padding > 0);
+        row2.followEndPadding(wasOpen, padding > 0);
+        row1.revalidate(true);
+        row2.revalidate(true);
     }
 
     void setFieldModifier(float fieldModifierWidth) {
@@ -245,21 +289,68 @@ public class VField extends FContainer {
             y1 = 0;
             y2 = cardSize;
         }
-        if (Forge.isHorizontalTabLayout()) {
-            row1.setBounds(0, y1, width, cardSize);
-            row2.setBounds(0, y2, width, cardSize);
-        } else {
-            row1.setBounds(0, y1, width - fieldModifier, cardSize);
-            row2.setBounds(0, y2, (width - commandZoneWidth) - fieldModifier, cardSize);
-        }
+        row1.setBounds(0, y1, (width - innerCover) - fieldModifier, cardSize);
+        row2.setBounds(0, y2, (width - commandZoneWidth) - fieldModifier, cardSize);
     }
 
     public class FieldRow extends VCardDisplayArea {
         private int selected = -1;
         private FDisplayObject selectedChild;
+        private float savedScrollLeft = -1f, revealedScrollLeft = -1f; //where the row was before a zone box covered it, and where it was moved to
+        private boolean pendingReveal, pendingRestore;
 
         private FieldRow() {
             setVisible(true); //make visible by default unlike other display areas
+        }
+
+        //a zone box opened, changed size or closed over the end of the row: keep the cards clear of it
+        private void followEndPadding(boolean wasOpen, boolean isOpen) {
+            final boolean atRevealed = revealedScrollLeft >= 0 && Math.abs(getScrollLeft() - revealedScrollLeft) < 2f; //not moved by hand since
+            if (isOpen) {
+                if (!wasOpen) {
+                    savedScrollLeft = getScrollLeft();
+                    pendingReveal = true;
+                } else if (atRevealed) {
+                    pendingReveal = true; //it was at the end, so it stays at the end
+                }
+            } else if (wasOpen) {
+                pendingReveal = false;
+                if (atRevealed) {
+                    pendingRestore = true;
+                } else {
+                    revealedScrollLeft = -1f;
+                }
+            }
+        }
+
+        @Override
+        protected void setScrollPositionsAfterLayout(float scrollLeft0, float scrollTop0) {
+            super.setScrollPositionsAfterLayout(scrollLeft0, scrollTop0);
+            if (pendingReveal) {
+                pendingReveal = false;
+                revealedScrollLeft = getMaxScrollLeft();
+                setScrollLeft(revealedScrollLeft);
+            } else if (pendingRestore) {
+                pendingRestore = false;
+                setScrollLeft(savedScrollLeft);
+                revealedScrollLeft = -1f;
+            }
+        }
+
+        @Override
+        protected void drawBackground(forge.Graphics g) { } //battlefield rows never get the zone backing
+
+        @Override
+        protected boolean animateEntry() { return true; }
+
+        @Override
+        protected float getContentAlignment() {
+            return contentAlignment;
+        }
+
+        @Override
+        protected float getEndPadding() {
+            return endPadding;
         }
 
         @Override

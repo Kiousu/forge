@@ -12,22 +12,30 @@ import forge.card.*;
 import forge.card.DeckHints.Type;
 import forge.card.mana.ManaCost;
 import forge.card.mana.ManaCostShard;
+import forge.deck.CardPool;
 import forge.deck.Deck;
 import forge.deck.DeckSection;
 import forge.deck.DeckgenUtil;
 import forge.deck.io.DeckSerializer;
 import forge.game.GameFormat;
+import forge.game.GameType;
 import forge.item.BoosterPack;
 import forge.item.PaperCard;
-import forge.item.PaperCardPredicates;
 import forge.item.SealedTemplate;
+import forge.item.generation.BoosterGenerator;
+import forge.item.generation.IUnOpenedProduct;
 import forge.item.generation.UnOpenedProduct;
+import forge.model.CardBlock;
 import forge.model.FModel;
 import forge.util.Aggregates;
 import forge.util.IterableUtil;
-
+import forge.card.MagicColor;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -38,6 +46,9 @@ import static forge.adventure.data.RewardData.generateAllCards;
  * Utility class to deck generation and card filtering
  */
 public class CardUtil {
+    private static final HashMap<String, Pattern> patternMap = new HashMap<>(256);
+    private static final ArrayList<PaperCard> filteredCardList = new ArrayList<>(512);
+
     public static final class CardPredicate implements Predicate<PaperCard> {
         enum ColorType {
             Any,
@@ -75,23 +86,11 @@ public class CardUtil {
 
         @Override
         public boolean test(final PaperCard card) {
-            if (!this.rarities.isEmpty() && !this.rarities.contains(card.getRarity()))
+            if (getPrinting(card) == null)
                 return !this.shouldBeEqual;
-            if (!this.editions.isEmpty() && !this.editions.contains(card.getEdition())) {
-                boolean found = false;
-                List<PaperCard> allPrintings = FModel.getMagicDb().getCommonCards().getAllCards(card.getCardName());
-                for (PaperCard c : allPrintings) {
-                    if (this.editions.contains(c.getEdition())) {
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found)
-                    return !this.shouldBeEqual;
-            }
             if (!this.minDate.isEmpty()) {
                 boolean found = false;
-                List<PaperCard> allPrintings = FModel.getMagicDb().getCommonCards().getAllCards(card.getCardName());
+                List<PaperCard> allPrintings = FModel.getMagicDb().getCommonCards().getAllCards(card);
                 List<CardEdition> cardEditionList = new ArrayList<>();
 
                 Date d = parseDate(this.minDate);
@@ -205,17 +204,23 @@ public class CardUtil {
 
             if (!this.deckNeeds.isEmpty()) {
                 boolean found = false;
-                for (String need : this.deckNeeds) {
-                    // FormatExpected: X$Y, where X is DeckHints.Type and Y is a string descriptor
-                    String[] parts = need.split("\\$");
+                int needsSize = this.deckNeeds.size();
+                for (int i = 0; i < needsSize; i++) {
+                    String need = this.deckNeeds.get(i);
+                    if (need == null) continue;
 
-                    if (parts.length != 2) {
+                    int dollarIdx = need.indexOf('$');
+                    if (dollarIdx == -1 || dollarIdx == 0 || dollarIdx == need.length() - 1) {
                         continue;
                     }
-                    DeckHints.Type t = DeckHints.Type.valueOf(parts[0].toUpperCase());
+
+                    String part0 = need.substring(0, dollarIdx);
+                    String part1 = need.substring(dollarIdx + 1);
+
+                    DeckHints.Type t = DeckHints.Type.valueOf(part0.toUpperCase());
 
                     DeckHints hints = card.getRules().getAiHints().getDeckHints();
-                    if (hints != null && hints.contains(t, parts[1])) {
+                    if (hints != null && hints.contains(t, part1)) {
                         found = true;
                         break;
                     }
@@ -227,11 +232,38 @@ public class CardUtil {
             return this.shouldBeEqual;
         }
 
+        /** The allowed printing that meets the rarity and edition filters, preferring the given one, or null if none does. */
+        private PaperCard getPrinting(final PaperCard card) {
+            PaperCard allowed = allowedPrint(card);
+            if (allowed != null && matchesPrinting(allowed))
+                return allowed;
+            if (this.editions.isEmpty())
+                return null;
+            for (PaperCard c : FModel.getMagicDb().getCommonCards().getAllCards(card)) {
+                if (matchesPrinting(c) && isAllowedPrint(c))
+                    return c;
+            }
+            return null;
+        }
+
+        private boolean matchesPrinting(final PaperCard card) {
+            return (this.rarities.isEmpty() || this.rarities.contains(card.getRarity()))
+                    && (this.editions.isEmpty() || this.editions.contains(card.getEdition()));
+        }
+
         private Pattern getPattern(RewardData type) {
             if (type.cardText == null || type.cardText.isEmpty())
                 return null;
+
+            Pattern cachedPattern = patternMap.get(type.cardText);
+            if (cachedPattern != null) {
+                return cachedPattern;
+            }
+
             try {
-                return Pattern.compile(type.cardText, Pattern.CASE_INSENSITIVE);
+                Pattern compiled = Pattern.compile(type.cardText, Pattern.CASE_INSENSITIVE);
+                patternMap.put(type.cardText, compiled);
+                return compiled;
             } catch (Exception e) {
                 System.err.println("[" + type.cardName + "|" + type.itemName + "]\n" + e);
                 return null;
@@ -301,39 +333,82 @@ public class CardUtil {
 
         for (final PaperCard item : cards) {
             if (pre.test(item))
-                result.add(item);
+                result.add(pre.getPrinting(item));
         }
         return result;
     }
 
     public static List<PaperCard> generateCards(Iterable<PaperCard> cards, final RewardData data, final int count,
             Random r) {
-        boolean allCardVariants = Config.instance().getSettingData().useAllCardVariants;
-
         final List<PaperCard> result = new ArrayList<>();
         List<PaperCard> pool = getPredicateResult(cards, data);
         if (!pool.isEmpty()) {
             for (int i = 0; i < count; i++) {
                 PaperCard candidate = pool.get(r.nextInt(pool.size()));
-                if (candidate != null) {
-                    if (allCardVariants) {
-                        // Get a random set variant
-                        PaperCard finalCandidate = CardUtil.getCardByName(candidate.getCardName());
-                        result.add(finalCandidate);
-                    } else {
-                        result.add(candidate);
-                    }
-                }
+                if (candidate != null)
+                    result.add(randomVariant(candidate));
             }
         }
         return result;
     }
 
+    /** With all card variants in use, a random print of the card's edition, or the card itself if that print is not allowed. */
+    public static PaperCard randomVariant(PaperCard card) {
+        if (!Config.instance().getSettingData().useAllCardVariants)
+            return card;
+        PaperCard variant = getCardByNameAndEdition(card.getCardName(), card.getEdition());
+        return variant.getRules().equals(card.getRules()) && isAllowedPrint(variant) ? variant : card;
+    }
+
+    private static AdventureReadPriceList.PriceData priceData;
+
+    /**
+     * Clear the cached price data. Call this when switching adventures/planes
+     * so prices are reloaded from the new adventure's cardprices.txt.
+     */
+    public static void clearPriceCache() {
+        priceData = null;
+        AdventureReadPriceList.clearPriceDataInstance();
+    }
+
+    private static AdventureReadPriceList.PriceData getPriceData() {
+        if (priceData == null) {
+            priceData = AdventureReadPriceList.loadPrices();
+        }
+        return priceData;
+    }
+
+    /**
+     * Returns the price mode for the current adventure's price list.
+     * FORCED means custom prices are always active (toggle disabled).
+     * OPTIONAL means the player controls it via the settings toggle.
+     */
+    public static AdventureReadPriceList.PriceMode getPriceMode() {
+        return getPriceData().mode;
+    }
+
     public static int getCardPrice(PaperCard card) {
         if (card == null)
             return 0;
+        CardRarity effectiveRarity = card.getRarity();
 
-        return switch (card.getRarity()) {
+        if (card.getRarity() == CardRarity.BasicLand
+                && !card.isVeryBasicLand()
+                && !MagicColor.Constant.SNOW_LANDS.contains(card.getName())
+                && !card.getName().equals("Wastes")) {
+            effectiveRarity = CardRarity.Common; // adjust for lands which are L rarity but are not basic lands
+        }
+        AdventureReadPriceList.PriceData data = getPriceData();
+        boolean useCustomPrices = data.mode == AdventureReadPriceList.PriceMode.FORCED
+                || Config.instance().getConfigData().usePriceListPrices;
+
+        if (useCustomPrices) {
+            Integer price = data.prices.get(card.getName());
+            if (price != null) {
+                return price;
+            }
+        }    
+        return switch (effectiveRarity) {
             case BasicLand -> 5;
             case Common -> 50;
             case Uncommon -> 150;
@@ -342,9 +417,33 @@ public class CardUtil {
             default -> 600;
         };
     }
+    public static int getBoosterPrice(Deck booster) {
+    	if (booster == null)
+            return 0;
+        if (booster.getTags().contains(Reward.DECK_TAG)) {
+            int price = 0;
+            for (PaperCard card : booster.getAllCardsInASinglePool(true, true).toFlatList())
+                price += getCardPrice(card);
+            return price;
+        }
+    	String editionCode = booster.getComment();
+        AdventureReadPriceList.PriceData data = getPriceData();
+        boolean useCustomPrices = data.mode == AdventureReadPriceList.PriceMode.FORCED
+                || Config.instance().getConfigData().usePriceListPrices;
 
+        if (useCustomPrices) {
+            Integer price = data.prices.get(editionCode);
+            if (price != null) {
+                return price;
+            }
+        }
+        return 1000;
+     }
+    
     public static int getRewardPrice(Reward reward) {
         PaperCard card = reward.getCard();
+        Deck booster = reward.getDeck();
+
         if (card != null)
             return getCardPrice(card);
         if (reward.getItem() != null)
@@ -355,12 +454,9 @@ public class CardUtil {
             return reward.getCount() * 500;
         if (reward.getType() == Reward.Type.Gold)
             return reward.getCount();
-        /*
-         * if(reward.getType() == Reward.Type.CardPack)
-         * return reward.getDeck().get(DeckSection.Main).countAll()*70;
-         */
-        // TODO: Heitor - Price by card count and type of boosterPack.
-
+		if(reward.getType() == Reward.Type.CardPack)                // TODO: Heitor - Price by card count and type of boosterPack.
+         return reward.getCost() > 0 ? reward.getCost() : getBoosterPrice(booster);
+		
         return 1000;
     }
 
@@ -396,7 +492,7 @@ public class CardUtil {
                 for (SealedTemplate template : StaticData.instance().getSpecialBoosters()) {
                     if (!editionCodes.contains(template.getEdition().split("\\s", 2)[0]))
                         continue;
-                    List<PaperCard> packContents = new UnOpenedProduct(template).get();
+                    List<PaperCard> packContents = createRestrictedAwareBooster(template).get();
                     if (packContents.size() < 18 | packContents.size() > 25)
                         continue;
                     if (packContents.stream().filter(x -> x.getName().equals(targetName)).count() >= 3)
@@ -669,6 +765,64 @@ public class CardUtil {
         return ret;
     }
 
+    /** Whether the player may be given this print: its card is not hidden and the player's exclusions leave the print in. */
+    public static boolean isAllowedPrint(PaperCard print) {
+        CardDb cardDb = FModel.getMagicDb().getCommonCards();
+        return !cardDb.isHidden(print) && !(Config.instance().appliesUserExclusions() && cardDb.isPrintExcluded(print));
+    }
+
+    /**
+     * The print itself when allowed. Otherwise an allowed print of the card from the same edition, then the preferred
+     * print or another in the plane's editions, or null without one.
+     */
+    public static PaperCard allowedPrint(PaperCard card) {
+        if (isAllowedPrint(card))
+            return card;
+        CardDb cardDb = FModel.getMagicDb().getCommonCards();
+        List<PaperCard> prints = cardDb.getAllCards(card, CardUtil::isAllowedPrint);
+        PaperCard print = prints.stream().filter(p -> p.getEdition().equals(card.getEdition())).findFirst().orElse(null);
+        if (print == null) {
+            prints.removeIf(p -> !Config.instance().isPlaneEdition(p.getEdition()));
+            PaperCard preferred = cardDb.getCard(card.getName());
+            print = prints.contains(preferred) ? preferred : prints.isEmpty() ? null : prints.get(0);
+        }
+        if (print == null)
+            return null;
+        return card.isFoil() ? print.getFoiled() : print;
+    }
+
+    /** Swaps each print the player may not be given for an allowed one, and drops the cards without one. */
+    public static List<PaperCard> withAllowedPrints(List<PaperCard> cards) {
+        return cards.stream().map(CardUtil::allowedPrint).filter(Objects::nonNull).collect(Collectors.toList());
+    }
+
+    /**
+     * Whether {@link #withAllowedPrints(List)} dropped a card or moved one to another set, which the player is told
+     * about. Another print of the same set goes unmentioned.
+     */
+    public static boolean droppedOrMoved(List<PaperCard> cards, List<PaperCard> allowed) {
+        if (allowed.size() < cards.size())
+            return true;
+        // with nothing dropped, the allowed list lines up with the original
+        for (int i = 0; i < cards.size(); i++)
+            if (!allowed.get(i).getEdition().equals(cards.get(i).getEdition()))
+                return true;
+        return false;
+    }
+
+    /** Applies {@link #withAllowedPrints(List)} to every section of a deck the player is about to receive. */
+    public static boolean keepAllowedPrints(Deck deck) {
+        boolean changed = false;
+        for (Map.Entry<DeckSection, CardPool> section : deck) {
+            List<PaperCard> cards = section.getValue().toFlatList();
+            List<PaperCard> allowed = withAllowedPrints(cards);
+            changed |= droppedOrMoved(cards, allowed);
+            section.getValue().clear();
+            section.getValue().addAllFlat(allowed);
+        }
+        return changed;
+    }
+
     public static Deck getDeck(String path, boolean forAI, boolean isFantasyMode, String colors, boolean isTheme,
             boolean useGeneticAI) {
         return getDeck(path, forAI, isFantasyMode, colors, isTheme, useGeneticAI, null, true);
@@ -690,6 +844,9 @@ public class CardUtil {
         }
 
         if (forAI && (isFantasyMode || useGeneticAI)) {
+            if (isFantasyMode && "Commander".equalsIgnoreCase(Config.instance().getConfigData().chaosDeckFormat)) {
+                return DeckgenUtil.generateCommanderDeck(true, GameType.Commander);
+            }
             return DeckgenUtil.getRandomOrPreconOrThemeDeck(colors, forAI, isTheme, useGeneticAI);
         }
 
@@ -708,6 +865,57 @@ public class CardUtil {
     private static final Predicate<CardEdition> filterModern = formats.getModern().editionLegalPredicate;
     private static final Predicate<CardEdition> filterVintage = formats.getVintage().editionLegalPredicate;
     private static final Predicate<CardEdition> filterStandard = formats.getStandard().editionLegalPredicate;
+
+    /**
+     * Names from the plane's {@code restrictedCards} list. Empty when unset.
+     * Used so Adventure boosters can omit restricted cards without banning the pack.
+     */
+    public static Set<String> getRestrictedCardNames() {
+        ConfigData configData = Config.instance().getConfigData();
+        if (configData.restrictedCards == null || configData.restrictedCards.length == 0) {
+            return Collections.emptySet();
+        }
+        return new HashSet<>(Arrays.asList(configData.restrictedCards));
+    }
+
+    /**
+     * Open a sealed template while excluding the plane's restricted card names.
+     */
+    public static UnOpenedProduct createRestrictedAwareBooster(SealedTemplate template) {
+        return new UnOpenedProduct(template, getRestrictedCardNames());
+    }
+
+    /**
+     * Roll a booster pack while excluding the plane's restricted card names.
+     */
+    public static List<PaperCard> generateRestrictedAwareBoosterPack(SealedTemplate template) {
+        return BoosterGenerator.getBoosterPack(template, getRestrictedCardNames());
+    }
+
+    /**
+     * Temporarily install a booster resolver on {@code block} that excludes
+     * restricted card names, run {@code action}, then restore the previous resolver.
+     */
+    public static void withRestrictedAwareBoosterResolver(CardBlock block, Runnable action) {
+        if (block == null) {
+            action.run();
+            return;
+        }
+        Function<String, IUnOpenedProduct> previous = block.getBoosterResolver();
+        Set<String> excluded = getRestrictedCardNames();
+        block.setBoosterResolver(code -> {
+            SealedTemplate template = AdventureOverrides.instance().getBoosterTemplate(code);
+            if (template == null) {
+                return null;
+            }
+            return new UnOpenedProduct(template, excluded);
+        });
+        try {
+            action.run();
+        } finally {
+            block.setBoosterResolver(previous);
+        }
+    }
 
     public static Deck generateStandardBoosterAsDeck() {
         return generateRandomBoosterPackAsDeck(filterStandard);
@@ -740,14 +948,21 @@ public class CardUtil {
             System.err.println("Set code '" + code + "' not found.");
             return new Deck();
         }
-        BoosterPack cards = BoosterPack.fromSet(edition);
         return generateBoosterPackAsDeck(edition);
     }
 
     public static Deck generateBoosterPackAsDeck(CardEdition edition) {
         Deck d = new Deck("Booster pack");
         d.setComment(edition.getCode());
-        d.getMain().add(BoosterPack.fromSet(edition).getCards());
+        SealedTemplate template = AdventureOverrides.instance().getBoosterTemplate(edition.getCode());
+        if (template == null) {
+            BoosterPack pack = BoosterPack.fromSet(edition);
+            if (pack == null) {
+                return d;
+            }
+            template = pack.getSealedTemplate();
+        }
+        d.getMain().add(generateRestrictedAwareBoosterPack(template));
         return d;
     }
 
@@ -771,9 +986,8 @@ public class CardUtil {
 
     public static PaperCard getCardByName(String cardName) {
         List<PaperCard> validCards;
-        // Faster to ask the CardDB for a card name than it is to search the pool.
+        ConfigData configData = Config.instance().getConfigData();
         if (Config.instance().getSettingData().useAllCardVariants) {
-            ConfigData configData = Config.instance().getConfigData();
             Predicate<PaperCard> editionFilter;
             if (configData.allowedEditions != null && configData.allowedEditions.length > 0) {
                 Set<String> allowed = new HashSet<>(Arrays.asList(configData.allowedEditions));
@@ -782,12 +996,45 @@ public class CardUtil {
                 editionFilter = card -> (!Arrays.asList(configData.restrictedEditions).contains(card.getEdition()));
             }
             Predicate<PaperCard> combined_predicate = editionFilter;
-            if (Config.instance().getSettingData().excludeAlchemyVariants) {
-                combined_predicate = editionFilter.and(PaperCardPredicates.IS_REBALANCED.negate());
+            if (Config.instance().appliesUserExclusions()) {
+                CardDb cardDb = FModel.getMagicDb().getCommonCards();
+                combined_predicate = combined_predicate.and(card -> !cardDb.isPrintExcluded(card));
             }
-            validCards = FModel.getMagicDb().getCommonCards().getAllCards(cardName, combined_predicate);
+            validCards = FModel.getMagicDb().getCommonCards().getAllCardsNoAlt(cardName, combined_predicate);
         } else {
-            validCards = FModel.getMagicDb().getCommonCards().getUniqueCardsNoAlt(cardName);
+            validCards = List.of(FModel.getMagicDb().getCommonCards().getUniqueByNameNoAlt(cardName));
+            // Filter to allowed editions to prevent showing printings from wrong sets.
+            if (configData.allowedEditions != null && configData.allowedEditions.length > 0) {
+                Set<String> allowed = new HashSet<>(Arrays.asList(configData.allowedEditions));
+
+                filteredCardList.clear();
+                int cardsSize = validCards.size();
+                for (int i = 0; i < cardsSize; i++) {
+                    PaperCard card = validCards.get(i);
+                    if (card != null && allowed.contains(card.getEdition())) {
+                        filteredCardList.add(card);
+                    }
+                }
+
+                // Unify results
+                if (filteredCardList.isEmpty()) {
+                    List<PaperCard> fallbackCards = FModel.getMagicDb().getCommonCards().getAllCardsNoAlt(cardName);
+                    int fallbackSize = fallbackCards.size();
+                    for (int i = 0; i < fallbackSize; i++) {
+                        PaperCard card = fallbackCards.get(i);
+                        if (card != null && allowed.contains(card.getEdition())) {
+                            filteredCardList.add(card);
+                        }
+                    }
+                }
+
+                validCards = new ArrayList<>(filteredCardList);
+            }
+        }
+        if (validCards.isEmpty() && Config.instance().appliesUserExclusions()) {
+            // a card named by the plane is still given when only the player's exclusions rule it out
+            Predicate<PaperCard> planeFilter = card -> Config.instance().isPlaneEdition(card.getEdition());
+            validCards = FModel.getMagicDb().getCommonCards().getAllCardsNoAlt(cardName, planeFilter);
         }
         if (validCards.isEmpty()) {
             return getReplacement(cardName, "Wastes");
@@ -807,10 +1054,7 @@ public class CardUtil {
                 return getCardByName(cardName);
             }
         }
-        List<PaperCard> cardPool = Config.instance().getSettingData().useAllCardVariants
-                ? FModel.getMagicDb().getCommonCards().getAllCards(cardName)
-                : FModel.getMagicDb().getCommonCards().getUniqueCardsNoAlt(cardName);
-        List<PaperCard> validCards = cardPool.stream()
+        List<PaperCard> validCards = FModel.getMagicDb().getCommonCards().getAllCardsNoAlt(cardName).stream()
                 .filter(input -> input.getEdition().equals(edition)).collect(Collectors.toList());
 
         if (validCards.isEmpty()) {
@@ -819,13 +1063,99 @@ public class CardUtil {
                     + ", but didn't find it in the DB. A random existing instance will be returned if found.");
             return getCardByName(cardName);
         }
+        // an edition can hold allowed and excluded prints of the same card
+        validCards.removeIf(card -> !isAllowedPrint(card));
+        if (validCards.isEmpty())
+            return getCardByName(cardName);
 
         return validCards.get(Current.world().getRandom().nextInt(validCards.size()));
     }
 
     public static Collection<PaperCard> getFullCardPool(boolean allCardVariants) {
+        ConfigData configData = Config.instance().getConfigData();
+        if (configData.allowedEditions != null && configData.allowedEditions.length > 0) {
+            Set<String> allowed = new HashSet<>(Arrays.asList(configData.allowedEditions));
+            if (allCardVariants) {
+                return FModel.getMagicDb().getCommonCards().getAllCards().stream()
+                    .filter(card -> allowed.contains(card.getEdition()))
+                    .collect(Collectors.toList());
+            }
+            // For unique cards, replace non-allowed printings with allowed ones.
+            List<PaperCard> filtered = new ArrayList<>();
+            for (PaperCard card : FModel.getMagicDb().getCommonCards().getUniqueCards()) {
+                if (card == null) continue;
+                if (allowed.contains(card.getEdition())) {
+                    filtered.add(card);
+                } else {
+                    // an excluded print is used only when the card has no other print in the plane's editions
+                    boolean skipExcluded = Config.instance().appliesUserExclusions();
+                    PaperCard replacement = null;
+                    for (PaperCard p : FModel.getMagicDb().getCommonCards().getAllCards(card)) {
+                        if (!allowed.contains(p.getEdition()))
+                            continue;
+                        if (replacement == null)
+                            replacement = p;
+                        if (!skipExcluded || !FModel.getMagicDb().getCommonCards().isPrintExcluded(p)) {
+                            replacement = p;
+                            break;
+                        }
+                    }
+                    if (replacement != null)
+                        filtered.add(replacement);
+                }
+            }
+            return filtered;
+        }
         return allCardVariants
             ? FModel.getMagicDb().getCommonCards().getAllCards()
-            : FModel.getMagicDb().getCommonCards().getUniqueCardsNoAlt();
+            : FModel.getMagicDb().getCommonCards().getUniqueCards();
+    }
+
+    /**
+     * Replace all cards in a CardPool that are from non-allowed editions
+     * with printings from allowed editions (if configured).
+     * Returns the number of cards replaced.
+     */
+    public static int sanitizeCardPool(forge.deck.CardPool pool) {
+        ConfigData configData = Config.instance().getConfigData();
+        if (configData.allowedEditions == null || configData.allowedEditions.length == 0)
+            return 0;
+        Set<String> allowed = new HashSet<>(Arrays.asList(configData.allowedEditions));
+        List<Map.Entry<PaperCard, Integer>> toReplace = new ArrayList<>();
+        for (Map.Entry<PaperCard, Integer> entry : pool) {
+            PaperCard card = entry.getKey();
+            if (card != null && !allowed.contains(card.getEdition())) {
+                toReplace.add(Map.entry(card, entry.getValue()));
+            }
+        }
+        int replaced = 0;
+        for (Map.Entry<PaperCard, Integer> entry : toReplace) {
+            PaperCard original = entry.getKey();
+            PaperCard replacement = ensureAllowedEdition(original);
+            // Preserve noSell flag from the original card.
+            if (original.hasNoSellValue() && !replacement.hasNoSellValue()) {
+                replacement = replacement.getNoSellVersion();
+            }
+            int count = entry.getValue();
+            pool.remove(original, count);
+            pool.add(replacement, count);
+            replaced += count;
+        }
+        return replaced;
+    }
+
+    public static PaperCard ensureAllowedEdition(PaperCard card) {
+        if (card == null) return null;
+        ConfigData configData = Config.instance().getConfigData();
+        if (configData.allowedEditions == null || configData.allowedEditions.length == 0)
+            return card;
+        Set<String> allowed = new HashSet<>(Arrays.asList(configData.allowedEditions));
+        if (allowed.contains(card.getEdition()))
+            return card;
+        for (PaperCard p : FModel.getMagicDb().getCommonCards().getAllCards(card)) {
+            if (allowed.contains(p.getEdition()) && isAllowedPrint(p))
+                return p;
+        }
+        return card;
     }
 }

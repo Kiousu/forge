@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import forge.ai.*;
+import forge.ai.simulation.ComboPlan;
 import forge.game.ability.AbilityUtils;
 import forge.game.card.Card;
 import forge.game.card.CardCollectionView;
@@ -35,9 +36,8 @@ public class DiscardAi extends SpellAbilityAi {
             final int hand = ai.getCardsIn(ZoneType.Hand).size();
             if (MyRandom.getRandom().nextFloat() < (1.0 / (1 + hand))) {
                 return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
-            } else {
-                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
             }
+            return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
         }
 
         if (aiLogic.equals("VolrathsShapeshifter")) {
@@ -73,7 +73,7 @@ public class DiscardAi extends SpellAbilityAi {
         if (sa.hasParam("NumCards")) {
            if (sa.getParam("NumCards").equals("X") && sa.getSVar("X").equals("Count$xPaid")) {
                 // Set PayX here to maximum value.
-                final int cardsToDiscard = Math.min(ComputerUtilCost.getMaxXValue(sa, ai, sa.isTrigger()), ai.getWeakestOpponent()
+                final int cardsToDiscard = Math.min(ComputerUtilCost.setMaxXValue(sa, ai, sa.isTrigger()), ai.getWeakestOpponent()
                         .getCardsIn(ZoneType.Hand).size());
                 if (cardsToDiscard < 1) {
                     return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
@@ -139,8 +139,17 @@ public class DiscardAi extends SpellAbilityAi {
     }
 
     private boolean discardTargetAI(final Player ai, final SpellAbility sa) {
+        final ComboPlan combos = ((PlayerControllerAi) ai.getController()).getAi().deckPlan(ai).combos;
+        // The graveyard-fuel exception is only safe when the AI can choose
+        // which card to discard. Random discard (e.g. Mind Twist) cannot.
+        if (!"Random".equalsIgnoreCase(sa.getParam("Mode"))
+                && combos.selfDiscardWanted(ai, sa.getHostCard()) && sa.canTarget(ai)) {
+            sa.resetTargets();
+            sa.getTargets().add(ai);
+            return true;
+        }
         final PlayerCollection opps = ai.getOpponents();
-        Collections.shuffle(opps);
+        Collections.shuffle(opps, MyRandom.getRandom());
         for (Player opp : opps) {
             if (opp.getCardsIn(ZoneType.Hand).isEmpty() && !ComputerUtil.activateForCost(sa, ai)) {
                 continue;
@@ -184,7 +193,7 @@ public class DiscardAi extends SpellAbilityAi {
             }
             if ("X".equals(sa.getParam("RevealNumber")) && sa.getSVar("X").equals("Count$xPaid")) {
                 // Set PayX here to maximum value.
-                final int cardsToDiscard = Math.min(ComputerUtilCost.getMaxXValue(sa, ai, true), ai.getWeakestOpponent()
+                final int cardsToDiscard = Math.min(ComputerUtilCost.setMaxXValue(sa, ai, true), ai.getWeakestOpponent()
                         .getCardsIn(ZoneType.Hand).size());
                 sa.setXManaCostPaid(cardsToDiscard);
             }
@@ -200,9 +209,8 @@ public class DiscardAi extends SpellAbilityAi {
         if (sa.usesTargeting()) {
             if (discardTargetAI(ai, sa)) {
                 return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
-            } else {
-                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
             }
+            return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
         }
         // TODO: check for some extra things
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
@@ -211,6 +219,9 @@ public class DiscardAi extends SpellAbilityAi {
     public boolean confirmAction(Player player, SpellAbility sa, PlayerActionConfirmMode mode, String message, Map<String, Object> params) {
         if (mode == PlayerActionConfirmMode.Random) {
             // TODO For now AI will always discard Random used currently with: Balduvian Horde and similar cards
+            if ("Hand".equals(sa.getParam("Mode"))) {
+                return MayDecisions.discardHandForNew(player, sa); // each player may discard their hand and draw N
+            }
             return true;
         }
         return super.confirmAction(player, sa, mode, message, params);

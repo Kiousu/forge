@@ -22,8 +22,24 @@ public class GameLogFormatter extends IGameEventVisitor.Base<GameLogEntry> {
         log = gameLog;
     }
 
+    private String formatDuration(long millis) {
+        long totalSeconds = millis / 1000;
+        long hours = totalSeconds / 3600;
+        long minutes = (totalSeconds % 3600) / 60;
+        long seconds = totalSeconds % 60;
+        return hours > 0
+                ? String.format("%dh : %02dm : %02ds", hours, minutes, seconds)
+                : String.format("%dm : %02ds", minutes, seconds);
+    }
+
     @Override
     public GameLogEntry visit(GameEventGameOutcome ev) {
+        // Match Duration
+        if (log.getMatchStartMillis() >= 0) { // defend against it somehow still never being set
+            long durationMillis = System.currentTimeMillis() - log.getMatchStartMillis();
+            log.add(GameLogEntryType.GAME_OUTCOME, localizer.getMessage("lblMatchDuration") + " " + formatDuration(durationMillis));
+        }
+
         // Turn number counted from the starting player
         int lastTurn = (int)Math.ceil((float)ev.lastTurnNumber() / 2.0);
         log.add(GameLogEntryType.GAME_OUTCOME, localizer.getMessage("lblTurn") + " " + lastTurn);
@@ -36,8 +52,7 @@ public class GameLogFormatter extends IGameEventVisitor.Base<GameLogEntry> {
 
     @Override
     public GameLogEntry visit(GameEventScry ev) {
-        String scryOutcome = "";
-
+        String scryOutcome;
         if (ev.toTop() > 0 && ev.toBottom() > 0) {
             scryOutcome = localizer.getMessage("lblLogScryTopBottomLibrary").replace("%s", ev.player().toString()).replace("%top", String.valueOf(ev.toTop())).replace("%bottom", String.valueOf(ev.toBottom()));
         } else if (ev.toBottom() == 0) {
@@ -51,14 +66,13 @@ public class GameLogFormatter extends IGameEventVisitor.Base<GameLogEntry> {
 
     @Override
     public GameLogEntry visit(GameEventSurveil ev) {
-        String surveilOutcome = "";
-
+        String surveilOutcome;
         if (ev.toLibrary() > 0 && ev.toGraveyard() > 0) {
-            surveilOutcome = localizer.getMessage("lblLogSurveiledToLibraryGraveyard", ev.player().toString(), String.valueOf(ev.toLibrary()), String.valueOf(ev.toGraveyard()));
+            surveilOutcome = localizer.getMessage("lblLogSurveiledToLibraryGraveyard", ev.player(), ev.toLibrary(), ev.toGraveyard());
         } else if (ev.toGraveyard() == 0) {
-            surveilOutcome = localizer.getMessage("lblLogSurveiledToLibrary", ev.player().toString(), String.valueOf(ev.toLibrary()));
+            surveilOutcome = localizer.getMessage("lblLogSurveiledToLibrary", ev.player(), ev.toLibrary());
         } else {
-            surveilOutcome = localizer.getMessage("lblLogSurveiledToGraveyard", ev.player().toString(), String.valueOf(ev.toGraveyard()));
+            surveilOutcome = localizer.getMessage("lblLogSurveiledToGraveyard", ev.player(), ev.toGraveyard());
         }
 
         return new GameLogEntry(GameLogEntryType.STACK_RESOLVE, surveilOutcome);
@@ -148,9 +162,9 @@ public class GameLogFormatter extends IGameEventVisitor.Base<GameLogEntry> {
             additionalLog = localizer.getMessage("lblAsM1M1Counters");
         }
         if (event.type() == DamageType.LoyaltyLoss) {
-            additionalLog = localizer.getMessage("lblRemovingNLoyaltyCounter", String.valueOf(event.amount()));
+            additionalLog = localizer.getMessage("lblRemovingNLoyaltyCounter", event.amount());
         }
-        String message = localizer.getMessage("lblSourceDealsNDamageToDest", event.source().toString(), String.valueOf(event.amount()), additionalLog.isEmpty() ? "" : " (" + additionalLog + ")", event.card().toString());
+        String message = localizer.getMessage("lblSourceDealsNDamageToDest", event.source(), event.amount(), additionalLog.isEmpty() ? "" : " (" + additionalLog + ")", event.card().toString());
         return new GameLogEntry(GameLogEntryType.DAMAGE, message, event.source());
     }
 
@@ -159,13 +173,14 @@ public class GameLogFormatter extends IGameEventVisitor.Base<GameLogEntry> {
      */
     @Override
     public GameLogEntry visit(GameEventLandPlayed ev) {
-        String message = localizer.getMessage("lblLogPlayerPlayedLand", ev.player().toString(), ev.land().toString());
+        String message = localizer.getMessage("lblLogPlayerPlayedLand", ev.player(), ev.land());
         return new GameLogEntry(GameLogEntryType.LAND, message, ev.land());
     }
 
     @Override
     public GameLogEntry visit(GameEventTurnBegan event) {
-        String message = localizer.getMessage("lblLogTurnNOwnerByPlayer", String.valueOf(event.turnNumber()), event.turnOwner().toString());
+        log.markMatchStartIfNeeded();
+        String message = localizer.getMessage("lblLogTurnNOwnerByPlayer", event.turnNumber(), event.turnOwner());
         return new GameLogEntry(GameLogEntryType.TURN, message);
     }
 
@@ -173,15 +188,21 @@ public class GameLogFormatter extends IGameEventVisitor.Base<GameLogEntry> {
     public GameLogEntry visit(GameEventPlayerDamaged ev) {
         String extra = ev.infect() ? localizer.getMessage("lblLogAsPoisonCounters") : "";
         String damageType = ev.combat() ? localizer.getMessage("lblCombat") : localizer.getMessage("lblNonCombat");
-        String message = localizer.getMessage("lblLogSourceDealsNDamageOfTypeToDest", ev.source().toString(),
-                            String.valueOf(ev.amount()), damageType, ev.target().toString(), extra);
+        String message = localizer.getMessage("lblLogSourceDealsNDamageOfTypeToDest", ev.source(),
+                            ev.amount(), damageType, ev.target(), extra);
         return new GameLogEntry(GameLogEntryType.DAMAGE, message, ev.source());
+    }
+
+    @Override
+    public GameLogEntry visit(GameEventPlayerLivesChanged ev) {
+        String message = localizer.getMessage("lblLogPlayerLifeChange", ev.player(), ev.oldLives(), ev.newLives());
+        return new GameLogEntry(GameLogEntryType.LIFE, message);
     }
 
     @Override
     public GameLogEntry visit(GameEventPlayerPoisoned ev) {
         String message = localizer.getMessage("lblLogPlayerReceivesNPosionCounterFrom",
-                            ev.receiver().toString(), String.valueOf(ev.amount()), ev.source().toString());
+                            ev.receiver(), ev.amount(), ev.source());
         return new GameLogEntry(GameLogEntryType.DAMAGE, message);
     }
 
@@ -237,7 +258,7 @@ public class GameLogFormatter extends IGameEventVisitor.Base<GameLogEntry> {
             }
 
             String controllerName;
-            if (defender instanceof CardView c) {
+            if (defender instanceof CardView c && c.getController() != null) {
                 controllerName = c.getCurrentState().isBattle() ? c.getProtectingPlayer().getName() : c.getController().getName();
             } else {
                 controllerName = defender.getName();
@@ -262,7 +283,7 @@ public class GameLogFormatter extends IGameEventVisitor.Base<GameLogEntry> {
 
     @Override
     public GameLogEntry visit(GameEventMulligan ev) {
-        String message = localizer.getMessage("lblPlayerHasMulliganedDownToNCards").replace("%d", String.valueOf(ev.player().getHandSize())).replace("%s", ev.player().toString());
+        String message = localizer.getMessage("lblPlayerHasMulliganedDownToNCards").replace("%d", String.valueOf(ev.player().getZoneSize(ZoneType.Hand))).replace("%s", ev.player().toString());
         return new GameLogEntry(GameLogEntryType.MULLIGAN, message);
     }
 
@@ -286,15 +307,21 @@ public class GameLogFormatter extends IGameEventVisitor.Base<GameLogEntry> {
         if (ev.from() == null || ev.to() == null) {
             return null;
         }
-        // Only log Battlefield → Graveyard/Exile to avoid duplicating entries
-        // already covered by other events (land played, spell cast, discard, etc.)
         final ZoneType from = ev.from().zoneType();
         final ZoneType to = ev.to().zoneType();
+        // Log mid-game ante additions (e.g. Contract from Below, Demonic Attorney)
+        if (to == ZoneType.Ante && from != ZoneType.Ante) {
+            final CardView c = ev.card();
+            return new GameLogEntry(GameLogEntryType.ANTE,
+                    (c != null ? c.getOwner() + " anted " + c : "a card was anted"));
+        }
+        // Only log Battlefield -> Graveyard/Exile to avoid duplicating entries
+        // already covered by other events (land played, spell cast, discard, etc.)
         if (from != ZoneType.Battlefield || (to != ZoneType.Graveyard && to != ZoneType.Exile)) {
             return null;
         }
         final String cardName = ev.card() != null ? ev.card().toString() : "a card";
-        final String message = localizer.getMessage("lblLogZoneChange", cardName, to.toString(), from.toString());
+        final String message = localizer.getMessage("lblLogZoneChange", cardName, to, from);
         return new GameLogEntry(GameLogEntryType.ZONE_CHANGE, message, ev.card());
     }
 

@@ -25,10 +25,12 @@ import java.util.Map.Entry;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import javax.swing.KeyStroke;
 
 import forge.card.CardRules;
+import forge.card.CardRulesPredicates;
 import forge.card.ColorSet;
 import forge.card.mana.ManaCost;
 import forge.deck.CardPool;
@@ -59,6 +61,7 @@ import forge.screens.home.quest.CSubmenuQuestDecks;
 import forge.screens.match.controllers.CDetailPicture;
 import forge.toolbox.FComboBox;
 import forge.util.ItemPool;
+import forge.util.StreamUtil;
 
 /**
  * Child controller for quest deck editor UI.
@@ -118,6 +121,7 @@ public final class CEditorQuest extends CDeckEditor<Deck> {
         }
 
         this.questData = questData0;
+        createMissingVariantSections();
 
         final CardManager catalogManager = new CardManager(cDetailPicture0, false, true, false);
         final CardManager deckManager = new CardManager(cDetailPicture0, false, true, false);
@@ -148,15 +152,7 @@ public final class CEditorQuest extends CDeckEditor<Deck> {
 
     // fills number of decks using each card
     private Map<PaperCard, Integer> countDecksForEachCard() {
-        final Map<PaperCard, Integer> result = new HashMap<>();
-        for (final Deck deck : this.questData.getMyDecks()) {
-            for (final Entry<PaperCard, Integer> e : deck.getMain()) {
-                final PaperCard card = e.getKey();
-                final Integer amount = result.get(card);
-                result.put(card, amount == null ? 1 : 1 + amount);
-            }
-        }
-        return result;
+        return questData.getMyDecks().stream().flatMap(deck -> StreamUtil.stream(deck.getMain())).collect(Collectors.groupingBy(e -> e.getKey(), Collectors.summingInt(e -> e.getValue())));
     }
 
     //=========== Overridden from ACEditorBase
@@ -232,7 +228,7 @@ public final class CEditorQuest extends CDeckEditor<Deck> {
      */
     @Override
     protected void buildRemoveContextMenu(final EditorContextMenuBuilder cmb) {
-        CEditorConstructed.buildRemoveContextMenu(cmb, sectionMode, false);
+        CEditorConstructed.buildRemoveContextMenu(cmb, sectionMode, gameType, false);
         AddRatingItem(cmb, 1);
         AddRatingItem(cmb, 2);
         AddRatingItem(cmb, 3);
@@ -251,7 +247,7 @@ public final class CEditorQuest extends CDeckEditor<Deck> {
         this.sectionMode = DeckSection.Main;
 
         // show cards, makes this user friendly
-        this.getCatalogManager().setPool(getRemainingCardPool());
+        this.getCatalogManager().setPool(getRemainingCardPool().getFilteredPool(mainCardsFilter()));
         this.getDeckManager().setPool(getDeck().getMain());
     }
 
@@ -268,6 +264,18 @@ public final class CEditorQuest extends CDeckEditor<Deck> {
 
         // remove sideboard cards from the catalog
         cardpool.removeAll(getDeck().getOrCreate(DeckSection.Sideboard));
+
+        if (getDeck().has(DeckSection.Attractions)) {
+            cardpool.removeAll(getDeck().getOrCreate(DeckSection.Attractions));
+        }
+
+        if (getDeck().has(DeckSection.Stickers)) {
+            cardpool.removeAll(getDeck().getOrCreate(DeckSection.Stickers));
+        }
+
+        if (getDeck().has(DeckSection.Contraptions)) {
+            cardpool.removeAll(getDeck().getOrCreate(DeckSection.Contraptions));
+        }
 
         switch(FModel.getQuest().getDeckConstructionRules()){
             case Default: break;
@@ -385,18 +393,36 @@ public final class CEditorQuest extends CDeckEditor<Deck> {
         switch(sectionMode){
             case Main :
                 this.getCatalogManager().setup(ItemManagerConfig.QUEST_EDITOR_POOL, colOverridesCatalog);
-                this.getCatalogManager().setPool(getRemainingCardPool());
+                this.getCatalogManager().setPool(getRemainingCardPool().getFilteredPool(mainCardsFilter()));
                 this.getDeckManager().setPool(this.controller.getModel().getMain());
                 break;
             case Sideboard :
                 this.getCatalogManager().setup(ItemManagerConfig.QUEST_EDITOR_POOL, colOverridesCatalog);
-                this.getCatalogManager().setPool(getRemainingCardPool());
+                this.getCatalogManager().setPool(getRemainingCardPool().getFilteredPool(mainCardsFilter()));
                 this.getDeckManager().setPool(getDeck().getOrCreate(DeckSection.Sideboard));
                 break;
             case Commander :
                 this.getCatalogManager().setup(ItemManagerConfig.COMMANDER_POOL);
-                this.getCatalogManager().setPool(getCommanderCardPool());
+                this.getCatalogManager().setPool(getCommanderCardPool().getFilteredPool(mainCardsFilter()));
                 this.getDeckManager().setPool(getDeck().getOrCreate(DeckSection.Commander));
+                break;
+            case Attractions :
+                this.getCatalogManager().setup(ItemManagerConfig.ATTRACTION_POOL);
+                this.getCatalogManager().setPool(getRemainingCardPool()
+                        .getFilteredPool(PaperCardPredicates.fromRules(CardRulesPredicates.IS_ATTRACTION)));
+                this.getDeckManager().setPool(getDeck().getOrCreate(DeckSection.Attractions));
+                break;
+            case Stickers:
+                this.getCatalogManager().setup(ItemManagerConfig.STICKER_SHEET_POOL);
+                this.getCatalogManager().setPool(getRemainingCardPool()
+                        .getFilteredPool(PaperCardPredicates.fromRules(CardRulesPredicates.IS_STICKER_SHEET)));
+                this.getDeckManager().setPool(getDeck().getOrCreate(DeckSection.Stickers));
+                break;
+            case Contraptions :
+                this.getCatalogManager().setup(ItemManagerConfig.CONTRAPTION_POOL);
+                this.getCatalogManager().setPool(getRemainingCardPool()
+                        .getFilteredPool(PaperCardPredicates.fromRules(CardRulesPredicates.IS_CONTRAPTION)));
+                this.getDeckManager().setPool(getDeck().getOrCreate(DeckSection.Contraptions));
                 break;
         }
 
@@ -426,6 +452,7 @@ public final class CEditorQuest extends CDeckEditor<Deck> {
 
         VCurrentDeck.SINGLETON_INSTANCE.getBtnSave().setVisible(true);
 
+        createMissingVariantSections();
         this.getCbxSection().removeAllItems();
         for (DeckSection section : allSections) {
             this.getCbxSection().addItem(section);
@@ -472,5 +499,26 @@ public final class CEditorQuest extends CDeckEditor<Deck> {
         if (allDecksParent != null) {
             allDecksParent.addDoc(VAllDecks.SINGLETON_INSTANCE);
         }
+    }
+
+    public void createMissingVariantSections() {
+        if (!allSections.contains(DeckSection.Attractions) && questData.getCards().getCardpool()
+                .find(PaperCardPredicates.fromRules(CardRulesPredicates.IS_ATTRACTION)) != null) {
+            allSections.add(DeckSection.Attractions);
+        }
+
+        if (!allSections.contains(DeckSection.Stickers) && questData.getCards().getCardpool()
+                .find(PaperCardPredicates.fromRules(CardRulesPredicates.IS_STICKER_SHEET)) != null) {
+            allSections.add(DeckSection.Stickers);
+        }
+
+        if (!allSections.contains(DeckSection.Contraptions) && questData.getCards().getCardpool()
+                .find(PaperCardPredicates.fromRules(CardRulesPredicates.IS_CONTRAPTION)) != null) {
+            allSections.add(DeckSection.Contraptions);
+        }
+    }
+
+    private Predicate<PaperCard> mainCardsFilter() {
+        return Predicate.not(PaperCardPredicates.fromRules(CardRules::isVariant));
     }
 }

@@ -8,7 +8,11 @@ import com.google.common.collect.MultimapBuilder;
 import com.google.common.eventbus.Subscribe;
 import forge.LobbyPlayer;
 import forge.StaticData;
+import forge.card.CardDb;
+import forge.deck.Deck;
+import forge.item.PaperCard;
 import forge.ai.AiProfileUtil;
+import forge.ai.LobbyPlayerAi;
 import forge.game.*;
 import forge.game.event.GameEvent;
 import forge.game.event.GameEventSubgameEnd;
@@ -18,32 +22,35 @@ import forge.game.event.IGameEventVisitor;
 import forge.game.player.Player;
 import forge.game.player.PlayerView;
 import forge.game.player.RegisteredPlayer;
+import forge.gamemodes.net.NetworkGameEventListener;
+import forge.gamemodes.net.ProtocolGuiGame;
+import forge.gamemodes.net.server.HostingServer;
+import forge.gamemodes.replay.ReplaySession;
 import forge.gamemodes.quest.QuestController;
 import forge.gui.FThreads;
 import forge.gui.GuiBase;
-import forge.gui.control.FControlGameEventHandler;
-import forge.gui.control.FControlGamePlayback;
-import forge.gui.control.PlaybackSpeed;
-import forge.gui.control.WatchLocalGame;
+import forge.gui.control.*;
 import forge.gui.events.*;
 import forge.gui.interfaces.IGuiGame;
 import forge.interfaces.IGameController;
-import forge.localinstance.properties.ForgeConstants;
 import forge.localinstance.properties.ForgePreferences;
 import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.model.FModel;
 import forge.player.GamePlayerUtil;
 import forge.player.LobbyPlayerHuman;
 import forge.player.PlayerControllerHuman;
+import forge.haptic.HapticEngine;
 import forge.sound.MusicPlaylist;
 import forge.sound.SoundSystem;
 import forge.trackable.TrackableCollection;
+import forge.util.Localizer;
 import forge.util.TextUtil;
 import forge.util.collect.FCollectionView;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.*;
 import java.util.Map.Entry;
+import java.util.stream.Collectors;
 
 public class HostedMatch {
     private Match match;
@@ -53,6 +60,7 @@ public class HostedMatch {
     public HashMap<LobbySlot, IGameController> gameControllers = null;
     private Runnable startGameHook = null;
     private Runnable endGameHook = null;
+    private Runnable onMatchOver = null;
     private final List<PlayerControllerHuman> humanControllers = Lists.newArrayList();
     private Map<RegisteredPlayer, IGuiGame> guis;
     private int humanCount;
@@ -64,30 +72,22 @@ public class HostedMatch {
 
     public HostedMatch() {}
 
-    /**
-     * Look up the IGuiGame for a given Player from the guis map.
-     * This is the authoritative source for the GUI assigned to each player,
-     * unlike PlayerControllerHuman.getGui() which may be overwritten.
-     */
-    public IGuiGame getGuiForPlayer(final Player player) {
-        if (guis == null || player == null) { return null; }
-        return guis.get(player.getRegisteredPlayer());
-    }
-
     public void setStartGameHook(Runnable hook) {
         startGameHook = hook;
     }
     public void setEndGameHook(Runnable hook) { endGameHook = hook; }
+    public void setOnMatchOver(Runnable callback) { onMatchOver = callback; }
 
-    private static GameRules getDefaultRules(final GameType gameType) {
+    public static GameRules getDefaultRules(final GameType gameType) {
         final GameRules gameRules = new GameRules(gameType);
         gameRules.setPlayForAnte(FModel.getPreferences().getPrefBoolean(FPref.UI_ANTE));
         gameRules.setMatchAnteRarity(FModel.getPreferences().getPrefBoolean(FPref.UI_ANTE_MATCH_RARITY));
-        gameRules.setManaBurn(FModel.getPreferences().getPrefBoolean(FPref.UI_MANABURN));
+        gameRules.setAnteIncludeBasicLands(FModel.getPreferences().getPrefBoolean(FPref.UI_ANTE_INCLUDE_BASIC_LANDS));
+        gameRules.setManaBurn(FModel.getPreferences().getPrefBoolean(FPref.LEGACY_MANABURN));
         gameRules.setOrderCombatants(FModel.getPreferences().getPrefBoolean(FPref.LEGACY_ORDER_COMBATANTS));
         gameRules.setUseGrayText(FModel.getPreferences().getPrefBoolean(FPref.UI_GRAY_INACTIVE_TEXT));
         gameRules.setGamesPerMatch(FModel.getPreferences().getPrefInt(FPref.UI_MATCHES_PER_GAME));
-        // AI specific sideboarding rules
+        gameRules.setAllowCheatShuffle(FModel.getPreferences().getPrefBoolean(FPref.UI_ENABLE_AI_CHEATS));
         switch (AiProfileUtil.getAISideboardingMode()) {
             case Off:
                 gameRules.setAISideboardingEnabled(false);
@@ -130,12 +130,14 @@ public class HostedMatch {
         }
 
         final List<RegisteredPlayer> sortedPlayers = Lists.newArrayList(players);
-        sortedPlayers.sort((p1, p2) -> {
-
-            final int v1 = p1.getPlayer() instanceof LobbyPlayerHuman ? 0 : 1;
-            final int v2 = p2.getPlayer() instanceof LobbyPlayerHuman ? 0 : 1;
-            return Integer.compare(v1, v2);
-        });
+        // teammates must keep their adjacent seats (CR 805.1)
+        if (!gameRules.hasSharedTeamTurns()) {
+            sortedPlayers.sort((p1, p2) -> {
+                final int v1 = p1.getPlayer() instanceof LobbyPlayerHuman ? 0 : 1;
+                final int v2 = p2.getPlayer() instanceof LobbyPlayerHuman ? 0 : 1;
+                return Integer.compare(v1, v2);
+            });
+        }
 
         if (sortedPlayers.size() == 2) {
             title = TextUtil.concatNoSpace(sortedPlayers.get(0).getPlayer().getName(), " vs ", sortedPlayers.get(1).getPlayer().getName());
@@ -144,9 +146,40 @@ public class HostedMatch {
         }
         this.match = new Match(gameRules, sortedPlayers, title);
         this.match.subscribeToEvents(SoundSystem.instance);
+        this.match.subscribeToEvents(HapticEngine.instance);
         this.match.subscribeToEvents(visitor);
         this.matchPlaylist = playlist;
         startGame();
+    }
+
+    // authored opponent decks keep cards the player excluded, so this says so once per deck each session
+    private static final Set<String> warnedDecks = Collections.synchronizedSet(new HashSet<>());
+
+    private void warnOfExcludedCards() {
+        List<IGuiGame> localGuis = guis.values().stream().filter(gui -> !(gui instanceof ProtocolGuiGame)).collect(Collectors.toList());
+        if (localGuis.isEmpty() || CardDb.areExclusionsLifted()) {
+            return;
+        }
+        for (RegisteredPlayer rp : match.getPlayers()) {
+            Deck deck = rp.getDeck();
+            if (!(rp.getPlayer() instanceof LobbyPlayerAi) || deck == null || StringUtils.isBlank(deck.getName())
+                    || warnedDecks.contains(deck.getName())) {
+                continue;
+            }
+            boolean excluded = deck.getAllCardsInASinglePool().toFlatList().stream().anyMatch(HostedMatch::isExcludedCard);
+            if (excluded && warnedDecks.add(deck.getName())) {
+                String message = Localizer.getInstance().getMessage("lblDeckHasExcludedCards", rp.getPlayer().getName());
+                String title = Localizer.getInstance().getMessage("lblExcludedSets");
+                localGuis.forEach(gui -> gui.message(message, title));
+            }
+        }
+    }
+
+    // hidden, or with every print excluded so no allowed art can stand in
+    private static boolean isExcludedCard(PaperCard card) {
+        StaticData db = FModel.getMagicDb();
+        CardDb cards = card.getRules().isVariant() ? db.getVariantCards() : db.getCommonCards();
+        return cards.isHidden(card) || cards.hasPrintExclusion() && !cards.canExcludePrints(cards.getAllCards(card.getRules()));
     }
 
     public void continueMatch() {
@@ -164,11 +197,13 @@ public class HostedMatch {
         SoundSystem.instance.setBackgroundMusic(this.matchPlaylist == null ? MusicPlaylist.MATCH : this.matchPlaylist);
 
         game = match.createGame();
-        game.EXPERIMENTAL_RESTORE_SNAPSHOT = FModel.getPreferences().getPrefBoolean(FPref.MATCH_EXPERIMENTAL_RESTORE);
+        //game.EXPERIMENTAL_RESTORE_SNAPSHOT = FModel.getPreferences().getPrefBoolean(FPref.MATCH_EXPERIMENTAL_RESTORE);
         game.AI_TIMEOUT = FModel.getPreferences().getPrefInt(FPref.MATCH_AI_TIMEOUT);
-        // Android API 31 and above can use completeOnTimeout -> CompletableFuture:
-        //https://developer.android.com/reference/java/util/concurrent/CompletableFuture#completeOnTimeout(T,%20long,%20java.util.concurrent.TimeUnit)
-        game.AI_CAN_USE_TIMEOUT = !GuiBase.isAndroid() || GuiBase.getAndroidAPILevel() > 30;
+        game.AI_FLAT_MONTE_CARLO = FModel.getPreferences().getPrefBoolean(FPref.MATCH_AI_FLAT_MONTE_CARLO);
+        // Desktop auto-detection: phones and tablets keep the light settings, a PC gets the maximum strength.
+        game.AI_FLAT_MONTE_CARLO_MAX = !forge.gui.GuiBase.isMobile();
+        // ...and a phone gets the lite settings (attack search, cheap lookahead) instead of the bare profile values.
+        game.AI_FLAT_MONTE_CARLO_LITE = forge.gui.GuiBase.isMobile();
 
         StaticData.instance().setSourceImageForClone(FModel.getPreferences().getPrefBoolean(FPref.UI_CLONE_MODE_SOURCE));
 
@@ -185,6 +220,11 @@ public class HostedMatch {
         // SoundSystem receives GameEvents via handleGameEvent() on each GUI,
         // so it doesn't need a direct event bus subscription here.
         // (It still subscribes to the Match bus for UiEvent sounds like blocker assignment.)
+
+        // This logs game actions to NetworkLogConfig for debugging network games
+        if (HostingServer.isHosting()) {
+            game.subscribeToEvents(new NetworkGameEventListener());
+        }
 
         final FCollectionView<Player> players = game.getPlayers();
         final String[] avatarIndices = FModel.getPreferences().getPref(FPref.UI_AVATARS).split(",");
@@ -206,7 +246,6 @@ public class HostedMatch {
                 }
             }
             p.updateAvatar();
-            //sleeve
             p.getLobbyPlayer().setSleeveIndex(rp.getPlayer().getSleeveIndex());
             if (p.getLobbyPlayer().getSleeveIndex() == -1) {
                 if (iPlayer < sleeveIndices.length) {
@@ -217,22 +256,23 @@ public class HostedMatch {
             }
             p.updateSleeve();
 
-            if (p.getController() instanceof PlayerControllerHuman) {
-                final PlayerControllerHuman humanController = (PlayerControllerHuman) p.getController();
+            if (p.getController() instanceof PlayerControllerHuman humanController) {
                 final IGuiGame gui = guis.get(p.getRegisteredPlayer());
                 humanController.setGui(gui);
-                gui.setGameView(null); //clear out game view first so we don't copy into old game view
                 gui.setGameView(gameView);
                 gui.setOriginalGameController(p.getView(), humanController);
 
-                if (gui instanceof forge.gamemodes.net.server.NetGuiGame) {
-                    game.subscribeToEvents(new forge.gui.control.GameEventForwarder(gui));
+                if (gui instanceof forge.gamemodes.net.ProtocolGuiGame ngg) {
+                    GameEventForwarder forwarder = new GameEventForwarder(gui);
+                    ngg.setForwarder(forwarder);
+                    game.subscribeToEvents(forwarder);
                 } else {
                     game.subscribeToEvents(new FControlGameEventHandler(humanController));
                 }
+                game.subscribeToEvents(humanController.getYieldController());
                 playersPerGui.put(gui, p.getView());
 
-                if (gameControllers != null ) {
+                if (gameControllers != null) {
                     LobbySlot lobbySlot = getLobbySlot(p.getLobbyPlayer());
                     gameControllers.put(lobbySlot, humanController);
                 }
@@ -242,13 +282,28 @@ public class HostedMatch {
             }
         }
 
+        // Register each remote client's event forwarder as an observer on ALL human
+        // players' InputQueues. This ensures events are flushed on the game thread
+        // before it blocks for input (e.g. host plays a land and retains priority).
+        for (PlayerControllerHuman hc : humanControllers) {
+            if (hc.getGui() instanceof forge.gamemodes.net.ProtocolGuiGame ngg) {
+                GameEventForwarder fwd = ngg.getForwarder();
+                if (fwd != null) {
+                    for (PlayerControllerHuman allHc : humanControllers) {
+                        allHc.getInputQueue().addObserver(fwd);
+                    }
+                }
+            }
+        }
+
+        final ReplaySession replay = ReplaySession.begin(game, humanControllers);
+
         for (final Entry<IGuiGame, Collection<PlayerView>> e : playersPerGui.asMap().entrySet()) {
             e.getKey().openView(new TrackableCollection<>(e.getValue()));
         }
 
         if (humanCount == 0) { //watch game but do not participate
             final IGuiGame gui = GuiBase.getInterface().getNewGuiGame();
-            gui.setGameView(null); //clear the view so when the game restarts again, it updates correctly
             gui.setGameView(gameView);
             registerSpectator(gui, new WatchLocalGame(game, new LobbyPlayerHuman("Spectator"), gui));
         }
@@ -266,24 +321,53 @@ public class HostedMatch {
         // It's important to run match in a different thread to allow GUI inputs to be invoked from inside game. 
         // Game is set on pause while gui player takes decisions
         game.getAction().invoke(() -> {
+            // Capture the current game in a local so this lambda keeps operating on the
+            // game it started even if another thread (e.g. the EDT handling a player's
+            // "quit"/"continue" decision via addNextGameDecision -> endCurrentGame())
+            // concurrently clears the `game` field while match.startGame() is wrapping up.
+            final Game currentGame = game;
+
             if (humanCount == 0) {
                 // Create FControlGamePlayback in game thread to allow pausing
                 playbackControl = new FControlGamePlayback(humanControllers.get(0));
-                playbackControl.setGame(game);
-                game.subscribeToEvents(playbackControl);
+                playbackControl.setGame(currentGame);
+                currentGame.subscribeToEvents(playbackControl);
             }
+            warnOfExcludedCards();
             // Actually start the game!
-            match.startGame(game, startGameHook);
+            try {
+                match.startGame(currentGame, startGameHook);
+            } catch (final RuntimeException | Error ex) {
+                if (replay != null) {
+                    replay.abort();
+                }
+                throw ex;
+            }
             // this function waits?
-            if (endGameHook != null){
+            if (endGameHook != null) {
                 endGameHook.run();
+            }
+
+            // Flush any buffered game events to remote clients so they receive
+            // GameEventGameOutcome and GameEventGameFinished before we proceed.
+            for (PlayerControllerHuman hc : humanControllers) {
+                if (hc.getGui() instanceof forge.gamemodes.net.ProtocolGuiGame ngg) {
+                    GameEventForwarder fwd = ngg.getForwarder();
+                    if (fwd != null) {
+                        fwd.flush();
+                    }
+                }
+            }
+
+            if (replay != null) {
+                replay.finish();
             }
 
             // After game is over...
             isMatchOver = match.isMatchOver();
             if (humanCount == 0) {
                 // ... if no human players, let AI decide next game
-                if (game.getRules().getGameType() == GameType.Constructed) {
+                if (currentGame.getRules().getGameType() == GameType.Constructed) {
                     // Dramatic interlude to signal end of game.
                     FThreads.delayInEDT(3000, () -> {
                         if (isMatchOver) {
@@ -304,8 +388,8 @@ public class HostedMatch {
     private LobbySlot getLobbySlot(LobbyPlayer lobbyPlayer) {
         for (LobbySlot key: gameControllers.keySet()) {
             IGameController value = gameControllers.get(key);
-            if (value instanceof PlayerControllerHuman) {
-                if (lobbyPlayer == ((PlayerControllerHuman) value).getLobbyPlayer()) {
+            if (value instanceof PlayerControllerHuman pch) {
+                if (lobbyPlayer == pch.getLobbyPlayer()) {
                     return key;
                 }
             }
@@ -317,7 +401,6 @@ public class HostedMatch {
         final PlayerControllerHuman humanController = new WatchLocalGame(game, null, gui);
         registerSpectator(gui, humanController);
     }
-
     public void registerSpectator(final IGuiGame gui, final PlayerControllerHuman humanController) {
         gui.setSpectator(humanController);
         gui.openView(null);
@@ -328,8 +411,38 @@ public class HostedMatch {
     public Game getGame() {
         return game;
     }
+    public Match getMatch() {
+        return match;
+    }
     public GameView getGameView() {
         return game == null ? null : game.getView();
+    }
+
+    // Recomputes the "X vs Y" match title from the players' current in-game names
+    // and re-pushes it to any open guis. Needed after a puzzle renames a player
+    // (e.g. via AIName) since the title is normally captured once at match start,
+    // before the puzzle's GameState has been applied.
+    public void refreshTitle() {
+        if (game == null || match == null) {
+            return;
+        }
+        final FCollectionView<Player> players = game.getPlayers();
+        if (players.size() != 2) {
+            return;
+        }
+        match.setTitle(TextUtil.concatNoSpace(players.get(0).getName(), " vs ", players.get(1).getName()));
+
+        final GameView gameView = getGameView();
+        if (gameView == null) {
+            return;
+        }
+        gameView.updateTitle();
+
+        FThreads.invokeInEdtNowOrLater(() -> {
+            for (final IGuiGame gui : guis.values()) {
+                gui.setGameView(gameView);
+            }
+        });
     }
 
     public void endCurrentGame() {
@@ -339,19 +452,37 @@ public class HostedMatch {
         game = null;
 
         for (final PlayerControllerHuman humanController : humanControllers) {
-            humanController.getGui().setGameSpeed(PlaybackSpeed.NORMAL);
-            if (FModel.getPreferences().getPref(FPref.UI_AUTO_YIELD_MODE).equals(ForgeConstants.AUTO_YIELD_PER_CARD) || isMatchOver()) {
-                // when autoyielding per card, we need to clear auto yields between games since card IDs change
-                humanController.getGui().clearAutoYields();
+            if (humanController.getGui() instanceof forge.gamemodes.net.ProtocolGuiGame ngg) {
+                GameEventForwarder fwd = ngg.getForwarder();
+                if (fwd != null) {
+                    for (PlayerControllerHuman allHc : humanControllers) {
+                        allHc.getInputQueue().deleteObserver(fwd);
+                    }
+                }
+                ngg.shutdownForwarder();
             }
+            humanController.getGui().setGameSpeed(PlaybackSpeed.NORMAL);
+            humanController.getYieldController().clearAutoYields();
 
-            if (humanCount > 0) //conceded
+            //conceded
+            if (humanCount > 0 || !GuiBase.getInterface().isLibgdxPort() || !isMatchOver) {
                 humanController.getGui().afterGameEnd();
-            else if (!GuiBase.getInterface().isLibgdxPort()||!isMatchOver)
-                humanController.getGui().afterGameEnd();
+            }
             humanController.getGui().updateDayTime(null);
         }
         humanControllers.clear();
+
+        // Force GC here rather than in Match.startGame so it runs ONLY for
+        // GUI-hosted matches — headless AI sims (DeckBattler, SimulateMatch,
+        // quest-draft bracket) build Match directly and bypass HostedMatch.
+        // Runs after game=null + afterGameEnd above, so the finished game's
+        // whole object graph is collectible (more than a gc while it's still
+        // referenced). iOS only: it keeps the iPad under its jetsam ceiling
+        // across the games of a multi-game Commander match; other platforms
+        // don't need it and shouldn't pay the GC stall.
+        if (GuiBase.isIOS()) {
+            System.gc();
+        }
     }
 
     public void pause() {
@@ -380,11 +511,7 @@ public class HostedMatch {
         @Override
         public Void visit(final UiEventBlockerAssigned event) {
             for (final PlayerControllerHuman humanController : humanControllers) {
-                humanController.getGui().updateSingleCard(event.blocker());
-                final PlayerView p = humanController.getPlayer().getView();
-                if (event.attackerBeingBlocked() != null && event.attackerBeingBlocked().getController().equals(p)) {
-                    humanController.getGui().autoPassCancel(p);
-                }
+                humanController.getGui().updateCard(event.blocker());
             }
             return null;
         }
@@ -392,7 +519,7 @@ public class HostedMatch {
         @Override
         public Void visit(final UiEventAttackerDeclared event) {
             for (final PlayerControllerHuman humanController : humanControllers) {
-                humanController.getGui().updateSingleCard(event.attacker());
+                humanController.getGui().updateCard(event.attacker());
             }
             return null;
         }
@@ -411,17 +538,15 @@ public class HostedMatch {
 
             Runnable switchGameView = () -> {
                 for (final Player p : event.subgame().getPlayers()) {
-                    if (p.getController() instanceof PlayerControllerHuman) {
-                        final PlayerControllerHuman humanController = (PlayerControllerHuman) p.getController();
+                    if (p.getController() instanceof PlayerControllerHuman humanController) {
                         final IGuiGame gui = guis.get(p.getRegisteredPlayer());
                         humanController.setGui(gui);
-                        gui.setGameView(null);
                         gui.setGameView(gameView);
                         gui.setOriginalGameController(p.getView(), humanController);
                         gui.openView(new TrackableCollection<>(p.getView()));
-                        gui.setGameView(null);
                         gui.setGameView(gameView);
                         event.subgame().subscribeToEvents(new FControlGameEventHandler(humanController));
+                        event.subgame().subscribeToEvents(humanController.getYieldController());
                         gui.message(event.message());
                     }
                 }
@@ -444,14 +569,11 @@ public class HostedMatch {
             final GameView gameView = event.maingame().getView();
             Runnable switchGameView = () -> {
                 for (final Player p : event.maingame().getPlayers()) {
-                    if (p.getController() instanceof PlayerControllerHuman) {
-                        final PlayerControllerHuman humanController = (PlayerControllerHuman) p.getController();
+                    if (p.getController() instanceof PlayerControllerHuman humanController) {
                         final IGuiGame gui = guis.get(p.getRegisteredPlayer());
-                        gui.setGameView(null);
                         gui.setGameView(gameView);
                         gui.setOriginalGameController(p.getView(), humanController);
                         gui.openView(new TrackableCollection<>(p.getView()));
-                        gui.setGameView(null);
                         gui.setGameView(gameView);
                         gui.handleGameEvent(new GameEventTurnPhase(
                                 gameView.getPlayerTurn(), gameView.getPhase(), ""));
@@ -488,17 +610,31 @@ public class HostedMatch {
         }
     }
 
-    private void addNextGameDecision(final PlayerControllerHuman controller, final NextGameDecision decision) {
+    private static boolean stillPlaying(final PlayerControllerHuman controller) {
+        // A spectator's controller has no player
+        return controller.getPlayer() == null || controller.getPlayer().getOriginalLobbyPlayer() == controller.getLobbyPlayer();
+    }
+
+    private synchronized void addNextGameDecision(final PlayerControllerHuman controller, final NextGameDecision decision) {
         if (decision == NextGameDecision.QUIT) {
             FThreads.invokeInEdtNowOrLater(() -> {
                 endCurrentGame();
                 isMatchOver = true;
+                if (onMatchOver != null) {
+                    onMatchOver.run();
+                }
             });
             return; // if any player chooses quit, quit the match
         }
 
         nextGameDecisions.put(controller, decision);
-        if (nextGameDecisions.size() < humanControllers.size()) {
+        tallyNextGameDecisions();
+    }
+
+    /** Starts the next game once every human still playing has chosen. A seat the AI took over is not waited for. */
+    public synchronized void tallyNextGameDecisions() {
+        nextGameDecisions.keySet().removeIf(c -> c != null && !stillPlaying(c));
+        if (nextGameDecisions.isEmpty() || nextGameDecisions.size() < humanControllers.stream().filter(HostedMatch::stillPlaying).count()) {
             return;
         }
 

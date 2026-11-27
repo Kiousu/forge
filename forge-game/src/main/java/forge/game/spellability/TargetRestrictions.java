@@ -28,6 +28,7 @@ import forge.card.CardType;
 import forge.game.Game;
 import forge.game.GameEntity;
 import forge.game.ability.AbilityUtils;
+import forge.game.ability.IHasForgeParams;
 import forge.game.card.Card;
 import forge.game.player.Player;
 import forge.game.zone.ZoneType;
@@ -42,7 +43,15 @@ import forge.util.TextUtil;
  * @author Forge
  * @version $Id$
  */
-public class TargetRestrictions {
+public class TargetRestrictions implements IHasForgeParams {
+    public static final String[] OPTIONAL_PARAMS = {
+        "RandomNumTargets", "TargetMax", "TargetMin", "TargetUnique", "TargetValidTargeting",
+        "TargetsAtRandom", "TargetsForEachPlayer", "TargetsWithDifferentCMC",
+        "TargetsWithDifferentControllers", "TargetsWithDifferentNames", "TargetsWithEqualToughness",
+        "TargetsWithSameCardType", "TargetsWithSameController", "TargetsWithSameCreatureType",
+        "TargetsWithoutSameCreatureType", "TgtPrompt", "TgtZone", "ValidTgtsDesc",
+    };
+
     // Target has two things happening:
     // Targeting restrictions (Creature, Min/Maxm etc) which are true for this
     // What this Object is restricted to targeting
@@ -497,17 +506,6 @@ public class TargetRestrictions {
 
     /**
      * <p>
-     * canTgtCreatureAndPlayer.
-     * </p>
-     * 
-     * @return a boolean.
-     */
-    public final boolean canTgtCreatureAndPlayer() {
-        return this.canTgtPlayer() && this.canTgtCreature();
-    }
-
-    /**
-     * <p>
      * hasCandidates.
      * </p>
      * 
@@ -558,14 +556,11 @@ public class TargetRestrictions {
      * <p>
      * getNumCandidates.
      * </p>
-     * 
-     * @param sa
-     *            the sa
-     * @param isTargeted
-     *            Check Valid Candidates and Targeting
+     *
+     * @param sa the sa
      * @return a int.
      */
-    public final int getNumCandidates(final SpellAbility sa, final boolean isTargeted) {
+    public final int getNumCandidates(final SpellAbility sa) {
         int num = 0;
         if (this.tgtZone.contains(ZoneType.Stack)) {
             for (final SpellAbilityStackInstance si : sa.getHostCard().getGame().getStack()) {
@@ -576,14 +571,13 @@ public class TargetRestrictions {
             }
         }
         // TODO this may count some SA twice
-        return num + getAllCandidates(sa, isTargeted).size();
+        return num + getAllCandidates(sa).size();
     }
 
-    public final List<GameEntity> getAllCandidates(final SpellAbility sa, final boolean isTargeted) {
-        return getAllCandidates(sa, isTargeted, false);
+    public final List<GameEntity> getAllCandidates(final SpellAbility sa) {
+        return getAllCandidates(sa, false);
     }
-
-    public final List<GameEntity> getAllCandidates(final SpellAbility sa, final boolean isTargeted, final boolean onlyNonCard) {
+    public final List<GameEntity> getAllCandidates(final SpellAbility sa, final boolean onlyNonCard) {
         final Game game = sa.getActivatingPlayer().getGame();
         final List<GameEntity> candidates = Lists.newArrayList();
         for (Player player : game.getPlayers()) {
@@ -598,12 +592,8 @@ public class TargetRestrictions {
             return candidates;
         }
 
-        final Card srcCard = sa.getHostCard(); // should there be OrginalHost at any moment?
-
         for (final Card c : game.getCardsIn(this.tgtZone)) {
-            if (c.isValid(this.validTgts, sa.getActivatingPlayer(), srcCard, sa)
-                    && (!isTargeted || sa.canTarget(c))
-                    && !sa.getTargets().contains(c)) {
+            if (sa.canTarget(c)) {
                 candidates.add(c);
             }
         }

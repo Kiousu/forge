@@ -8,12 +8,13 @@ import forge.game.ability.AbilityUtils;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.card.CardCollectionView;
-import forge.game.card.CardDamageMap;
+import forge.game.card.CardDamageTable;
 import forge.game.card.CardLists;
 import forge.game.player.Player;
 import forge.game.spellability.AbilitySub;
 import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
+import forge.util.Lang;
 
 public class DamageAllEffect extends DamageBaseEffect {
     /* (non-Javadoc)
@@ -23,8 +24,10 @@ public class DamageAllEffect extends DamageBaseEffect {
     protected String getStackDescription(SpellAbility sa) {
         final StringBuilder sb = new StringBuilder();
 
-        final String desc = sa.getParamOrDefault("ValidDescription",
-                sa.getParamOrDefault("ValidCards", "something"));
+        final String desc = sa.hasParam("ValidDescription") ? sa.getParam("ValidDescription")
+                : sa.hasParam("ValidCards") ? "each " + Lang.joinHomogenous(java.util.Arrays.asList(sa.getParam("ValidCards").split(",")),
+                        v -> Lang.getInstance().formatValidDesc(v), "or")
+                : "something";
 
         final String damage = sa.getParam("NumDmg");
         final int dmg = AbilityUtils.calculateAmount(sa.getHostCard(), damage, sa);
@@ -77,14 +80,14 @@ public class DamageAllEffect extends DamageBaseEffect {
         list = AbilityUtils.filterListByType(list, sa.getParam("ValidCards"), sa);
 
         boolean usedDamageMap = true;
-        CardDamageMap damageMap = sa.getDamageMap();
-        CardDamageMap preventMap = sa.getPreventMap();
+        CardDamageTable damageMap = sa.getDamageMap();
+        CardDamageTable preventMap = sa.getPreventMap();
         GameEntityCounterTable counterTable = sa.getCounterTable();
 
         if (damageMap == null) {
             // make a new damage map
-            damageMap = new CardDamageMap();
-            preventMap = new CardDamageMap();
+            damageMap = new CardDamageTable();
+            preventMap = new CardDamageTable();
             counterTable = new GameEntityCounterTable();
             usedDamageMap = false;
         }

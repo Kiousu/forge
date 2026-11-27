@@ -35,9 +35,9 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 
-import forge.gui.GuiBase;
 import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.localinstance.skin.FSkinProp;
+import forge.model.FModel;
 import forge.toolbox.FProgressBar;
 import forge.toolbox.FSkin;
 import forge.toolbox.FSkin.SkinIcon;
@@ -78,7 +78,7 @@ public class SplashFrame extends JFrame {
      */
     public SplashFrame() {
         super();
-        FSkin.loadLight(GuiBase.getForgePrefs().getPref(FPref.UI_SKIN), true);
+        FSkin.loadLight(FModel.getPreferences().getPref(FPref.UI_SKIN), true);
 
         try {
             SwingUtilities.invokeAndWait(SplashFrame.this::init);
@@ -103,7 +103,6 @@ public class SplashFrame extends JFrame {
         this.setContentPane(pnlContent);
         pnlContent.setLayout(null);
 
-        // Disclaimer
         final JLabel lblDisclaimer = new JLabel("<html><center>"
                 + "Forge is not affiliated in any way with Wizards of the Coast."
                 + "<br>Forge is open source software, released under "
@@ -115,7 +114,6 @@ public class SplashFrame extends JFrame {
         lblDisclaimer.setForeground(UIManager.getColor("ProgressBar.selectionForeground"));
         pnlContent.add(lblDisclaimer);
 
-        // Close button
         final JButton btnClose = new JButton("X");
         btnClose.setBounds(420, 15, 15, 15);
         btnClose.setForeground(new Color(215, 208, 188));
@@ -130,7 +128,7 @@ public class SplashFrame extends JFrame {
         pnlContent.getInputMap().put(KeyStroke.getKeyStroke("ESCAPE"), "escAction");
         pnlContent.getActionMap().put("escAction", actClose);
 
-        barProgress.setString("Welcome to Forge.");
+        barProgress.setString("Your Forge is warming up");
         barProgress.setBounds(20, 373, 410, 57);
         pnlContent.add(barProgress);
 

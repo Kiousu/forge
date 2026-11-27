@@ -5,6 +5,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import com.google.common.collect.Lists;
+import com.google.common.primitives.Ints;
 
 import forge.card.CardAiHints;
 import forge.card.CardEdition;
@@ -43,8 +44,8 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
         return 0.23f;
     }
 
-    private final int numSpellsNeeded = 22;
-    private int landsNeeded = 18;
+    protected int numSpellsNeeded = 22;
+    protected int landsNeeded = 18;
 
     protected final DeckColors deckColors;
     protected Predicate<CardRules> hasColor;
@@ -56,8 +57,10 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
     protected final List<PaperCard> draftedConspiracies;
 
     // Views for aiPlayable
-    private Iterable<PaperCard> onColorCreatures;
+    protected Iterable<PaperCard> onColorCreatures;
     protected Iterable<PaperCard> onColorNonCreatures;
+
+    protected Map<Integer,Integer> targetCMCs;
 
     protected static final boolean logToConsole = false;
 
@@ -87,6 +90,14 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
                 .filter(PaperCardPredicates.fromRules(CardRulesPredicates.IS_CONSPIRACY))
                 .collect(Collectors.toList());
         this.aiPlayables.removeAll(draftedConspiracies);
+
+        this.targetCMCs = Map.of(
+                1, 2,
+                2, 6,
+                3, 7,
+                4, 4,
+                5, 3,
+                6, 2);
 
         findBasicLandSets();
     }
@@ -219,11 +230,19 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
     }
 
     /**
+     * Returns the total target deck size (main deck including lands).
+     * Override in subclasses to change the target (e.g. 58–59 for Commander Draft).
+     */
+    protected int getDeckSizeTarget() {
+        return 40;
+    }
+
+    /**
      * Generate a descriptive name.
      *
      * @return name
      */
-    private String generateName() {
+    protected String generateName() {
         return deckColors.toString();
     }
 
@@ -334,7 +353,7 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
      * @param landSetCode
      *             the set to take basic lands from (pass 'null' for random).
      */
-    private void addLands(final int[] clrCnts, final String landSetCode) {
+    protected void addLands(final int[] clrCnts, final String landSetCode) {
         // basic lands that are available in the deck
         final Iterable<PaperCard> basicLands = IterableUtil.filter(aiPlayables, PaperCardPredicates.IS_BASIC_LAND);
         final Set<PaperCard> snowLands = new HashSet<>();
@@ -362,7 +381,7 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
         }
         
         for (int i = 0; i < 5; i++) {
-        	int slotsRemaining = 40-deckList.size(); // How many to still distribute
+        	int slotsRemaining = getDeckSizeTarget()-deckList.size(); // How many to still distribute
             if (clrCnts[i] > 0) {
                 // calculate proportion of mana symbols for each remaining color
                 float p = (float) clrCnts[i] / (float) totalColor;
@@ -402,7 +421,7 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
      *             the set to take basic lands from (pass 'null' for random).
      * @return card
      */
-    private PaperCard getBasicLand(final int basicLand, final String landSetCode) {
+    protected PaperCard getBasicLand(final int basicLand, final String landSetCode) {
         String set;
         if (landSetCode == null) {
             if (setsWithBasicLands.size() > 1) {
@@ -424,7 +443,7 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
      *
      * @return CCnt
      */
-    private int[] calculateLandNeeds() {
+    protected int[] calculateLandNeeds() {
         final int[] clrCnts = { 0,0,0,0,0 };
 
         // count each card color using mana costs
@@ -447,7 +466,7 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
     /**
      * Add non-basic lands to the deck.
      */
-    private void addNonBasicLands() {
+    protected void addNonBasicLands() {
         final Iterable<PaperCard> lands = IterableUtil.filter(aiPlayables, PaperCardPredicates.IS_NONBASIC_LAND);
         List<PaperCard> landsToAdd = new ArrayList<>();
         for (final PaperCard card : lands) {
@@ -473,7 +492,7 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
      * @param num
      *           number to add
      */
-    private void addThirdColorCards(int num) {
+    protected void addThirdColorCards(int num) {
         if (num > 0) {
             final Iterable<PaperCard> others = IterableUtil.filter(aiPlayables, PaperCardPredicates.IS_NON_LAND);
             // We haven't yet ranked the off-color cards.
@@ -544,7 +563,7 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
      * @param num
      *            number to add
      */
-    private void addNonCreatures(final Iterable<PaperCard> nonCreatures, int num) {
+    protected void addNonCreatures(final Iterable<PaperCard> nonCreatures, int num) {
         List<PaperCard> toAdd = new ArrayList<>();
         for (final PaperCard card : nonCreatures) {
             if (num > 0) {
@@ -571,13 +590,13 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
      * DeckNeeds or DeckHints are not met. Replace the removed cards with new
      * cards.
      */
-    private void checkRemRandomDeckCards() {
+    protected void checkRemRandomDeckCards() {
         int numCreatures = 0;
         int numOthers = 0;
         for (final ListIterator<PaperCard> it = deckList.listIterator(); it.hasNext();) {
             final PaperCard card = it.next();
             final CardAiHints ai = card.getRules().getAiHints();
-            if (ai.getRemRandomDecks()) {
+            if (CardAiHints.isRemovedFromRandomDecks(card.getRules())) {
                 final List<PaperCard> comboCards = new ArrayList<>();
                 if (ai.getDeckNeeds() != null && ai.getDeckNeeds().isValid()) {
                     ai.getDeckNeeds().filter(deckList).forEach(comboCards::add);
@@ -627,7 +646,7 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
      * @param num
      *            number to add
      */
-    private void addCreatures(final Iterable<PaperCard> creatures, int num) {
+    protected void addCreatures(final Iterable<PaperCard> creatures, int num) {
         List<PaperCard> creaturesToAdd = new ArrayList<>();
         for (final PaperCard card : creatures) {
             if (num > 0) {
@@ -655,51 +674,25 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
      * @param num
      *            number to add
      */
-    private void addManaCurveCreatures(final Iterable<PaperCard> creatures, int num) {
-        final Map<Integer, Integer> creatureCosts = new HashMap<>();
-        for (int i = 1; i < 7; i++) {
-            creatureCosts.put(i, 0);
-        }
-        deckList.stream().filter(PaperCardPredicates.IS_CREATURE)
-                .mapToInt(creature -> creature.getRules().getManaCost().getCMC())
-                .map(cmc -> Math.max(1, Math.min(cmc, 6)))
-                .forEach(cmc -> creatureCosts.put(cmc, creatureCosts.get(cmc) + 1));
+    protected void addManaCurveCreatures(final Iterable<PaperCard> creatures, int num) {
+
+        final Map<Integer, Long> creatureCosts = deckList.stream().filter(PaperCardPredicates.IS_CREATURE)
+            .collect(Collectors.groupingBy(c -> Ints.constrainToRange(c.getRules().getManaCost().getCMC(), 1, 6), Collectors.counting()));
 
         List<PaperCard> creaturesToAdd = new ArrayList<>();
         for (final PaperCard card : creatures) {
-            int cmc = card.getRules().getManaCost().getCMC();
-            if (cmc < 1) {
-                cmc = 1;
-            } else if (cmc > 6) {
-                cmc = 6;
-            }
-            final Integer currentAtCmc = creatureCosts.get(cmc);
-            boolean willAddCreature = false;
-            if (cmc <= 1 && currentAtCmc < 2) {
-                willAddCreature = true;
-            } else if (cmc == 2 && currentAtCmc < 6) {
-                willAddCreature = true;
-            } else if (cmc == 3 && currentAtCmc < 7) {
-                willAddCreature = true;
-            } else if (cmc == 4 && currentAtCmc < 4) {
-                willAddCreature = true;
-            } else if (cmc == 5 && currentAtCmc < 3) {
-                willAddCreature = true;
-            } else if (cmc >= 6 && currentAtCmc < 2) {
-                willAddCreature = true;
-            }
-
-            if (willAddCreature) {
+            int cmc = Ints.constrainToRange(card.getRules().getManaCost().getCMC(), 1, 6);
+            if (creatureCosts.getOrDefault(cmc, 0l) < targetCMCs.get(cmc)) {
                 creaturesToAdd.add(card);
                 num--;
-                creatureCosts.put(cmc, creatureCosts.get(cmc) + 1);
+                creatureCosts.merge(cmc, 1l, Long::sum);
                 if (logToConsole) {
                     System.out.println("Creature[" + num + "]:" + card.getName() + " (" + card.getRules().getManaCost() + ")");
                 }
             } else {
                 if (logToConsole) {
                     System.out.println(card.getName() + " not added because CMC " + card.getRules().getManaCost().getCMC()
-                            + " has " + currentAtCmc + " already.");
+                            + " has " + creatureCosts.get(cmc) + " already.");
                 }
             }
             if (num <= 0) {
@@ -718,7 +711,7 @@ public class LimitedDeckBuilder extends DeckGeneratorBase {
      *            cards to choose from
      * @return the average
      */
-    private static double getAverageCMC(final List<PaperCard> cards) {
+    protected static double getAverageCMC(final List<PaperCard> cards) {
         double sum = 0.0;
         for (final IPaperCard cardPrinted : cards) {
             sum += cardPrinted.getRules().getManaCost().getCMC();

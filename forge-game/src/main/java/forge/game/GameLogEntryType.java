@@ -3,6 +3,7 @@ package forge.game;
 public enum GameLogEntryType {
     GAME_OUTCOME("Game Outcome"),
     MATCH_RESULTS("Match Result"),
+    SIDEBOARD("Sideboard"),
     TURN("Turn"),
     MULLIGAN("Mulligan"),
     ANTE("Ante"),
@@ -10,7 +11,7 @@ public enum GameLogEntryType {
     ZONE_CHANGE("Zone Change"),
     PLAYER_CONTROL("Player Control"),
     DAMAGE("Damage"),
-    // Where's life loss?
+    LIFE("Life"),
     LAND("Land"),
     DISCARD("Discard"),
     COMBAT("Combat"),
