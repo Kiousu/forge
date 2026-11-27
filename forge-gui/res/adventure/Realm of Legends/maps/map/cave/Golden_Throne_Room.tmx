@@ -91,7 +91,7 @@
 				},
 				{
 					&quot;name&quot;: &quot;Revenge, eh?&quot;,
-					&quot;text&quot;: &quot;'The gods of my home plane of Theros came together cursed me. Everything I touch turns to gold. EVERYTHING. But if you killed them all...'&quot;,
+					&quot;text&quot;: &quot;'The gods of my home plane of Theros came together and cursed me. Everything I touch turns to gold. EVERYTHING. But if you killed them all...'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;You'd be free of the curse?&quot;,
 					&quot;text&quot;: &quot;'That's the hope. There are two temples of Nyx here in the wastes. Kill all ten gods within and show me the cloaks and prayerbooks they once had and I'll give you more gold than you'll know what to do with - plus one piece of specially enchanted gold.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;Deicide, here we come.&quot; } ]

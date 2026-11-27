@@ -211,7 +211,7 @@
 					&quot;name&quot;: &quot;What's the trouble? Other than the bees?&quot;,
 					&quot;text&quot;: &quot;'Well that's just the thing it IS the bees! And wasps, and hornets, and I don't even want to think about what else! Damn bugs getting into our food supplies. We've discovered that it's no coincidence, they're being led by this nasty assassin lady, Xira Arien. We need someone to take her out and retrieve her cheese of bees.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;Her... what?&quot;,
-					&quot;text&quot;: &quot;'The cheese of bees! It's an enchanted hunk of cheese that commands bees! And other such bugs we're pretty sure but its not like we have it around to test out. Anyway, retrieve the cheese and stop the swarms and we'll give you the town's blessing, and some money to boot. Her hive is a huge rib-cage looking thing. Can't miss it.'&quot;,
+					&quot;text&quot;: &quot;'The cheese of bees! It's an enchanted hunk of cheese that commands bees! And other such bugs we're pretty sure but it's not like we have it around to test out. Anyway, retrieve the cheese and stop the swarms and we'll give you the town's blessing, and some money to boot. Her hive is a huge rib-cage looking thing. Can't miss it.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;I'll bee what I can do.&quot; } ]
 					 }]
 				},
@@ -230,7 +230,7 @@
     <property name="dialog">[
 	{
 		&quot;name&quot;: &quot;&quot;,
-		&quot;text&quot;: &quot;A council of rather grim-looking elves stand over a table, pouring over various maps. 'If you think you can handle a truly fearsome foe, we have a bounty for you. Otherwise, leave us.'&quot;,
+		&quot;text&quot;: &quot;A council of rather grim-looking elves stand over a table, poring over various maps. 'If you think you can handle a truly fearsome foe, we have a bounty for you. Otherwise, leave us.'&quot;,
 		&quot;options&quot;:
 			[
 				{
@@ -296,7 +296,7 @@
 				},
 				{
 					&quot;name&quot;: &quot;A mighty hero? That sounds like me.&quot;,
-					&quot;text&quot;: &quot;'Excellent! You see, we druids are responsible for keeping up our great capitols magical wards. A few weeks back, a massive hydra besieged our city. The wards held, but one stray head managed to pluck our luckiest clover, and we need it back.'&quot;,
+					&quot;text&quot;: &quot;'Excellent! You see, we druids are responsible for keeping up our great capital's magical wards. A few weeks back, a massive hydra besieged our city. The wards held, but one stray head managed to pluck our luckiest clover, and we need it back.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;You want me to retrieve a clover?&quot;,
 					&quot;text&quot;: &quot;'Not just any clover, our luckiest clover. No, THE luckiest clover! Our magic might be strong, but to survive all the perils of this forsaken world, one needs luck on their side, and that was what our clover gave us. Fish it out of the belly of Gargos from its lake lair, and you'll have our blessing.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;Well, we'll see if I get lucky.&quot; } ]

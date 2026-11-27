@@ -94,7 +94,7 @@
    <properties>
     <property name="dialog">[
     {
-        &quot;text&quot;: &quot;'Shandalaar's Most Burnable Cities'. Well, this one sounds like light reading...&quot;,
+        &quot;text&quot;: &quot;'Shandalar's Most Burnable Cities'. Well, this one sounds like light reading...&quot;,
         &quot;loctext&quot;: &quot;adv.main_story_explore_library_of_varsil_3.26.d.n0.text&quot;,
         &quot;options&quot;: [
             {
@@ -197,7 +197,7 @@
             &quot;name&quot;: &quot;Perhaps it's still there? Let's make a note of the location.&quot;,
             &quot;locname&quot;: &quot;adv.main_story_explore_library_of_varsil_3.32.d.n5.name&quot;, 
             &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}, {&quot;issueQuest&quot;:34}],
-            &quot;text&quot;: &quot;You mark of the location of the Skep on your own map in case you decide to investigate later.&quot;,
+            &quot;text&quot;: &quot;You mark the location of the Skep on your own map in case you decide to investigate later.&quot;,
             &quot;loctext&quot;: &quot;adv.main_story_explore_library_of_varsil_3.32.d.n4.text&quot;,
             &quot;options&quot;: [{&quot;name&quot;: &quot;(Continue)&quot;, &quot;locname&quot;: &quot;adv.shared.continue_paren&quot;}]
          }

@@ -98,7 +98,7 @@
 							}
 						}
 					],
-					"text": "Suddenly, the gate disappears right in front of your eyes, You are now free to pass.",
+					"text": "Suddenly, the gate disappears right in front of your eyes. You are now free to pass.",
 					"options": [ { "name": "(continue)" } ]
 				},
 				{
@@ -217,7 +217,7 @@
     "options": [
       {
         "name": "I am ready. What must I do?",
-        "text": "Urza's four most trusted allies guard the path forward to him, each mighty wizards and artificiers themselves.",
+        "text": "Urza's four most trusted allies guard the path forward to him, each mighty wizards and artificers themselves.",
         "options": [
           {
             "name": "So if I defeat them my path will be clear?",

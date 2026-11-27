@@ -91,7 +91,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;The cavern winds deeper and deeper, harshly sloping down into the earth. The crystals lighting your way have grown sparser and dimmer, which fills you with an lurking sense of danger.&quot;,
+   &quot;text&quot;: &quot;The cavern winds deeper and deeper, harshly sloping down into the earth. The crystals lighting your way have grown sparser and dimmer, which fills you with a lurking sense of danger.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

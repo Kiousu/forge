@@ -158,7 +158,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;The roar of the crowd, the excitement of the annoucer and the blur of expert Mage Tower players blares from the stadium field ahead. It seems winter's arrival has done little to slow the Strixhaven student's love of sports.&quot;,
+   &quot;text&quot;: &quot;The roar of the crowd, the excitement of the announcer and the blur of expert Mage Tower players blares from the stadium field ahead. It seems winter's arrival has done little to slow the Strixhaven students' love of sports.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

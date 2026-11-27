@@ -185,7 +185,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;The castle basement's air is stale and an unsettling silence hangs over it. Even the darkness seems to hesitate to retreat before the light down here. Entrances to numerous crypts line the halls, but the thick dust upon them indicate they are simply what they appear. Still, danger does lurk here - a fierce hunger can somehow be felt from deep within the shadows ahead.&quot;,
+   &quot;text&quot;: &quot;The castle basement's air is stale and an unsettling silence hangs over it. Even the darkness seems to hesitate to retreat before the light down here. Entrances to numerous crypts line the halls, but the thick dust upon them indicates they are simply what they appear. Still, danger does lurk here - a fierce hunger can somehow be felt from deep within the shadows ahead.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

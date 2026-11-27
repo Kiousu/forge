@@ -202,7 +202,7 @@
 				},
 				{
 					&quot;name&quot;: &quot;What do you need?&quot;,
-					&quot;text&quot;: &quot;'As you likely know, I am the illustrious Princess Lucrezia, ruler of the indominable city-state of Lucrezia. I obtained the services of one of the djinni here, but the impetuous cur twisted my whims. Now I have a new wish - all of them dead. I have quite quite deep coffers, so I can assure you it will be worth your while.'&quot;,
+					&quot;text&quot;: &quot;'As you likely know, I am the illustrious Princess Lucrezia, ruler of the indomitable city-state of Lucrezia. I obtained the services of one of the djinni here, but the impetuous cur twisted my whims. Now I have a new wish - all of them dead. I have quite deep coffers, so I can assure you it will be worth your while.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;Your wish is my command&quot; } ]
 				},
                 {

@@ -195,7 +195,7 @@ Your manasight stone glows, sensing the power of the legends here.&quot;,
 			[
 				{
 					&quot;name&quot;: &quot;Serpents have been slain, Ms. Empress&quot;,
-					&quot;text&quot;: &quot;'Well, your work left quite the mess, but you got the job done quite efficiently for a landwalker.''&quot;,
+					&quot;text&quot;: &quot;'Well, your work left quite the mess, but you got the job done quite efficiently for a landwalker.'&quot;,
 					&quot;action&quot;: [ { &quot;deleteMapObject&quot;: -1 },
                     {&quot;grantRewards&quot;: [
                         { &quot;type&quot;: &quot;card&quot;, &quot;cardName&quot;: &quot;Llawan, Cephalid Empress&quot;, &quot;count&quot;: 1 },

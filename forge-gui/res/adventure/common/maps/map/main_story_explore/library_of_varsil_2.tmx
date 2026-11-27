@@ -125,7 +125,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;Genealgy reports and census data collections cover this bookcase. Understandably, these are rather dusty, which makes it all the more obvious that several books have been recently removed.&quot;,
+   &quot;text&quot;: &quot;Genealogy reports and census data collections cover this bookcase. Understandably, these are rather dusty, which makes it all the more obvious that several books have been recently removed.&quot;,
    &quot;loctext&quot;: &quot;adv.main_story_explore_library_of_varsil_2.31.d.n0.text&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;,

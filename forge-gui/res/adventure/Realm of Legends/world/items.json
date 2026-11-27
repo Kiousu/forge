@@ -120,7 +120,7 @@
   {
     "name": "Landscape Sketchbook - Edge of Eternities",
     "unique": true,
-    "description": "Gives access to Edge of Eternities land arts in the add basic lands menu of the deckbuilder's upper right corner.y",
+    "description": "Gives access to Edge of Eternities land arts in the add basic lands menu of the deckbuilder's upper right corner.",
     "iconName": "LandscapeSketchbook"
   },
   {
@@ -636,103 +636,103 @@
   },
   {
     "name": "Bowl of Ancient Blood",
-    "description": "Able to revive an elder vampire. Return to the swamp capitol for a reward.",
+    "description": "Able to revive an elder vampire. Return to the swamp capital for a reward.",
     "iconName": "BowlofAncientBlood",
     "questItem": true
   }, 
   {
     "name": "Arguel's Bloody Helm",
-    "description": "Proof of the high marshal's death. Return to the plains capitol for a reward.",
+    "description": "Proof of the high marshal's death. Return to the plains capital for a reward.",
     "iconName": "ArguelsBloodyHelm",
     "questItem": true
   }, 
   {
     "name": "White Cartouche of Victory",
-    "description": "Proof you defeated Elesh Norn. Return to the plains capitol for a reward.",
+    "description": "Proof you defeated Elesh Norn. Return to the plains capital for a reward.",
     "iconName": "WhiteCartouche",
     "questItem": true
   }, 
   {
     "name": "Warding Statue Torso",
-    "description": "One third of what you need to return to the swamp capitol for a reward.",
+    "description": "One third of what you need to return to the swamp capital for a reward.",
     "iconName": "WardingStatueTorso",
     "questItem": true
   }, 
   {
     "name": "Warding Statue Skirt",
-    "description": "One third of what you need to return to the swamp capitol for a reward.",
+    "description": "One third of what you need to return to the swamp capital for a reward.",
     "iconName": "WardingStatueSkirt",
     "questItem": true
   }, 
   {
     "name": "Warding Statue Arms",
-    "description": "One third of what you need to return to the swamp capitol for a reward.",
+    "description": "One third of what you need to return to the swamp capital for a reward.",
     "iconName": "WardingStatueArms",
     "questItem": true
   }, 
   {
     "name": "Map to the Hostages",
-    "description": "Shows how to rescue some prisoners. Return to the island capitol for a reward.",
+    "description": "Shows how to rescue some prisoners. Return to the island capital for a reward.",
     "iconName": "MaptotheHostages",
     "questItem": true
   }, 
   {
     "name": "The Luckiest Clover",
-    "description": "Feels gross, but somehow intact. Return to the forest capitol for a reward.",
+    "description": "Feels gross, but somehow intact. Return to the forest capital for a reward.",
     "iconName": "TheLuckiestClover",
     "questItem": true
   }, 
   {
     "name": "Cheese of Bees",
-    "description": "Smells delicious and attracts tons of bees. Return to the forest capitol for a reward.",
+    "description": "Smells delicious and attracts tons of bees. Return to the forest capital for a reward.",
     "iconName": "CheeseofBees",
     "questItem": true
   }, 
   {
     "name": "One Thousand Chickens",
-    "description": "Very loud and delicious. Return to the mountain capitol for a reward.",
+    "description": "Very loud and delicious. Return to the mountain capital for a reward.",
     "iconName": "OneThousandChickens",
     "questItem": true
   }, 
   {
     "name": "Blue Cartouche of Victory",
-    "description": "Proof you defeated Jin-Gitaxias. Return to the island capitol for a reward.",
+    "description": "Proof you defeated Jin-Gitaxias. Return to the island capital for a reward.",
     "iconName": "BlueCartouche",
     "questItem": true
   }, 
   {
     "name": "Everflowing Watering Can",
-    "description": "Great for agriculture. Return to the plains capitol for a reward.",
+    "description": "Great for agriculture. Return to the plains capital for a reward.",
     "iconName": "EverflowingWateringCan",
     "questItem": true
   }, 
   {
     "name": "Black Cartouche of Victory",
-    "description": "Proof you defeated Sheoldred. Return to the swamp capitol for a reward.",
+    "description": "Proof you defeated Sheoldred. Return to the swamp capital for a reward.",
     "iconName": "BlackCartouche",
     "questItem": true
   }, 
   {
     "name": "Tome of Temporal Repair",
-    "description": "Shows how to fix time distortions. Return to the island capitol for a reward.",
+    "description": "Shows how to fix time distortions. Return to the island capital for a reward.",
     "iconName": "TomeofTemporalRepair",
     "questItem": true
   }, 
   {
     "name": "Red Cartouche of Victory",
-    "description": "Proof you defeated Urabrask. Return to the mountain capitol for a reward.",
+    "description": "Proof you defeated Urabrask. Return to the mountain capital for a reward.",
     "iconName": "RedCartouche",
     "questItem": true
   }, 
   {
     "name": "Green Cartouche of Victory",
-    "description": "Proof you defeated Vorinclex. Return to the forest capitol for a reward.",
+    "description": "Proof you defeated Vorinclex. Return to the forest capital for a reward.",
     "iconName": "GreenCartouche",
     "questItem": true
   }, 
   {
     "name": "Victory Standard",
-    "description": "The victory is yours now. Return to the mountain capitol for a reward.",
+    "description": "The victory is yours now. Return to the mountain capital for a reward.",
     "iconName": "VictoryStandard",
     "questItem": true
   },
@@ -770,7 +770,7 @@
     "effect": {
       "name": ""
     },
-    "description": "Teleports you to the capitol of the plains",
+    "description": "Teleports you to the capital of the plains",
     "commandOnUse": "teleport to poi \"Plains Capital\"",
     "iconName": "WhiteRune",
     "questItem": true,
@@ -784,7 +784,7 @@
     "effect": {
       "name": ""
     },
-    "description": "Teleports you to the capitol of the swamps",
+    "description": "Teleports you to the capital of the swamps",
     "commandOnUse": "teleport to poi \"Swamp Capital\"",
     "iconName": "BlackRune",
     "questItem": true,
@@ -798,7 +798,7 @@
     "effect": {
       "name": ""
     },
-    "description": "Teleports you to the capitol of the islands",
+    "description": "Teleports you to the capital of the islands",
     "commandOnUse": "teleport to poi \"Island Capital\"",
     "iconName": "BlueRune",
     "questItem": true,
@@ -812,7 +812,7 @@
     "effect": {
       "name": ""
     },
-    "description": "Teleports you to the capitol of the mountains",
+    "description": "Teleports you to the capital of the mountains",
     "commandOnUse": "teleport to poi \"Mountain Capital\"",
     "iconName": "RedRune",
     "questItem": true,
@@ -826,7 +826,7 @@
     "effect": {
       "name": ""
     },
-    "description": "Teleports you to the capitol of the forests",
+    "description": "Teleports you to the capital of the forests",
     "commandOnUse": "teleport to poi \"Forest Capital\"",
     "iconName": "GreenRune",
     "questItem": true,
@@ -3102,7 +3102,7 @@
   },
     {
     "name": "Corroding Stormcrown",
-    "description": "Bounce on dragon, 1B to drain 2 and suveil 2",
+    "description": "Bounce on dragon, 1B to drain 2 and surveil 2",
     "equipmentSlot": "Neck",
     "iconName": "CorrodingStormcrown",
     "effect": {
@@ -3993,7 +3993,7 @@
   },
     {
       "name": "Flaming Armor",
-      "description": "Lowers foe's starting health, ups your a bit.",
+      "description": "Lowers foe's starting health, ups yours a bit.",
       "equipmentSlot": "Body",
       "iconName": "FlamingArmor",
       "cost": 3000,
@@ -5272,7 +5272,7 @@
   },
   {
     "name": "Vampiric Amulet",
-    "description": "Your attacking creatures get first strike, vampires get a +1/+1 counters on hit.",
+    "description": "Your attacking creatures get first strike, vampires get a +1/+1 counter on hit.",
     "equipmentSlot": "Neck",
     "iconName": "VampiricAmulet",
     "effect": {

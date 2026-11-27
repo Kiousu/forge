@@ -46,7 +46,7 @@
                         &quot;options&quot;: [
                             {
                                 &quot;name&quot;: &quot;(Continue)&quot;,
-                                &quot;text&quot;: &quot;Some towns still remain, fragments of larger settlements from across the multiverse. Though a shadow of what they once were, most still possess spells and equipment you will need to succeed. You would also do well to venture to the capitols of each of the five colored lands. The merchants there have even more powerful items and spells.&quot;,
+                                &quot;text&quot;: &quot;Some towns still remain, fragments of larger settlements from across the multiverse. Though a shadow of what they once were, most still possess spells and equipment you will need to succeed. You would also do well to venture to the capitals of each of the five colored lands. The merchants there have even more powerful items and spells.&quot;,
                                 &quot;options&quot;: [
                                     {
                                         &quot;name&quot;: &quot;(Continue)&quot;,
@@ -90,7 +90,7 @@
                                                                                                                 &quot;options&quot;: [
                                                                                                                     {
                                                                                                                         &quot;name&quot;: &quot;(Continue)&quot;,
-                                                                                                                        &quot;text&quot;: &quot;Be sure to open the chest behind me. It contains a rune to return here, one to travel to each of the five capitols, staves of speed, flight, and healing to ease your travels, and a manasight stone to detect enemy magic. You will also have some challenge coins on you to enter free contests of strength at inns in towns known as drafts.&quot;,                      &quot;options&quot;: [
+                                                                                                                        &quot;text&quot;: &quot;Be sure to open the chest behind me. It contains a rune to return here, one to travel to each of the five capitals, staves of speed, flight, and healing to ease your travels, and a manasight stone to detect enemy magic. You will also have some challenge coins on you to enter free contests of strength at inns in towns known as drafts.&quot;,                      &quot;options&quot;: [
                                                                                                                             {          
                                                                                                                             &quot;name&quot;: &quot;(Continue)&quot;,
                                                                                                                             &quot;text&quot;: &quot;Now go. And may your library always contain the spells you need. &quot;,
@@ -552,7 +552,7 @@
    <properties>
     <property name="dialog">[
   {
-    &quot;text&quot;:&quot;Did you know? Each of the capitol cities in the five colored biomes has shops with unique player items. Capitols also have a smith where you can craft cards according to specific criteria, as well as quests that grant additional permanent life bonuses and other rewards. Perhaps make visiting the capitols a first priority.&quot;,
+    &quot;text&quot;:&quot;Did you know? Each of the capital cities in the five colored biomes has shops with unique player items. Capitals also have a smith where you can craft cards according to specific criteria, as well as quests that grant additional permanent life bonuses and other rewards. Perhaps make visiting the capitals a first priority.&quot;,
     &quot;options&quot;:[
       { &quot;name&quot;:&quot;Continue&quot; }
 ]
@@ -583,7 +583,7 @@ A rare few items are also slotless or use a custom slot. They won't show up on y
    <properties>
     <property name="dialog">[
   {
-    &quot;text&quot;:&quot;Did you know? Each biome has 20 towns, plus the capitol cities for the outer biomes. You can mark especially useful towns (or dungeons) with a star by clicking the star on the left of the top menu bar. Some dungeons also have their own special shops within them.&quot;,
+    &quot;text&quot;:&quot;Did you know? Each biome has 20 towns, plus the capital cities for the outer biomes. You can mark especially useful towns (or dungeons) with a star by clicking the star on the left of the top menu bar. Some dungeons also have their own special shops within them.&quot;,
     &quot;options&quot;:[
       { &quot;name&quot;:&quot;Continue&quot; }
 ]

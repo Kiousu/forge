@@ -980,7 +980,7 @@
      "name": "Basilisk Collar",
     "equipmentSlot": "Neck",
     "cost": 25000,
-    "description": "Equipment that gives deathouch and lifelink",
+    "description": "Equipment that gives deathtouch and lifelink",
     "iconName": "BasiliskCollar",
     "effect": {
       "lifeModifier": 1,

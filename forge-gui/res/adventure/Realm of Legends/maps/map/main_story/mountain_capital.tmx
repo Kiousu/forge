@@ -303,7 +303,7 @@
 					&quot;name&quot;: &quot;Mighty and honorable, sounds like me.&quot;,
 					&quot;text&quot;: &quot;'Excellent! The full tale is shameful but to cut things short, we suffered a great loss in battle against the Zendikari alliance not long ago. They felled many of our brave warriors, but worse still, they took our precious flag!'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;Kind of feel like the flag isn't the important part here.&quot;,
-					&quot;text&quot;: &quot;'You sound like the city council. We've been forbidden from retrieving it, but its a matter of honor! Our morale is in shambles without it. If you could claim revenge on that damned General Tazri and retrieve it, we'd grant you our favor and a fine reward as well! The camp you seek looks like a hill of grey stone topped by the very flag they stole.'&quot;,
+					&quot;text&quot;: &quot;'You sound like the city council. We've been forbidden from retrieving it, but it's a matter of honor! Our morale is in shambles without it. If you could claim revenge on that damned General Tazri and retrieve it, we'd grant you our favor and a fine reward as well! The camp you seek looks like a hill of grey stone topped by the very flag they stole.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;Time to capture the flag.&quot; } ]
 					 }]
 				},

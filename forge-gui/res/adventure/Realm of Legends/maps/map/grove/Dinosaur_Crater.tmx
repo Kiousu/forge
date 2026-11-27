@@ -244,7 +244,7 @@ Your manasight stone glows brightly, sensing a truly mighty legend in this place
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;The dinosaur ahead seems stronger than the others, and perhaps more clever as well. It almost seems to smile as it bears its massive teeth in your direction.&quot;,
+   &quot;text&quot;: &quot;The dinosaur ahead seems stronger than the others, and perhaps more clever as well. It almost seems to smile as it bares its massive teeth in your direction.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

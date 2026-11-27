@@ -84,7 +84,7 @@
       {
         &quot;name&quot;: &quot;Take a closer look at the rusty coffin&quot;,
         &quot;locname&quot;: &quot;adv.vampirecastle_vampirecastle_grave_3.67.d.n3.name&quot;,
-        &quot;text&quot;: &quot;You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.&quot;,
+        &quot;text&quot;: &quot;You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.&quot;,
         &quot;loctext&quot;: &quot;adv.vampirecastle_vampirecastle_grave_3.67.d.n2.text&quot;,
         &quot;options&quot;: [
           { &quot;name&quot;: &quot;Leave&quot;, &quot;locname&quot;: &quot;adv.shared.leave&quot; },

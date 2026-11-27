@@ -61,7 +61,7 @@
     <property name="dialog">[
 	{
 		&quot;name&quot;: &quot;&quot;,
-		&quot;text&quot;: &quot;The gate is sealed by complex wards. While the guardians stand, its impenetrable.&quot;,
+		&quot;text&quot;: &quot;The gate is sealed by complex wards. While the guardians stand, it's impenetrable.&quot;,
 		&quot;options&quot;:
 			[
 				{

@@ -272,7 +272,7 @@
                       {
                         &quot;name&quot;: &quot;(Continue)&quot;,
                         &quot;locname&quot;: &quot;adv.shared.continue_paren&quot;,
-                        &quot;text&quot;: &quot;[RED}Developer's note:[] Check in with this NPC after updating Forge (or watch for announcements in our Discord) to continue the story when it is ready. And thanks for coming on this Adventure with us!&quot;,
+                        &quot;text&quot;: &quot;[RED]Developer's note:[] Check in with this NPC after updating Forge (or watch for announcements in our Discord) to continue the story when it is ready. And thanks for coming on this Adventure with us!&quot;,
                         &quot;loctext&quot;: &quot;adv.main_story_spawn.69.d.n33.text&quot;,
                         &quot;options&quot;: [
                           {

@@ -2020,7 +2020,7 @@
 	},
 	"prologue": {},
 	"epilogue": {
-		"text": "You feel a sense of elation joining the eery feeling that some has been watching you. You also wonder if you heard an indignant huff, or you just imagined it. Regardless, your pockets bulge with conjured rewards. (+3 Local Reputation)",
+		"text": "You feel a sense of elation joining the eerie feeling that someone has been watching you. You also wonder if you heard an indignant huff, or you just imagined it. Regardless, your pockets bulge with conjured rewards. (+3 Local Reputation)",
 		"options": [
 			{
 				"action": [
@@ -4067,7 +4067,7 @@
 	"name": "A Private Island",
 	"description": "Clear out all enemies in the $(poi_1) and report back.",
 	"offerDialog": {
-		"text": "\"Excuse me, adventurer, but I'm in need of assistance.\" The man appears of modest means at first glance, but a closer inspection reveals that his average looking clothing is may as well be made for a king.",
+		"text": "\"Excuse me, adventurer, but I'm in need of assistance.\" The man appears of modest means at first glance, but a closer inspection reveals that his average looking clothing may as well be made for a king.",
 		"options": [
 			{
 				"name": "\"Of course, what can I do for you?\"",
@@ -4627,7 +4627,7 @@
 	},
 	"prologue": {},
 	"epilogue": {
-		"text": "You feel awkward pulling your $(enemy_1)s into town, but it doesn't actually seem that out of place here with other macabre scenes around. (This quest will only given in black biome in the future).",
+		"text": "You feel awkward pulling your $(enemy_1)s into town, but it doesn't actually seem that out of place here with other macabre scenes around. (This quest will only be given in black biome in the future).",
 		"options": [
 			{
 				"name": "You look around for someone that seems to be expecting bodies.",
@@ -6119,7 +6119,7 @@
 				]
 			},
 			{
-				"name": "Let me guess, you want to me to deal with this situation?",
+				"name": "Let me guess, you want me to deal with this situation?",
 				"text": "Well yes. Let me explain the situation; Xira's balls have become a bit of a problem. She has been hosting them every night, and they're becoming increasingly extravagant and disruptive. The townspeople are getting tired of the constant noise and commotion, and it's affecting their daily lives.",
 				"options": [
 					{
@@ -6143,7 +6143,7 @@
 										"POIReference": ""
 									}
 								],
-								"name": "Pest control is my speciality, note the location of her hive on my map.(Accept Quest) (WARNING HARD QUEST)"
+								"name": "Pest control is my speciality, note the location of her hive on my map. (Accept Quest) (WARNING HARD QUEST)"
 							},
 							{
 								"action": [
@@ -6323,7 +6323,7 @@
 				]
 			},
 			{
-				"name": "Let me guess, you want to me to deal with this situation?",
+				"name": "Let me guess, you want me to deal with this situation?",
 				"text": "The factory, now infested with an array of peculiar mechs and skilled artificers, poses a grave threat to our community and the delicate balance of technology. Slobad, once hailed as a genius, was known for his unorthodox creations and their volatile nature. However, a catastrophic incident occurred years ago, leading to the factory's abandonment. Now, the mechanical monstrosities have been reactivated, wreaking havoc on unsuspecting wanderers and nearby settlements.",
 				"options": [
 					{
@@ -6660,7 +6660,7 @@
 		{
 			"id": 1,
 			"name": "Clear",
-			"description": "Travel to Slimefoot's Lair and defeat him and his fungal minions'. The target location is in the Swamp biome.",
+			"description": "Travel to Slimefoot's Lair and defeat him and his fungal minions. The target location is in the Swamp biome.",
 			"mapFlag": "",
 			"mapFlagValue": 1,
 			"POITags": [
@@ -6726,7 +6726,7 @@
 				]
 			},
 			{
-				"name": "Let me guess, you want to me to deal with this situation?",
+				"name": "Let me guess, you want me to deal with this situation?",
 				"text": "The town council seeks the aid of a skilled and courageous individual like yourself to venture into the depths of the old sewer near this town and eradicate this slimy menace once and for all.",
 				"options": [
 					{
@@ -7693,7 +7693,7 @@
 	"id": 35,
 	"isTemplate": true,
 	"name": "Kiora's Fall",
-	"description": "Defeat the Kiora and her minions.",
+	"description": "Defeat Kiora and her minions.",
 	"offerDialog": {
 		"text": "Village Elder: (Wrinkled brow, concerned tone) Ah, adventurer, have you heard of the looming threat? Kiora, the sea mage, stirs the depths with her restless sea creatures. We face a dire peril.",
 		"options": [
@@ -8431,7 +8431,7 @@
 			],
 			"prologue": {},
 			"epilogue": {
-				"text": "The gobins are greatly diminished in number, but the bravest of them still press the attack on $(poi_3). Defeat one of the leaders to put a stop to all of this.",
+				"text": "The goblins are greatly diminished in number, but the bravest of them still press the attack on $(poi_3). Defeat one of the leaders to put a stop to all of this.",
 				"options": [
 					{
 						"name": "(Continue)"
@@ -8873,7 +8873,7 @@
 	"name": "Elven Invasion",
 	"description": "Stop the Elven invasion.",
 	"offerDialog": {
-		"text": "\"Hail, stranger. I'm in need of a neutral party to settle a disagreement.\" A worried looking man approaches you, holding a small plant in clay pot.",
+		"text": "\"Hail, stranger. I'm in need of a neutral party to settle a disagreement.\" A worried looking man approaches you, holding a small plant in a clay pot.",
 		"options": [
 			{
 				"name": "\"What can I do to help?\"",
@@ -9652,7 +9652,7 @@
 			"objective": "Leave",
 			"prerequisiteIDs": [ 2 ],
 			"prologue": {
-				"text": "The latest entries in the captain's logbook confirms what you had seen while working your way into the mine - rather than being priceless treasures, the crystals in this mine are now basically worthless.",
+				"text": "The latest entries in the captain's logbook confirm what you had seen while working your way into the mine - rather than being priceless treasures, the crystals in this mine are now basically worthless.",
 				"options": [
 					{
 						"action": [
@@ -10349,7 +10349,7 @@
 								]
 							},
 							{
-								"name": "\"Donovan wanted to know if these two groups of automatons matched. I think don't think so. Similar, but different.\"",
+								"name": "\"Donovan wanted to know if these two groups of automatons matched. I don't think so. Similar, but different.\"",
 								"text": "\"Similar, but different.\" Viv gives a very passing echo of your words, even coming close to matching your natural voice. \"Makes samewise sense out Viv's mouth and yours, none. Mayhap bossman gets the words, or mayhap he sends me back after that jingle bag.\"",
 								"options": [
 									{

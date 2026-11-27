@@ -252,7 +252,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;An ominous graveyard is visible before you. Zombies shuffle about, with ghosts swirling just out of sight. The style of headstone indicates this is place originates from the haunted plane of Innistrad.&quot;,
+   &quot;text&quot;: &quot;An ominous graveyard is visible before you. Zombies shuffle about, with ghosts swirling just out of sight. The style of headstone indicates this place originates from the haunted plane of Innistrad.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }
@@ -263,7 +263,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;As you continue to walk along the riverside, a jolt of pure terror runs down your spine. Its certainly not from the crudely carved jack-o-lantern to your side, but it doesn't seem natural...&quot;,
+   &quot;text&quot;: &quot;As you continue to walk along the riverside, a jolt of pure terror runs down your spine. It's certainly not from the crudely carved jack-o-lantern to your side, but it doesn't seem natural...&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

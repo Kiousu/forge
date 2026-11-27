@@ -129,7 +129,7 @@
     {      
         &quot;name&quot;:&quot;Unlock with Victor's Key&quot;,     
         &quot;condition&quot;:[{&quot;item&quot;:&quot;Victor's Key&quot;}],    
-        &quot;text&quot;:&quot;The gated door swing open with a slow metallic groan.&quot;,
+        &quot;text&quot;:&quot;The gated door swings open with a slow metallic groan.&quot;,
         &quot;options&quot;:[{&quot;name&quot;:&quot;Continue&quot;, &quot;action&quot;:[ {&quot;deleteMapObject&quot;:93}, {&quot;removeItem&quot;:&quot;Victor's Key&quot;}, {&quot;deleteMapObject&quot;:-1}]} ]
     }
     ]

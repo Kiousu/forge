@@ -121,7 +121,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;You are truly deep now, the darkness taking on an agressive quality that seems to dim even your light spells and enchantments to let you see in darkness. Vast rumbles can be heard again, and the screams of giant beings struggling against unbreakable chains.&quot;,
+   &quot;text&quot;: &quot;You are truly deep now, the darkness taking on an aggressive quality that seems to dim even your light spells and enchantments to let you see in darkness. Vast rumbles can be heard again, and the screams of giant beings struggling against unbreakable chains.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

@@ -296,7 +296,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;A vast factory spreads out before you, its brass pipework, flashing aether, and elaborate filigree marking it as originally from the city of Ghirapur, capitol of Avishkar, formerly known as Kaladesh. &quot;,
+   &quot;text&quot;: &quot;A vast factory spreads out before you, its brass pipework, flashing aether, and elaborate filigree marking it as originally from the city of Ghirapur, capital of Avishkar, formerly known as Kaladesh. &quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }
@@ -378,7 +378,7 @@
     <property name="dialog">[
 	{
 		&quot;name&quot;: &quot;&quot;,
-		&quot;text&quot;: &quot;'You have the look of a mercenary, or at least one would would find a lucrative offer of such work enticing. Am I correct in my assessment?'&quot;,
+		&quot;text&quot;: &quot;'You have the look of a mercenary, or at least one who would find a lucrative offer of such work enticing. Am I correct in my assessment?'&quot;,
 		&quot;options&quot;:
 			[
 				{

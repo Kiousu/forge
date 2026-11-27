@@ -52,7 +52,7 @@
    <properties>
     <property name="dialog">[
   {
-    &quot;text&quot;: &quot;'Why hello dearie, its your Auntie Blyte! Say, heard of tokens? Powerful items in their own special slot? Capitols charge a fortune for them, but I have some unique and very strong ones for no gold at all! They just cost a few slivers of your soul, no big deal really. You'd look great with a bit less soul anyway. Fitter. Sleeker. Sexier. So, why take some for a spin?!'&quot;,
+    &quot;text&quot;: &quot;'Why hello dearie, it's your Auntie Blyte! Say, heard of tokens? Powerful items in their own special slot? Capitals charge a fortune for them, but I have some unique and very strong ones for no gold at all! They just cost a few slivers of your soul, no big deal really. You'd look great with a bit less soul anyway. Fitter. Sleeker. Sexier. So, why not take some for a spin?!'&quot;,
     &quot;options&quot;: [
       {
         &quot;name&quot;: &quot;This sounds like a bad idea.&quot;,

@@ -432,7 +432,7 @@ Though uprooted from our home in Valley, still we stand together.&quot;,
 			[
 				{
 					&quot;name&quot;: &quot;Not sure how I feel about it, but the task is done.&quot;,
-					&quot;text&quot;: &quot;'You know, while you were busy, I found out it wasn't the animals fault that I became a penguin at all - its something to do with this very place's innate magic. Oh well. Spreading a bit more suffering in the world is always worthwhile.'&quot;,
+					&quot;text&quot;: &quot;'You know, while you were busy, I found out it wasn't the animals' fault that I became a penguin at all - it's something to do with this very place's innate magic. Oh well. Spreading a bit more suffering in the world is always worthwhile.'&quot;,
 					&quot;action&quot;: [ { &quot;deleteMapObject&quot;: -1 },
                     {&quot;grantRewards&quot;: [
                         { &quot;type&quot;: &quot;card&quot;, &quot;cardName&quot;: &quot;Ashiok, Nightmare Muse&quot;, &quot;count&quot;: 1 },
@@ -458,7 +458,7 @@ Though uprooted from our home in Valley, still we stand together.&quot;,
 				},
 				{
 					&quot;name&quot;: &quot;Is that not normal for you?&quot;,
-					&quot;text&quot;: &quot;'No! I am Ashiok! Dream render! Nightmare weaver! Sculptor of fears! Not some flightless bird! Its ridiculous. If I was going to be an animal, I should at least be something like a snake. But I'm rambling. I want all dozen of these animals dead for what they did to me. Its a shame they're all ready to fight anyway from the curse of violence in this world, but in lieu of making them properly suffer I suppose execution will do. Oh, and I'll reward you of course. A great deal of mana shards will be yours, plus a healthy helping of my nightmare power as well.'&quot;,
+					&quot;text&quot;: &quot;'No! I am Ashiok! Dream render! Nightmare weaver! Sculptor of fears! Not some flightless bird! It's ridiculous. If I was going to be an animal, I should at least be something like a snake. But I'm rambling. I want all dozen of these animals dead for what they did to me. It's a shame they're all ready to fight anyway from the curse of violence in this world, but in lieu of making them properly suffer I suppose execution will do. Oh, and I'll reward you of course. A great deal of mana shards will be yours, plus a healthy helping of my nightmare power as well.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;(Continue)&quot; } ]
 				},
                 {

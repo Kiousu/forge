@@ -69,11 +69,11 @@
         &quot;options&quot;: [
           {
                 &quot;name&quot;: &quot;So, care to explain?&quot;,
-                &quot;text&quot;: &quot;Well, I am Jodah the Unifier, the accidental architect of this realm of legends. It was a foolish idea, in truth - to weave a spell to bring about multiversal peace using the mana of an entire plane to fuel it. I thought my thousands of years of magical study would be enough to weave such a complex enchantment but alas, I've never been able to shake my hubris even after all these milennia.&quot;,
+                &quot;text&quot;: &quot;Well, I am Jodah the Unifier, the accidental architect of this realm of legends. It was a foolish idea, in truth - to weave a spell to bring about multiversal peace using the mana of an entire plane to fuel it. I thought my thousands of years of magical study would be enough to weave such a complex enchantment but alas, I've never been able to shake my hubris even after all these millennia.&quot;,
                 &quot;options&quot;: [
                     {
                         &quot;name&quot;: &quot;(Continue)&quot;,
-                        &quot;text&quot;: &quot;The spell I cast essentially had the opposite of its intended effect, driving all of time and space's most powerful figures into violent madness. Its why you've met so many eager to fight to the death at a moment's notice. I managed to trap all the affected legends here so that the consequences of my mistake would be confined to a single plane. That, at least, worked well.&quot;,
+                        &quot;text&quot;: &quot;The spell I cast essentially had the opposite of its intended effect, driving all of time and space's most powerful figures into violent madness. It's why you've met so many eager to fight to the death at a moment's notice. I managed to trap all the affected legends here so that the consequences of my mistake would be confined to a single plane. That, at least, worked well.&quot;,
                         &quot;options&quot;: [
                             {
                                 &quot;name&quot;: &quot;(Continue)&quot;,
@@ -85,7 +85,7 @@
                                         &quot;options&quot;: [
                                             {
                                                 &quot;name&quot;: &quot;(Continue)&quot;,
-                                                &quot;text&quot;: &quot;There are a few final gifts here, the last of my rare spells. A small token of appreciation - you deserve far more, certainly, but its all I have left to give.&quot;,
+                                                &quot;text&quot;: &quot;There are a few final gifts here, the last of my rare spells. A small token of appreciation - you deserve far more, certainly, but it's all I have left to give.&quot;,
                                                 &quot;options&quot;: [
                                                     {
                                                         &quot;name&quot;: &quot;(Continue)&quot;,

@@ -192,7 +192,7 @@
   <object id="102" template="../../../../common/maps/obj/gate.tx" x="207.807" y="95.793">
    <properties>
     <property name="dialog">[{
-    "text":"A gate is blocking the path. I looks like it is open elsewhere",
+    "text":"A gate is blocking the path. It looks like it is open elsewhere",
     "options":[
     { "name":"continue" } 
     ]

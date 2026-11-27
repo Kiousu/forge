@@ -325,7 +325,7 @@
       { "name": "Walk away" },
       {
         "name": "Take a closer look at the rusty coffin",
-        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.",
+        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.",
         "options": [
           { "name": "Walk away" },
           {
@@ -357,7 +357,7 @@
       { "name": "Walk away" },
       {
         "name": "Take a closer look at the rusty coffin",
-        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.",
+        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.",
         "options": [
           { "name": "Walk away" },
           {
@@ -389,12 +389,12 @@
       { "name": "Walk away" },
       {
         "name": "Take a closer look at the rusty coffin",
-        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.",
+        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.",
         "options": [
           { "name": "Walk away" },
           {
             "name": "Open the coffin",
-            "text": "As you open the coffin, expecting an acient evil arriving from it, you realize that was only in your imagination",
+            "text": "As you open the coffin, expecting an ancient evil arriving from it, you realize that was only in your imagination",
             "options": [
               {
                 "name": "You grab the loot from the empty coffin",
@@ -448,12 +448,12 @@
       { "name": "Walk away" },
       {
         "name": "Take a closer look at the rusty coffin",
-        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.",
+        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.",
         "options": [
           { "name": "Walk away" },
           {
             "name": "Open the coffin",
-            "text": "As you open the coffin, expecting an acient evil arriving from it, you realize that was only in your imagination",
+            "text": "As you open the coffin, expecting an ancient evil arriving from it, you realize that was only in your imagination",
             "options": [
               {
                 "name": "You grab the loot from the empty coffin",
@@ -486,12 +486,12 @@
       { "name": "Walk away" },
       {
         "name": "Take a closer look at the rusty coffin",
-        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.",
+        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.",
         "options": [
           { "name": "Walk away" },
           {
             "name": "Open the coffin",
-            "text": "As you open the coffin, expecting an acient evil arriving from it, you realize that was only in your imagination",
+            "text": "As you open the coffin, expecting an ancient evil arriving from it, you realize that was only in your imagination",
             "options": [
               {
                 "name": "You grab the loot from the empty coffin",
@@ -524,12 +524,12 @@
       { "name": "Walk away" },
       {
         "name": "Take a closer look at the rusty coffin",
-        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.",
+        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.",
         "options": [
           { "name": "Walk away" },
           {
             "name": "Open the coffin",
-            "text": "As you open the coffin, expecting an acient evil arriving from it, you realize that was only in your imagination",
+            "text": "As you open the coffin, expecting an ancient evil arriving from it, you realize that was only in your imagination",
             "options": [
               {
                 "name": "You grab the loot from the empty coffin",
@@ -562,12 +562,12 @@
       { "name": "Walk away" },
       {
         "name": "Take a closer look at the rusty coffin",
-        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.",
+        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.",
         "options": [
           { "name": "Walk away" },
           {
             "name": "Open the coffin",
-            "text": "As you open the coffin, expecting an acient evil arriving from it, you realize that was only in your imagination",
+            "text": "As you open the coffin, expecting an ancient evil arriving from it, you realize that was only in your imagination",
             "options": [
               {
                 "name": "You grab the loot from the empty coffin",
@@ -600,12 +600,12 @@
       { "name": "Walk away" },
       {
         "name": "Take a closer look at the rusty coffin",
-        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.",
+        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.",
         "options": [
           { "name": "Walk away" },
           {
             "name": "Open the coffin",
-            "text": "As you open the coffin, expecting an acient evil arriving from it, you realize that was only in your imagination",
+            "text": "As you open the coffin, expecting an ancient evil arriving from it, you realize that was only in your imagination",
             "options": [
               {
                 "name": "You grab the loot from the empty coffin",
@@ -638,12 +638,12 @@
       { "name": "Walk away" },
       {
         "name": "Take a closer look at the rusty coffin",
-        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.",
+        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.",
         "options": [
           { "name": "Walk away" },
           {
             "name": "Open the coffin",
-            "text": "As you open the coffin, expecting an acient evil arriving from it, you realize that was only in your imagination",
+            "text": "As you open the coffin, expecting an ancient evil arriving from it, you realize that was only in your imagination",
             "options": [
               {
                 "name": "You grab the loot from the empty coffin",
@@ -676,12 +676,12 @@
       { "name": "Walk away" },
       {
         "name": "Take a closer look at the rusty coffin",
-        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.",
+        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.",
         "options": [
           { "name": "Walk away" },
           {
             "name": "Open the coffin",
-            "text": "As you open the coffin, expecting an acient evil arriving from it, you realize that was only in your imagination",
+            "text": "As you open the coffin, expecting an ancient evil arriving from it, you realize that was only in your imagination",
             "options": [
               {
                 "name": "You grab the loot from the empty coffin",
@@ -714,12 +714,12 @@
       { "name": "Walk away" },
       {
         "name": "Take a closer look at the rusty coffin",
-        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of coffin.",
+        "text": "You sense an immense amount of power radiating from the coffin. You also begin to note the various unholy symbols engraved around the base of the coffin.",
         "options": [
           { "name": "Walk away" },
           {
             "name": "Open the coffin",
-            "text": "As you open the coffin, expecting an acient evil arriving from it, you realize that was only in your imagination",
+            "text": "As you open the coffin, expecting an ancient evil arriving from it, you realize that was only in your imagination",
             "options": [
               {
                 "name": "You grab the loot from the empty coffin",

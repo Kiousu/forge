@@ -369,7 +369,7 @@
 										"POIReference": ""
 									}
 								],
-								"name": "You take the coins and place the letter in the bucket. \"I have to say, I do I find your demeanor unnerving.\"",
+								"name": "You take the coins and place the letter in the bucket. \"I have to say, I do find your demeanor unnerving.\"",
 								"text": "(+2 Local Reputation)",
 								"options": [
 									{
@@ -1977,7 +1977,7 @@
 	},
 	"prologue": {},
 	"epilogue": {
-		"text": "You feel a sense of elation joining the eery feeling that some has been watching you. You also wonder if you heard an indignant huff, or you just imagined it. Regardless, your pockets bulge with conjured rewards. (+3 Local Reputation)",
+		"text": "You feel a sense of elation joining the eerie feeling that someone has been watching you. You also wonder if you heard an indignant huff, or you just imagined it. Regardless, your pockets bulge with conjured rewards. (+3 Local Reputation)",
 		"options": [
 			{
 				"action": [
@@ -2541,7 +2541,7 @@
 							}
 						],
 						"name": "\"I'm not entirely sure I have time for that right now.\"",
-						"text": "The druids face remains unchanged, but her voice grows a touch more quiet. \"The forest will remember this.\" (-1 Local Reputation)",
+						"text": "The druid's face remains unchanged, but her voice grows a touch more quiet. \"The forest will remember this.\" (-1 Local Reputation)",
 						"options": [
 							{
 								"name": "(Continue)"
@@ -2835,7 +2835,7 @@
 						"options": [
 							{
 								"name": "\"I see. And I suppose you're looking for the current occupants to be removed?",
-								"text": "\"Yes! Exactly that! After all, I have this deed right here stating that we own the land!\" He briefly flashes some papers, but you notice some of the ink has smeared ink on them.",
+								"text": "\"Yes! Exactly that! After all, I have this deed right here stating that we own the land!\" He briefly flashes some papers, but you notice some of the ink has smeared on them.",
 								"options": [
 									{
 										"action": [
@@ -3994,7 +3994,7 @@
 	"name": "A Private Island",
 	"description": "Clear out all enemies in the $(poi_1) and report back.",
 	"offerDialog": {
-		"text": "\"Excuse me, adventurer, but I'm in need of assistance.\" The man appears of modest means at first glance, but a closer inspection reveals that his average looking clothing is may as well be made for a king.",
+		"text": "\"Excuse me, adventurer, but I'm in need of assistance.\" The man appears of modest means at first glance, but a closer inspection reveals that his average looking clothing may as well be made for a king.",
 		"options": [
 			{
 				"name": "\"Of course, what can I do for you?\"",
@@ -4227,7 +4227,7 @@
 	"id": 16,
 	"isTemplate": true,
 	"name": "Clearing the ledger",
-	"description": "Clear out all enemies in the $(poi_1)and report back.",
+	"description": "Clear out all enemies in the $(poi_1) and report back.",
 	"offerDialog": {
 		"text": "As you introduce yourself to the inside of the local inn for the night, another patron approaches you.",
 		"options": [
@@ -4546,7 +4546,7 @@
 	},
 	"prologue": {},
 	"epilogue": {
-		"text": "You feel awkward pulling your $(enemy_1)s into town, but it doesn't actually seem that out of place here with other macabre scenes around. (This quest will only given in black biome in the future).",
+		"text": "You feel awkward pulling your $(enemy_1)s into town, but it doesn't actually seem that out of place here with other macabre scenes around. (This quest will only be given in black biome in the future).",
 		"options": [
 			{
 				"name": "You look around for someone that seems to be expecting bodies.",

@@ -255,7 +255,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;A vast mine stretches out before you. It is nearly silent but for the distance echo of picks hitting stone. Dwarven runes inscribed on the walls indicate the likely residents of the place.&quot;,
+   &quot;text&quot;: &quot;A vast mine stretches out before you. It is nearly silent but for the distant echo of picks hitting stone. Dwarven runes inscribed on the walls indicate the likely residents of the place.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }
@@ -330,7 +330,7 @@
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;(Continue)&quot; } ]
 				},
 				{
-					&quot;name&quot;: &quot;Lets hear your tale then.&quot;,
+					&quot;name&quot;: &quot;Let's hear your tale then.&quot;,
 					&quot;text&quot;: &quot;'I am Bartel Runeaxe, and this mine is rightfully... mine. But when the mine and myself were stripped from our home plane and brought here, it took me a while to find it. When I got here, dwarves were infesting it. I'd be happy to kill them but I simply don't fit down these tunnels. My magic detects ten intruders. Kill them all and I'll share the bounty of a literal gold mine with you for your help in restoring my rightful property.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;(Continue)&quot; } ]
 				},

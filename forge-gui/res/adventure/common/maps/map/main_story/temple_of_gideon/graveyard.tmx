@@ -410,7 +410,7 @@
    <properties>
     <property name="dialog">[
   {
-    &quot;text&quot;:&quot;At the edge of a reflecting pool stands a carved stone depiction angel. Posed as if fighting while in flight, the air around the statue's sword and shield shimmers with a prismatic haze. In another setting, it would be majestic. But here, it is ominous.&quot;,
+    &quot;text&quot;:&quot;At the edge of a reflecting pool stands a carved stone depiction of an angel. Posed as if fighting while in flight, the air around the statue's sword and shield shimmers with a prismatic haze. In another setting, it would be majestic. But here, it is ominous.&quot;,
     &quot;loctext&quot;: &quot;adv.main_story_temple_of_gideon_graveyard.256.d.n0.text&quot;,
     &quot;condition&quot;: [ { &quot;actorID&quot;: 254 } ],
     &quot;options&quot;:[

@@ -158,7 +158,7 @@ Your manasight stone glows, sensing the power of the legends here.&quot;,
 			[
 				{
 					&quot;name&quot;: &quot;The beasts are dead.&quot;,
-					&quot;text&quot;: &quot;'Incredible job! This area will be a lot safer, that's for sure. It'd be lovely if you took our the beasts in the next chamber as well, but enjoy your reward.'&quot;,
+					&quot;text&quot;: &quot;'Incredible job! This area will be a lot safer, that's for sure. It'd be lovely if you took out the beasts in the next chamber as well, but enjoy your reward.'&quot;,
 					&quot;action&quot;: [ { &quot;deleteMapObject&quot;: -1 },
                     {&quot;grantRewards&quot;: [
                         { &quot;type&quot;: &quot;card&quot;, &quot;cardName&quot;: &quot;Alania, Divergent Storm&quot;, &quot;count&quot;: 1 },
@@ -179,7 +179,7 @@ Your manasight stone glows, sensing the power of the legends here.&quot;,
 				},
 				{
 					&quot;name&quot;: &quot;What do you need help with?&quot;,
-					&quot;text&quot;: &quot;'This cavern has somehow trapped a whole mess of calamity beasts. Its magically binding them, but the bindings are slipping. I'm struggling to maintain them, so ideally you can slay them for me. There's another chamber ahead, but those bindings are holding strong. Kill the five here, and I'll grant you a reward for your heroism.'&quot;,
+					&quot;text&quot;: &quot;'This cavern has somehow trapped a whole mess of calamity beasts. It's magically binding them, but the bindings are slipping. I'm struggling to maintain them, so ideally you can slay them for me. There's another chamber ahead, but those bindings are holding strong. Kill the five here, and I'll grant you a reward for your heroism.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;(Continue)&quot; } ]
 				},
                 {

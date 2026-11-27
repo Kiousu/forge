@@ -172,7 +172,7 @@ Your manasight stone glows brightly, sensing a truly mighty legend in this place
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;Among the bones of countless exsanguinated victims of the Voldaren family, an artifact gleams, its abanonment a testament to the sad lie it always represented. Just a petty political tool, nothing more.&quot;,
+   &quot;text&quot;: &quot;Among the bones of countless exsanguinated victims of the Voldaren family, an artifact gleams, its abandonment a testament to the sad lie it always represented. Just a petty political tool, nothing more.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

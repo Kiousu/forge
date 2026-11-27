@@ -94,7 +94,7 @@
    <properties>
     <property name="dialog">[
     {
-        "text": "'Shandalaar's Most Burnable Cities'. Well, this one sounds like light reading...",
+        "text": "'Shandalar's Most Burnable Cities'. Well, this one sounds like light reading...",
         "options": [
             {
                 "name": "(Continue)",
@@ -183,7 +183,7 @@
          {
             "name": "Perhaps it's still there? Let's make a note of the location.", 
             "action": [{"deleteMapObject":-1}, {"issueQuest":34}],
-            "text": "You mark of the location of the Skep on your own map in case you decide to investigate later.",
+            "text": "You mark the location of the Skep on your own map in case you decide to investigate later.",
             "options": [{"name": "(Continue)"}]
          }
       ]

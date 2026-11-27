@@ -54,7 +54,7 @@
     <property name="dialog">[
 	{
 		&quot;name&quot;: &quot;&quot;,
-		&quot;text&quot;: &quot;'You are bold, to approach me here. I have need of agents to execture a vendetta. Serve me, and you will be generously rewarded'&quot;,
+		&quot;text&quot;: &quot;'You are bold, to approach me here. I have need of agents to execute a vendetta. Serve me, and you will be generously rewarded'&quot;,
 		&quot;options&quot;:
 			[
 				{

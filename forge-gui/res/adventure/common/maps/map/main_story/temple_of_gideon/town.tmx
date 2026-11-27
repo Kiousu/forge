@@ -1716,7 +1716,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;At the northern edge of the bog you find a small settlement of unusual make-up. Even deep withing in the swamplands, it is rare to see anywhere near so many denizens of the night and practitioners of unholy arts in one location.&quot;,
+   &quot;text&quot;: &quot;At the northern edge of the bog you find a small settlement of unusual make-up. Even deep within the swamplands, it is rare to see anywhere near so many denizens of the night and practitioners of unholy arts in one location.&quot;,
    &quot;loctext&quot;: &quot;adv.main_story_temple_of_gideon_town.237.d.n0.text&quot;,
    &quot;options&quot;: [
    {

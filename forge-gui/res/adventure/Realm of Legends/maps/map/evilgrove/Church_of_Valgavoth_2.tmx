@@ -71,7 +71,7 @@
   <object id="108" name="Ward" type="dialog" gid="11912" x="192.063" y="128.292" width="48" height="16">
    <properties>
     <property name="dialog">[{
-    &quot;text&quot;:&quot;A current of enchanted blood blocks your way forward. You experimentally try to push through it, but the waves of overwhelming fear and pain that fill you swiftly change your mind. It seems the only way through is by killing the captives whose endless agony feed the barrier. Twisted, but likely an act of mercy.&quot;,
+    &quot;text&quot;:&quot;A current of enchanted blood blocks your way forward. You experimentally try to push through it, but the waves of overwhelming fear and pain that fill you swiftly change your mind. It seems the only way through is by killing the captives whose endless agony feeds the barrier. Twisted, but likely an act of mercy.&quot;,
     &quot;options&quot;:[
     { &quot;name&quot;:&quot;Leave&quot; } 
     ]

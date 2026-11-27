@@ -54,7 +54,7 @@
    <properties>
     <property name="defeatDialog">[
 	{
-	   &quot;text&quot;: &quot;As you land your final blow, Yidris begins to glow in with a pulsing radiant light. Seconds later, he is ripped apart from the inside by a chaotic explosion of magical energy. You manage to shield yourself from the worst of it, but you have discovered that the inside of an ogre smells even worse than the outside.&quot;,
+	   &quot;text&quot;: &quot;As you land your final blow, Yidris begins to glow with a pulsing radiant light. Seconds later, he is ripped apart from the inside by a chaotic explosion of magical energy. You manage to shield yourself from the worst of it, but you have discovered that the inside of an ogre smells even worse than the outside.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 	}
@@ -112,7 +112,7 @@
    <properties>
     <property name="defeatDialog">[
 	{
-	   &quot;text&quot;: &quot;As you land your final blow, Yidris begins to glow in with a pulsing radiant light. Seconds later, he is ripped apart from the inside by a chaotic explosion of magical energy. You manage to shield yourself from the worst of it, but you have discovered that the inside of an ogre smells even worse than the outside.&quot;,
+	   &quot;text&quot;: &quot;As you land your final blow, Yidris begins to glow with a pulsing radiant light. Seconds later, he is ripped apart from the inside by a chaotic explosion of magical energy. You manage to shield yourself from the worst of it, but you have discovered that the inside of an ogre smells even worse than the outside.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 	}

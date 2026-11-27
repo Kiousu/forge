@@ -102,7 +102,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;The crypts ahead seem empty at first, and while you sense nothing but corpses and dust from them, something down here is moving defiance of death, and it is hungry.&quot;,
+   &quot;text&quot;: &quot;The crypts ahead seem empty at first, and while you sense nothing but corpses and dust from them, something down here is moving in defiance of death, and it is hungry.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

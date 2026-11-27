@@ -75,7 +75,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;This cavern is clearly different than the others. For one, its far larger, its ceiling stretching high into the darkness above. Yet the behemoths lurking here make the yawning expanse seem cramped, their size and ferocity ill-fitting such a meager lair. As if looking to take out their anger at such an indiginity, they turn towards you with raw predatory intent.&quot;,
+   &quot;text&quot;: &quot;This cavern is clearly different than the others. For one, it's far larger, its ceiling stretching high into the darkness above. Yet the behemoths lurking here make the yawning expanse seem cramped, their size and ferocity ill-fitting such a meager lair. As if looking to take out their anger at such an indignity, they turn towards you with raw predatory intent.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

@@ -390,7 +390,7 @@
                                             "POIReference": ""
                                         }
                                     ],
-                                    "name": "You take the coins and place the letter in the bucket. \"I have to say, I do I find your demeanor unnerving.\" ",
+                                    "name": "You take the coins and place the letter in the bucket. \"I have to say, I do find your demeanor unnerving.\" ",
                                     "text": "(+2 local reputation)",
                                     "options": [
                                         {
@@ -2041,7 +2041,7 @@
         },
         "prologue": {},
         "epilogue": {
-            "text": "You feel a sense of elation joining the eery feeling that some has been watching you. You also wonder if you heard an indignant huff, or you just imagined it. Regardless, your pockets bulge with conjured rewards. (+3 local reputation)",
+            "text": "You feel a sense of elation joining the eerie feeling that someone has been watching you. You also wonder if you heard an indignant huff, or you just imagined it. Regardless, your pockets bulge with conjured rewards. (+3 local reputation)",
             "options": [
                 {
                     "action": [
@@ -2621,7 +2621,7 @@
                                 }
                             ],
                             "name": "\"I'm not entirely sure I have time for that right now.\"",
-                            "text": "The druids face remains unchanged, but her voice grows a touch more quiet. \"The forest will remember this.\" (-1 Local Reputation)",
+                            "text": "The druid's face remains unchanged, but her voice grows a touch more quiet. \"The forest will remember this.\" (-1 Local Reputation)",
                             "options": [
                                 {
                                     "name": "(Continue)"
@@ -2898,7 +2898,7 @@
         "name": "Eviction Notice",
         "description": "Clear all enemies from a dungeon",
         "offerDialog": {
-            "text": "As you approach the town square, a man climbs down from a packed wagon. He glances around, then walks toward you.\"You there, you look like a capable individual!\"",
+            "text": "As you approach the town square, a man climbs down from a packed wagon. He glances around, then walks toward you. \"You there, you look like a capable individual!\"",
             "options": [
                 {
                     "name": "\"Capable just so happens to be my middle name.\"",
@@ -2910,7 +2910,7 @@
                             "options": [
                                 {
                                     "name": "\"I see. And I suppose you're looking for the current occupants to be removed?",
-                                    "text": "\"Yes! Exactly that! After all, I have this deed right here stating that we own this $(poi_1)!\" He briefly flashes some papers, but you notice some of the ink has smeared ink on them.",
+                                    "text": "\"Yes! Exactly that! After all, I have this deed right here stating that we own this $(poi_1)!\" He briefly flashes some papers, but you notice some of the ink has smeared on them.",
                                     "options": [
                                         {
                                             "action": [
@@ -4099,7 +4099,7 @@
         "name": "A Private Island",
         "description": "Clear out all enemies in the $(poi_1) and report back",
         "offerDialog": {
-            "text": "\"Excuse me, adventurer, but I'm in need of assistance.\" The man appears of modest means at first glance, but a closer inspection reveals that his average looking clothing is may as well be made for a king.",
+            "text": "\"Excuse me, adventurer, but I'm in need of assistance.\" The man appears of modest means at first glance, but a closer inspection reveals that his average looking clothing may as well be made for a king.",
             "options": [
                 {
                     "name": "\"Of course, what can I do for you?\"",
@@ -4335,7 +4335,7 @@
         "id": 16,
         "isTemplate": true,
         "name": "Clearing the ledger",
-        "description": "Clear out all enemies in the $(poi_1)and report back",
+        "description": "Clear out all enemies in the $(poi_1) and report back",
         "offerDialog": {
             "text": "As you introduce yourself to the inside of the local inn for the night, another patron approaches you.",
             "options": [
@@ -4657,7 +4657,7 @@
         },
         "prologue": {},
         "epilogue": {
-            "text": "You feel awkward pulling your $(enemy_1)s into town, but it doesn't actually seem that out of place here with other macabre scenes around. (This quest will only given in black biome in the future).",
+            "text": "You feel awkward pulling your $(enemy_1)s into town, but it doesn't actually seem that out of place here with other macabre scenes around. (This quest will only be given in black biome in the future).",
             "options": [
                 {
                     "name": "You look around for someone that seems to be expecting bodies.",
@@ -5296,7 +5296,7 @@
             {
                 "id": 2,
                 "name": "Travel",
-                "description": "Return to the hunter and report your success,",
+                "description": "Return to the hunter and report your success",
                 "mapFlag": "",
                 "mapFlagValue": 1,
                 "here": true,
@@ -6136,7 +6136,7 @@
                     ]
                 },
                 {
-                    "name": "Let me guess, you want to me to deal with this situation?",
+                    "name": "Let me guess, you want me to deal with this situation?",
                     "text": "Well Yes, Let me explain the situation; Xira's balls have become a bit of a problem. She has been hosting them every night, and they're becoming increasingly extravagant and disruptive. The townspeople are getting tired of the constant noise and commotion, and it's affecting their daily lives.",
                     "options": [
                         {
@@ -6160,7 +6160,7 @@
                                             "POIReference": ""
                                         }
                                     ],
-                                    "name": "Pest control is my speciality, note the location of her hive on my map.(Accept Quest) (WARNING HARD QUEST)"
+                                    "name": "Pest control is my speciality, note the location of her hive on my map. (Accept Quest) (WARNING HARD QUEST)"
                                 },
                                 {
                                     "action": [
@@ -6195,7 +6195,7 @@
         },
         "prologue": {},
         "epilogue": {
-            "text": "As you enter the village, the local towspeople rush towards you to thank you for your deeds  (+3 reputation in $(poi_1))",
+            "text": "As you enter the village, the local townspeople rush towards you to thank you for your deeds (+3 reputation in $(poi_1))",
             "options": [
                 {
                     "action": [
@@ -6340,7 +6340,7 @@
                     ]
                 },
                 {
-                    "name": "Let me guess, you want to me to deal with this situation?",
+                    "name": "Let me guess, you want me to deal with this situation?",
                     "text": "The factory, now infested with an array of peculiar mechs and skilled artificers, poses a grave threat to our community and the delicate balance of technology.  Slobad, once hailed as a genius, was known for his unorthodox creations and their volatile nature. However, a catastrophic incident occurred years ago, leading to the factory's abandonment. Now, the mechanical monstrosities have been reactivated, wreaking havoc on unsuspecting wanderers and nearby settlements.",
                     "options": [
                         {
@@ -6400,7 +6400,7 @@
         },
         "prologue": {},
         "epilogue": {
-            "text": "As you enter the village, the local towspeople rush towards you to thank you for your deeds  (+3 reputation in $(poi_1))",
+            "text": "As you enter the village, the local townspeople rush towards you to thank you for your deeds (+3 reputation in $(poi_1))",
             "options": [
                 {
                     "action": [
@@ -6602,7 +6602,7 @@
         },
         "prologue": {},
         "epilogue": {
-            "text": "As you enter the village, the local towspeople rush towards you to thank you for your deeds  (+3 reputation in $(poi_1))",
+            "text": "As you enter the village, the local townspeople rush towards you to thank you for your deeds (+3 reputation in $(poi_1))",
             "options": [
                 {
                     "action": [
@@ -6674,7 +6674,7 @@
             {
                 "id": 1,
                 "name": "Clear",
-                "description": "Travel to Slimefoot's Lair and defeat him and his fungal minions'. The target location is in the Swamp biome.",
+                "description": "Travel to Slimefoot's Lair and defeat him and his fungal minions. The target location is in the Swamp biome.",
                 "mapFlag": "",
                 "mapFlagValue": 1,
                 "POITags": [
@@ -6742,7 +6742,7 @@
                     ]
                 },
                 {
-                    "name": "Let me guess, you want to me to deal with this situation?",
+                    "name": "Let me guess, you want me to deal with this situation?",
                     "text": "The town council seeks the aid of a skilled and courageous individual like yourself to venture into the depths of the old sewer near this town and eradicate this slimy menace once and for all.",
                     "options": [
                         {
@@ -6785,7 +6785,7 @@
                                             "POIReference": ""
                                         }
                                     ],
-                                    "name": "I don't intending to get slime on my armor, sorry you have to find someone else (Decline Quest)",
+                                    "name": "I don't intend to get slime on my armor, sorry you have to find someone else (Decline Quest)",
                                     "text": "The merchant keeps a passive look on his face. \"Soon those things will be balanced as well.\"",
                                     "options": [
                                         {
@@ -6801,7 +6801,7 @@
         },
         "prologue": {},
         "epilogue": {
-            "text": "As you enter the village, the local towspeople rush towards you to thank you for your deeds  (+3 reputation in $(poi_1))",
+            "text": "As you enter the village, the local townspeople rush towards you to thank you for your deeds (+3 reputation in $(poi_1))",
             "options": [
                 {
                     "action": [
@@ -6926,8 +6926,8 @@
                     "text": "As the fog lifts some, your memories are cloudy, filled with random flashes of images, each more horrifying than the next, but no clear pattern to determine time.",
                     "options": [
                         {
-                            "name": "I need answers..",
-                            "text": "The only thing that stands clearly in your mind, is an inexplicable desire to march towards a strange structure in the nearby moonlight. You cannot explain the feeling, but it as if it's expecting your arrival.",
+                            "name": "I need answers...",
+                            "text": "The only thing that stands clearly in your mind, is an inexplicable desire to march towards a strange structure in the nearby moonlight. You cannot explain the feeling, but it is as if it's expecting your arrival.",
                             "options": [
                                 {
                                 "name": "(Approach)"
@@ -7339,15 +7339,15 @@
         "offerDialog": {},
         "prologue": {},
         "epilogue": {
-            "text": "(Old Man's Voice) In safer towns, there are more shops than in smaller or more dangerous ones. Sometimes with more shops and stalls than homes if the town's occupants feel safe  enough to travel in from the outlying areas each morning.",
+            "text": "(Old Man's Voice) In safer towns, there are more shops than in smaller or more dangerous ones. Sometimes with more shops and stalls than homes if the town's occupants feel safe enough to travel in from the outlying areas each morning.",
             "options": [
                 {
                     "name": "With how many enemies I've seen, that must not be common...",
-                    "text": "It isn't... Luckily, there is just enough travellers in the world that most merchants find it worthwhile to have sign by their shop advertising their specialties.",
+                    "text": "It isn't... Luckily, there are just enough travellers in the world that most merchants find it worthwhile to have a sign by their shop advertising their specialties.",
                     "options": [
                         {
                             "name": "How helpful.",
-                            "text": "Meanwhile, the Inns in a town is where the townsfolk go to drown their sorrows, or make less legal arrangements than the Governor's job board... You may recall what you were told about the Challenge coins on our first meeting, and can put them to use there.",
+                            "text": "Meanwhile, the Inns in a town are where the townsfolk go to drown their sorrows, or make less legal arrangements than the Governor's job board... You may recall what you were told about the Challenge coins on our first meeting, and can put them to use there.",
                             "options": [
                                 {
                                     "name": "Noted",
@@ -7393,7 +7393,7 @@
             {
                 "id": 1,
                 "name": "Find a town",
-                "description": "Find a friendly settlement, and it's relative safety",
+                "description": "Find a friendly settlement, and its relative safety",
                 "anyPOI": true,
                 "mapFlag": "",
                 "mapFlagValue": 1,
@@ -7759,7 +7759,7 @@
         "id": 35,
         "isTemplate": true,
         "name": "Kiora's Fall",
-        "description": "Defeat the Kiora and her minions",
+        "description": "Defeat Kiora and her minions",
         "offerDialog": {
             "text": "Village Elder: (Wrinkled brow, concerned tone) Ah, adventurer, have you heard of the looming threat? Kiora, the sea mage, stirs the depths with her restless sea creatures. We face a dire peril.",
             "options": [
@@ -7833,7 +7833,7 @@
                                             "POIReference": ""
                                         }
                                     ],
-                                    "name": "I don't think this is a quest for me  (Decline Quest)",
+                                    "name": "I don't think this is a quest for me (Decline Quest)",
                                     "text": "The merchant keeps a passive look on his face. \"Soon those things will be balanced as well.\"",
                                     "options": [
                                         {
@@ -7849,7 +7849,7 @@
         },
         "prologue": {},
         "epilogue": {
-            "text": "As you enter the village, the local towspeople rush towards you to thank you for defeating Kiora. (+3 reputation in $(poi_1))",
+            "text": "As you enter the village, the local townspeople rush towards you to thank you for defeating Kiora. (+3 reputation in $(poi_1))",
             "options": [
                 {
                     "action": [
@@ -7943,7 +7943,7 @@
             {
                 "id": 2,
                 "name": "Travel",
-                "description": "Return to town and report your success in clearing Kiora's Hideout'",
+                "description": "Return to town and report your success in clearing Kiora's Hideout",
                 "mapFlag": "",
                 "mapFlagValue": 1,
                 "here": true,
@@ -8039,7 +8039,7 @@
                                             "POIReference": ""
                                         }
                                     ],
-                                    "name": "I don't think this is a quest for me  (Decline Quest)",
+                                    "name": "I don't think this is a quest for me (Decline Quest)",
                                     "text": "The merchant keeps a passive look on his face. \"Soon those things will be balanced as well.\"",
                                     "options": [
                                         {
@@ -8055,7 +8055,7 @@
         },
         "prologue": {},
         "epilogue": {
-            "text": "As you enter the village, the local towspeople rush towards you to thank you for your deeds.  (+3 reputation in $(poi_1))",
+            "text": "As you enter the village, the local townspeople rush towards you to thank you for your deeds.  (+3 reputation in $(poi_1))",
             "options": [
                 {
                     "action": [
@@ -8245,7 +8245,7 @@
                                             "POIReference": ""
                                         }
                                     ],
-                                    "name": "Sorry, I don't have time for this (Decline Text)",
+                                    "name": "Sorry, I don't have time for this (Decline Quest)",
                                     "options": [
                                         {
                                             "name": "(Continue)"
@@ -8488,7 +8488,7 @@
                 ],
                 "prologue": {},
                 "epilogue": {
-                    "text": "The gobins are greatly diminished in number, but the bravest of them still press the attack on $(poi_3). Defeat one of the leaders to put a stop to all of this.",
+                    "text": "The goblins are greatly diminished in number, but the bravest of them still press the attack on $(poi_3). Defeat one of the leaders to put a stop to all of this.",
                     "options": [
                         {
                             "name": "(Continue)"
@@ -8676,7 +8676,7 @@
                 ],
                 "prologue": {},
                 "epilogue": {
-                    "text": "With several Merfolk defeated, their champions begin to hunt for you..",
+                    "text": "With several Merfolk defeated, their champions begin to hunt for you...",
                     "options": [
                         {
                             "name": "(Continue)"
@@ -8942,7 +8942,7 @@
         "name": "Elven Invasion",
         "description": "Stop the Elven invasion",
         "offerDialog": {
-            "text": "\"Hail, stranger. I'm in need of a neutral party to settle a disagreement.\" A worried looking man approaches you, holding a small plant in clay pot.",
+            "text": "\"Hail, stranger. I'm in need of a neutral party to settle a disagreement.\" A worried looking man approaches you, holding a small plant in a clay pot.",
             "options": [
                 {
                     "name": "\"What can I do to help?\"",
@@ -9742,7 +9742,7 @@
                 "objective": "Leave",
                 "anyPOI": true,
                 "prologue": {
-                    "text": "The latest entries in the captain's logbook confirms what you had seen while working your way into the mine - rather than being priceless treasures, the crystals in this mine are now basically worthless.",
+                    "text": "The latest entries in the captain's logbook confirm what you had seen while working your way into the mine - rather than being priceless treasures, the crystals in this mine are now basically worthless.",
                     "options": [
                         {
                             "name": "\"So much for making it rich on pirate treasure\"",
@@ -10456,7 +10456,7 @@
                                     ]
                                 },
                                 {
-                                    "name": "\"Donovan wanted to know if these two groups of automatons matched. I think don't think so. Similar, but different.\"",
+                                    "name": "\"Donovan wanted to know if these two groups of automatons matched. I don't think so. Similar, but different.\"",
                                     "text": "\"Similar, but different.\" Viv gives a very passing echo of your words, even coming close to matching your natural voice. \"Makes samewise sense out Viv's mouth and yours, none. Mayhap bossman gets the words, or mayhap he sends me back after that jingle bag.\"",
                                     "options": [
                                         {

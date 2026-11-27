@@ -432,7 +432,7 @@
       {
         &quot;name&quot;: &quot;I like your fishiness. I would like to be blue and smell funny too.&quot;,
         &quot;locname&quot;: &quot;adv.debug_map.91.d.n3.name&quot;,
-        &quot;text&quot;: &quot;*glub*\n(Your color identify is now blue)&quot;,
+        &quot;text&quot;: &quot;*glub*\n(Your color identity is now blue)&quot;,
         &quot;loctext&quot;: &quot;adv.debug_map.91.d.n2.text&quot;,
         &quot;condition&quot;: [ { &quot;colorIdentity&quot;: &quot;U&quot;, &quot;not&quot;: true } ],
         &quot;options&quot;: [ { &quot;name&quot;: &quot;It's working. Man, I can go eat some krill right now.&quot;, &quot;locname&quot;: &quot;adv.debug_map.91.d.n4.name&quot;, &quot;action&quot;: [ { &quot;setColorIdentity&quot;: &quot;U&quot; } ]} ]

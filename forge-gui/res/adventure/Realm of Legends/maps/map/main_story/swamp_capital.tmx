@@ -264,9 +264,9 @@
 				},
 				{
 					&quot;name&quot;: &quot;Let them whisper, I can face any foe.&quot;,
-					&quot;text&quot;: &quot;'Excellent. We will not dither - the one that must die is the phyrexian praetor Sheoldred herself. The Whispering One. The Apocalypse. These eipthets are well-earned, but die she must. If you can make that happen, you will receive great favor from our city and a large sum of gold.'&quot;,
-					&quot;options&quot;: [ { &quot;name&quot;: &quot;Seems straightfoward enough, if difficult.&quot;,
-					&quot;text&quot;: &quot;'Indeed. One more thing. Sheoldred has hidden the location of her stronghold from our scrying methods. but it is easy to spot should you come across it in your travels - it is a feastering wound on the land in the shape of the phyrexian sigil.'&quot;,
+					&quot;text&quot;: &quot;'Excellent. We will not dither - the one that must die is the phyrexian praetor Sheoldred herself. The Whispering One. The Apocalypse. These epithets are well-earned, but die she must. If you can make that happen, you will receive great favor from our city and a large sum of gold.'&quot;,
+					&quot;options&quot;: [ { &quot;name&quot;: &quot;Seems straightforward enough, if difficult.&quot;,
+					&quot;text&quot;: &quot;'Indeed. One more thing. Sheoldred has hidden the location of her stronghold from our scrying methods. but it is easy to spot should you come across it in your travels - it is a festering wound on the land in the shape of the phyrexian sigil.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;Sheoldred shall fall by my hand.&quot; } ]
 					 }]
 				},
@@ -320,7 +320,7 @@
 				},
                 {
 					&quot;name&quot;: &quot;You've got the wrong adventurer, I'm afraid.&quot;,
-					&quot;text&quot;: &quot;'Anotha unkind soul. I knew I shoulda moved to the forest capitol.'&quot;,
+					&quot;text&quot;: &quot;'Anotha unkind soul. I knew I shoulda moved to the forest capital.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;(Continue)&quot; } ]
 				}
 			]
@@ -360,7 +360,7 @@
 				},
                 {
 					&quot;name&quot;: &quot;Sounds a little sketchy.&quot;,
-					&quot;text&quot;: &quot;'Well, if you acheive great feats, return and perhaps my prayers will be answered then.'&quot;,
+					&quot;text&quot;: &quot;'Well, if you achieve great feats, return and perhaps my prayers will be answered then.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;(Continue)&quot; } ]
 				}
 			]

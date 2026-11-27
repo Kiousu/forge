@@ -58,7 +58,7 @@
           {
             &quot;name&quot;: &quot;Usurped? What are you talking about?&quot;,
             &quot;locname&quot;: &quot;adv.skep_skep_outer.57.d.n4.name&quot;,
-            &quot;text&quot;: &quot;For millenia I've been keeping the Slivers of the Skep healthy and peaceful, keeping them under control to prevent them attacking outsiders. Everything changed when the Sliver Queen attacked and took control over this hive. As you can see, I was unable to defeat her.&quot;,
+            &quot;text&quot;: &quot;For millennia I've been keeping the Slivers of the Skep healthy and peaceful, keeping them under control to prevent them attacking outsiders. Everything changed when the Sliver Queen attacked and took control over this hive. As you can see, I was unable to defeat her.&quot;,
             &quot;loctext&quot;: &quot;adv.skep_skep_outer.57.d.n3.text&quot;,
             &quot;options&quot;: [
               {
@@ -70,13 +70,13 @@
                   {
                     &quot;name&quot;: &quot;Where is she located? I will take care of it.&quot;,
                     &quot;locname&quot;: &quot;adv.skep_skep_outer.57.d.n8.name&quot;,
-                    &quot;text&quot;: &quot;I appreciate your enthusiasm, however the queen is not an opponent to take on lightly. First of all, in order to gain access to her lair you need to defeat her three of her lieutenants that are scattered around here in the Skep. Only then will the magic shield disappear and will you be able to enter her lair.&quot;,
+                    &quot;text&quot;: &quot;I appreciate your enthusiasm, however the queen is not an opponent to take on lightly. First of all, in order to gain access to her lair you need to defeat three of her lieutenants that are scattered around here in the Skep. Only then will the magic shield disappear and will you be able to enter her lair.&quot;,
                     &quot;loctext&quot;: &quot;adv.skep_skep_outer.57.d.n7.text&quot;,
                     &quot;options&quot;: [
                       {
                         &quot;name&quot;: &quot;Consider it done.&quot;,
                         &quot;locname&quot;: &quot;adv.skep_skep_outer.57.d.n10.name&quot;,
-                        &quot;text&quot;: &quot;Once you have dealt with the queen, return to me. Once I'm installed as the hive queen of the slivers of Shandalar, I will promise you to that the Slivers of the Skep will never be a danger to the people of Shandalar. Also, take this Hivestone, It will allow your creatures to become Slivers, causing confusion for the Sliver Queen.&quot;,
+                        &quot;text&quot;: &quot;Once you have dealt with the queen, return to me. Once I'm installed as the hive queen of the slivers of Shandalar, I will promise you that the Slivers of the Skep will never be a danger to the people of Shandalar. Also, take this Hivestone. It will allow your creatures to become Slivers, causing confusion for the Sliver Queen.&quot;,
                         &quot;loctext&quot;: &quot;adv.skep_skep_outer.57.d.n9.text&quot;,
                         &quot;action&quot;: [
                           { &quot;addItem&quot;: &quot;Hivestone&quot; },
@@ -397,11 +397,11 @@
               {
                 &quot;name&quot;: &quot;Any way I could be of use to deal with the Slivers?&quot;,
                 &quot;locname&quot;: &quot;adv.skep_skep_outer.101.d.n6.name&quot;,
-                &quot;text&quot;: &quot;Slivers form a hivemind, meaning that if their queen would somehow be neutralized, the sliver won't be a problem anymore. Sadly, we don't have a brave volunteer who is willing to enter the hive and deal with the queen ... &quot;,
+                &quot;text&quot;: &quot;Slivers form a hivemind, meaning that if their queen would somehow be neutralized, the slivers won't be a problem anymore. Sadly, we don't have a brave volunteer who is willing to enter the hive and deal with the queen ... &quot;,
                 &quot;loctext&quot;: &quot;adv.skep_skep_outer.101.d.n5.text&quot;,
                 &quot;options&quot;: [
                   {
-                    &quot;name&quot;: &quot;I'll can deal with the queen, but what's in it for me?&quot;,
+                    &quot;name&quot;: &quot;I can deal with the queen, but what's in it for me?&quot;,
                     &quot;locname&quot;: &quot;adv.skep_skep_outer.101.d.n8.name&quot;,
                     &quot;text&quot;: &quot; Outside of the thanks of the people of Shandalar for dealing with these horrific creatures, I will give you a fancy new piece of armor that will help you in your upcoming adventures. Deal with the queen and come back to me to receive your reward. I'll have my men open the gate to let you enter the hive. Good luck Adventurer!&quot;,
                     &quot;loctext&quot;: &quot;adv.skep_skep_outer.101.d.n7.text&quot;,

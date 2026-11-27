@@ -169,7 +169,7 @@
    <properties>
     <property name="dialog">[
 	{
-		"text": "Suddenly you hear strange sounds coming behind you. A coarse voice thunders behind you: HONEY MINE, YOU DIE!",
+		"text": "Suddenly you hear strange sounds coming from behind you. A coarse voice thunders behind you: HONEY MINE, YOU DIE!",
 		"options": [
 			{
 				"name": "You have a bad feeling about this.",

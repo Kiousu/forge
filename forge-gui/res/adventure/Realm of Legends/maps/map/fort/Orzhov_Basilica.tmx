@@ -121,7 +121,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;Before you, an opulent church stands, resplendent with obstentatious displays of wealth. A fountain flowing with blood in the back of the basilica makes the sinister undertones of the place obvious. A sign marks this as the territory of Ravnica's Orzhov Syndicate.&quot;,
+   &quot;text&quot;: &quot;Before you, an opulent church stands, resplendent with ostentatious displays of wealth. A fountain flowing with blood in the back of the basilica makes the sinister undertones of the place obvious. A sign marks this as the territory of Ravnica's Orzhov Syndicate.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

@@ -128,7 +128,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;A massive ape stands before you, looking down on you with fury. It takes a lot of willpower to supress the urge to flee.&quot;,
+   &quot;text&quot;: &quot;A massive ape stands before you, looking down on you with fury. It takes a lot of willpower to suppress the urge to flee.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

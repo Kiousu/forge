@@ -63,11 +63,11 @@
 		"options": [
 			{
 				"name": "Who are you?",
-				"text": "I'm a worker of the aerie guild, we are one of the biggest conglomerate of breeders of the various bird species of Shandalar. We have a few breeding sites like this scattered around the various biomes of Shandalar. My task is to sell those birds to eager adventurers like you. So take a look around.",
+				"text": "I'm a worker of the aerie guild, we are one of the biggest conglomerates of breeders of the various bird species of Shandalar. We have a few breeding sites like this scattered around the various biomes of Shandalar. My task is to sell those birds to eager adventurers like you. So take a look around.",
 				"options": [
 					{
 						"name": "Am I allowed to enter the aerie?",
-						"text": "I'm afraid to say to you that you are not allowed to do that. Our guild is very protective of its breeding practices, which have been developed over a span of more than thousands of years. Because of that, we don't want our competitors peeking into our business. If anyone without permission enters the aerie, that person will be reprimanded by the various guards and even the birds, who have been trained to attack unwanted intruders.'",
+						"text": "I'm afraid to say to you that you are not allowed to do that. Our guild is very protective of its breeding practices, which have been developed over a span of more than thousands of years. Because of that, we don't want our competitors peeking into our business. If anyone without permission enters the aerie, that person will be reprimanded by the various guards and even the birds, who have been trained to attack unwanted intruders.",
 						"options": [
 							{
 								"name": "Thanks for the information, goodbye",

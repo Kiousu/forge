@@ -141,7 +141,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;The deliciously sweet smell of honey is thick in the air as you approach a clearing stuffed with a great many jars overflowing with the sticky substance. Its clear the bears who call this place home value the stuff highly.&quot;,
+   &quot;text&quot;: &quot;The deliciously sweet smell of honey is thick in the air as you approach a clearing stuffed with a great many jars overflowing with the sticky substance. It's clear the bears who call this place home value the stuff highly.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }

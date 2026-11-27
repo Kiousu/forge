@@ -41,7 +41,7 @@
    <properties>
     <property name="defeatDialog">[
 	{
-	   &quot;text&quot;: &quot;Both your foes fall to the ground fatally wounded as you strike your final blow. They stare into each others eyes and clasp hands, saying no words as they both meet their deaths together.&quot;,
+	   &quot;text&quot;: &quot;Both your foes fall to the ground fatally wounded as you strike your final blow. They stare into each other's eyes and clasp hands, saying no words as they both meet their deaths together.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 	}
@@ -112,7 +112,7 @@
    <properties>
     <property name="defeatDialog">[
 	{
-	   &quot;text&quot;: &quot;Both your foes fall to the ground fatally wounded as you strike your final blow. They stare into each others eyes and clasp hands, saying no words as they both meet their deaths together.&quot;,
+	   &quot;text&quot;: &quot;Both your foes fall to the ground fatally wounded as you strike your final blow. They stare into each other's eyes and clasp hands, saying no words as they both meet their deaths together.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 	}

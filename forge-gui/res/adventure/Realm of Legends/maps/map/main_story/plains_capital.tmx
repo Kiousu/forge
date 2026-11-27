@@ -208,7 +208,7 @@
 				},
 				{
 					&quot;name&quot;: &quot;Nothing's impossible for me.&quot;,
-					&quot;text&quot;: &quot;'We aplaud your bravery, but the threat that now faces our great city is none other than the Mother of Machines herself, Elesh Norn. Things may not be utterly hopeless, but they are close.'&quot;,
+					&quot;text&quot;: &quot;'We applaud your bravery, but the threat that now faces our great city is none other than the Mother of Machines herself, Elesh Norn. Things may not be utterly hopeless, but they are close.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;I can take her on&quot;,
 					&quot;text&quot;: &quot;'Well, we could certainly use a hero. I shudder to think how many soldiers have already died opposing the initial attacks of her porcelain legions. Seek her in a fortress of porcelain and flesh. If you somehow fell her, we will be forever in your debt, and you will have both our favor and much gold.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;time to do some heroics.&quot; } ]
@@ -300,7 +300,7 @@
 					&quot;name&quot;: &quot;Tell me of this quest.&quot;,
 					&quot;text&quot;: &quot;'There are many dangerous folk about the plains these days. Even once-noble heroes and angels from the heavens have been driven mad by the curse of violence upon this land. But our trouble today comes from a more traditional source of strife - vampires.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;Unusual to see vampires in these parts.&quot;,
-					&quot;text&quot;: &quot;'Indeed. These vampires call themselves the Dusk Legion and originally hail from the world of Ixalan. They see themselves as noble, though they're anything but. They've been teorrizing our people, and have evaded our hunts so far. If you can eliminate their leader, the High Marshal Arguel, in his fortress, idenifiable by massive swords hung over the front gate, you will have our favor and a reward befitting your valor.'&quot;,
+					&quot;text&quot;: &quot;'Indeed. These vampires call themselves the Dusk Legion and originally hail from the world of Ixalan. They see themselves as noble, though they're anything but. They've been terrorizing our people, and have evaded our hunts so far. If you can eliminate their leader, the High Marshal Arguel, in his fortress, identifiable by massive swords hung over the front gate, you will have our favor and a reward befitting your valor.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;Their nights are numbered.&quot; } ]
 					 }]
 				},

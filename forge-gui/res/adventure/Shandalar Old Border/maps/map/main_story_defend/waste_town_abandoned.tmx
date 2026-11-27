@@ -421,7 +421,7 @@
     <property name="dialog">[
 {
    "condition": [{"checkMapFlag": {"key":"demonsActive"}, "not": true}],
-   "text": "The inn is locked up tightly. The town hall in contrast is missing its' front door, but you find nothing out of the ordinary inside, just well organized crumbling papers coveered in illegibly smeared ink.",
+   "text": "The inn is locked up tightly. The town hall in contrast is missing its front door, but you find nothing out of the ordinary inside, just well organized crumbling papers covered in illegibly smeared ink.",
    "options": [{
       "name": "(Continue)", "action": [{"deleteMapObject":-1}]}]
 }

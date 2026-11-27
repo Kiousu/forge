@@ -263,7 +263,7 @@ Your manasight stone glows, sensing the power of the legends here.&quot;,
 				},
                 {
 					&quot;name&quot;: &quot;I don't have time for this.&quot;,
-					&quot;text&quot;: &quot;'Too prissy to get yer hands dirty. I see. Might as well leave this place, its too filthy for your delicateness.'&quot;,
+					&quot;text&quot;: &quot;'Too prissy to get yer hands dirty. I see. Might as well leave this place, it's too filthy for your delicateness.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;(Continue)&quot; } ]
 				}
 			]

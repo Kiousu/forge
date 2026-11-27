@@ -61,7 +61,7 @@
     &quot;text&quot;: &quot;'The forbidden spell I'm selling is Academy Rector. It can search any enchantment and put it onto your battlefield for free.'&quot;,
     &quot;options&quot;: [
       {
-        &quot;name&quot;: &quot;Let's shake on it. (Spend 100,0000 gold)&quot;,
+        &quot;name&quot;: &quot;Let's shake on it. (Spend 100,000 gold)&quot;,
         &quot;condition&quot;: [
           { &quot;hasGold&quot;: 100000 }
         ],

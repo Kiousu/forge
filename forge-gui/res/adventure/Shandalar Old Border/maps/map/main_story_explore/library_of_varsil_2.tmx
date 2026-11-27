@@ -113,7 +113,7 @@
    <properties>
     <property name="dialog">[
 {
-   "text": "Genealgy reports and census data collections cover this bookcase. Understandably, these are rather dusty, which makes it all the more obvious that several books have been recently removed.",
+   "text": "Genealogy reports and census data collections cover this bookcase. Understandably, these are rather dusty, which makes it all the more obvious that several books have been recently removed.",
    "options": [{
       "name": "(Continue)", "action": [{"deleteMapObject":-1}]}]
 }

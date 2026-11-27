@@ -160,7 +160,7 @@
    <properties>
     <property name="dialog">[
   {
-    &quot;text&quot;: &quot;'I have two efficient ways to search for any creatures you want. Green Sun's Zenith pulls creatures from your library to the battlefield. Chord of Calling does the same, but faster and your creatures can help pay, but its a bit more expensive up front.'&quot;,
+    &quot;text&quot;: &quot;'I have two efficient ways to search for any creatures you want. Green Sun's Zenith pulls creatures from your library to the battlefield. Chord of Calling does the same, but faster and your creatures can help pay, but it's a bit more expensive up front.'&quot;,
     &quot;options&quot;: [
       {
         &quot;name&quot;: &quot;I want the Green Sun's Zenith. (Spend 20,000 gold)&quot;,

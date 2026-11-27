@@ -149,7 +149,7 @@
    <properties>
     <property name="dialog">[
 	{
-		"text": "Suddenly you hear strange sounds coming behind you. A strange voice calls out hoarsely: INTRUDER! This is your final mistake!",
+		"text": "Suddenly you hear strange sounds coming from behind you. A strange voice calls out hoarsely: INTRUDER! This is your final mistake!",
 		"options": [
 			{
 				"name": "You have a bad feeling about this.",

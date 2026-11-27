@@ -224,7 +224,7 @@
    <properties>
     <property name="dialog">[
 {
-   &quot;text&quot;: &quot;The wilds up ahead are lit by a serene twilight, giving them an almost dreamlike quality. Faeries fli about and strange creatures can be seen in the distance. A place of both wonder and danger, it seems.&quot;,
+   &quot;text&quot;: &quot;The wilds up ahead are lit by a serene twilight, giving them an almost dreamlike quality. Faeries fly about and strange creatures can be seen in the distance. A place of both wonder and danger, it seems.&quot;,
    &quot;options&quot;: [{
       &quot;name&quot;: &quot;(Continue)&quot;, &quot;action&quot;: [{&quot;deleteMapObject&quot;:-1}]}]
 }
@@ -456,7 +456,7 @@
 			[
 				{
 					&quot;name&quot;: &quot;This part of the wild now stands quiet.&quot;,
-					&quot;text&quot;: &quot;'And may my brother's soul be able to rest as well.''&quot;,
+					&quot;text&quot;: &quot;'And may my brother's soul be able to rest as well.'&quot;,
 					&quot;action&quot;: [ { &quot;deleteMapObject&quot;: -1 },
                     {&quot;grantRewards&quot;: [
                         { &quot;type&quot;: &quot;card&quot;, &quot;cardName&quot;: &quot;Ruby, Daring Tracker&quot;, &quot;count&quot;: 1 },

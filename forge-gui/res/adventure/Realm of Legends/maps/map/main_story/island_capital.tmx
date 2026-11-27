@@ -195,7 +195,7 @@
     <property name="dialog">[
 	{
 		&quot;name&quot;: &quot;&quot;,
-		&quot;text&quot;: &quot;You stride into a massive council chamber, where a group of very serious looking wizards gather around a large orb. 'If you wield very powerful magic, we have need of your services. Otherwise, leave this place.&quot;,
+		&quot;text&quot;: &quot;You stride into a massive council chamber, where a group of very serious looking wizards gather around a large orb. 'If you wield very powerful magic, we have need of your services. Otherwise, leave this place.'&quot;,
 		&quot;options&quot;:
 			[
 				{
@@ -214,8 +214,8 @@
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;(Continue)&quot; } ]
 				},
 				{
-					&quot;name&quot;: &quot;My magic is quite powerful inded.&quot;,
-					&quot;text&quot;: &quot;'The threat to our capitol is none other than the Phyrexian Praetor Jin-Gitaxias himself. His glistening oil spreads across our land, and our wards that keep it from the capitol's water supply are already beginning to fray. If they fail, we are all doomed.'&quot;,
+					&quot;name&quot;: &quot;My magic is quite powerful indeed.&quot;,
+					&quot;text&quot;: &quot;'The threat to our capital is none other than the Phyrexian Praetor Jin-Gitaxias himself. His glistening oil spreads across our land, and our wards that keep it from the capital's water supply are already beginning to fray. If they fail, we are all doomed.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;Definitely a fearsome foe&quot;,
 					&quot;text&quot;: &quot;'Certainly. If you manage to eliminate him, the city would be in your debt and give you its blessing and a bounty as well, of course. Look for him in a strange turquoise colored laboratory.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;I'll see what I can do.&quot; } ]
@@ -303,7 +303,7 @@
 					&quot;name&quot;: &quot;How can I help?&quot;,
 					&quot;text&quot;: &quot;'A few days ago, some of our family members went out to the ocean to fish. They never returned - instead, we received an outrageous ransom demand from none other than the legendary pirate admiral Beckett Brass herself!'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;A scallywag if ever there was one.&quot;,
-					&quot;text&quot;: &quot;'We pooled our wealth but its not enough to meet her exoribitant demands. We'd happily give you the money we gathered and the town's blessing if you got us the map to where she's keeping her hostages, though we fear you may need to defeat her to get it. She's holed up in a place called High and Dry. We don't know where it is, but it looks like a set of normal docks, despite being home to a fearsome collection of pirates.'&quot;,
+					&quot;text&quot;: &quot;'We pooled our wealth but it's not enough to meet her exorbitant demands. We'd happily give you the money we gathered and the town's blessing if you got us the map to where she's keeping her hostages, though we fear you may need to defeat her to get it. She's holed up in a place called High and Dry. We don't know where it is, but it looks like a set of normal docks, despite being home to a fearsome collection of pirates.'&quot;,
 					&quot;options&quot;: [ { &quot;name&quot;: &quot;I'll rescue your loved ones, don't you worry.&quot;} ]
 					 }]
 				},
