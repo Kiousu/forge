@@ -172,6 +172,29 @@ public abstract class GameStage extends Stage {
         dialogOnlyInput = isShowing;
     }
 
+    /**
+     * Shows at once any text of this stage's dialog that is still typing out.
+     *
+     * @return true if text was still typing, so the tap that asked for this is used up
+     */
+    public boolean finishTypingText() {
+        return dialog.hasParent() && finishTypingText(dialog.getContentTable());
+    }
+
+    private static boolean finishTypingText(Actor actor) {
+        boolean finished = false;
+        if (actor instanceof TypingLabel label) {
+            if (!label.hasEnded() && !label.isSkipping()) {
+                label.skipToTheEnd();
+                finished = true;
+            }
+        } else if (actor instanceof Group group) {
+            for (Actor child : group.getChildren())
+                finished |= finishTypingText(child);
+        }
+        return finished;
+    }
+
     public void effectDialog(EffectData effectData) {
         effectDialog(effectData.getIntro(Forge.getLocalizer().getMessage("lblEffectDialogDescription")), effectData.getEnemySideDescription(), null);
     }

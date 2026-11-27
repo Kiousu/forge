@@ -323,8 +323,10 @@ public class GameHUD extends Stage {
         screenToStageCoordinates(touchDownDirection.set(screenX, screenY));
 
         if (dialogOnlyInput || gameStage.isDialogOnlyInput() || MapStage.getInstance().isDialogOnlyInput()) {
-            // a dialog takes the tap wherever it lands, the minimap corner included,
-            // so a tap anywhere finishes text that is still typing
+            // a tap anywhere first finishes text that is still typing; otherwise the
+            // dialog takes the tap wherever it lands, the minimap corner included
+            if (gameStage.finishTypingText() | MapStage.getInstance().finishTypingText())
+                return true;
             return super.touchDown(screenX, screenY, pointer, button);
         }
 
