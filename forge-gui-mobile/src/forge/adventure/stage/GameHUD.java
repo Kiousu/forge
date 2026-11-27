@@ -322,6 +322,12 @@ public class GameHUD extends Stage {
         screenToStageCoordinates(touchDownCoords.set(screenX, screenY));
         screenToStageCoordinates(touchDownDirection.set(screenX, screenY));
 
+        if (dialogOnlyInput || gameStage.isDialogOnlyInput() || MapStage.getInstance().isDialogOnlyInput()) {
+            // a dialog takes the tap wherever it lands, the minimap corner included,
+            // so a tap anywhere finishes text that is still typing
+            return super.touchDown(screenX, screenY, pointer, button);
+        }
+
         float x = (touchDownDirection.x - miniMap.getX()) / miniMap.getWidth();
         float y = (touchDownDirection.y - miniMap.getY()) / miniMap.getHeight();
         if (Controls.actorContainsVector(gamehud, touchDownDirection)) {
