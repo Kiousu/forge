@@ -28,6 +28,15 @@
     },
     {
       "type": "ImageButton",
+      "name": "Equipment_Ability3",
+      "style": "item_frame_static",
+      "width": 20,
+      "height": 20,
+      "x": 17,
+      "y": 148
+    },
+    {
+      "type": "ImageButton",
       "name": "Equipment_Ability2",
       "style": "item_frame_static",
       "width": 20,

@@ -1346,13 +1346,20 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
     }
 
     public ItemData getEquippedAbility1() {
+        Long secondStaff = equippedItems.get(StaffSlots.SECOND);
         for (Long id : equippedItems.values()) {
+            if (id.equals(secondStaff))
+                continue; // the staff in the second staff slot names this slot too
             ItemData data = getEquippedItem(id);
             if (data != null && "Ability1".equalsIgnoreCase(data.equipmentSlot)) {
                 return data;
             }
         }
         return null;
+    }
+
+    public ItemData getEquippedSecondStaff() {
+        return getEquippedItem(equippedItems.get(StaffSlots.SECOND));
     }
 
     public ItemData getEquippedAbility2() {
@@ -1461,15 +1468,40 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
     }
 
     public void equip(ItemData item) {
-        Long itemID = equippedItems.get(item.equipmentSlot);
-        if (itemID != null && itemID.equals(item.longID)) {
+        equip(item, null);
+    }
+
+    /**
+     * Equips the item, or unequips it if it is equipped already.
+     *
+     * @param selectedSlot the slot picked in the inventory screen, or null. Only a staff
+     *                     has a choice of slot; every other item goes in the slot it names.
+     */
+    public void equip(ItemData item, String selectedSlot) {
+        String currentSlot = slotOf(item);
+        if (currentSlot != null) {
             item.isEquipped = false;
-            equippedItems.remove(item.equipmentSlot);
+            equippedItems.remove(currentSlot);
         } else {
+            String slot = StaffSlots.choose(item.equipmentSlot, selectedSlot, equippedItems.keySet());
+            ItemData replaced = getEquippedItem(equippedItems.get(slot));
+            if (replaced != null)
+                replaced.isEquipped = false;
             item.isEquipped = true;
-            equippedItems.put(item.equipmentSlot, item.longID);
+            equippedItems.put(slot, item.longID);
         }
         onEquipmentChange.emit();
+    }
+
+    /** @return the slot the item is equipped in, or null if it is not equipped */
+    public String slotOf(ItemData item) {
+        if (item == null || item.longID == null)
+            return null;
+        for (Map.Entry<String, Long> entry : equippedItems.entrySet()) {
+            if (item.longID.equals(entry.getValue()))
+                return entry.getKey();
+        }
+        return null;
     }
 
     public Long itemInSlot(String key) {

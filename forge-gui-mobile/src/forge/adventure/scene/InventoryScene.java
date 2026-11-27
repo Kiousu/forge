@@ -280,7 +280,7 @@ public class InventoryScene extends UIScene {
             return;
         ItemData data = itemLocation.get(selected).getRight();
         if (data == null) return;
-        Current.player().equip(data);
+        Current.player().equip(data, selectedSlot);
         updateInventory();
     }
 
@@ -454,8 +454,7 @@ public class InventoryScene extends UIScene {
                 equipButton.setDisabled(false);
                 if (equipButton instanceof TextraButton) {
                     TextraButton button = (TextraButton) equipButton;
-                    Long id = Current.player().itemInSlot(data.equipmentSlot);
-                    if (id != null && id.equals(data.longID) && data.isEquipped) {
+                    if (Current.player().slotOf(data) != null && data.isEquipped) {
                         button.setText("Unequip");
                     } else {
                         button.setText(Forge.getLocalizer().getMessage("lblEquip"));
@@ -511,7 +510,7 @@ public class InventoryScene extends UIScene {
                 System.err.print("Can not find sprite name " + item.iconName + "\n");
                 continue;
             }
-            if (selectedSlot != null && !selectedSlot.equals(item.equipmentSlot)) {
+            if (selectedSlot != null && !StaffSlots.fits(item.equipmentSlot, selectedSlot)) {
                 continue;
             }
             items.add(item);

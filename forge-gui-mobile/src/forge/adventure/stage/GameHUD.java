@@ -553,6 +553,7 @@ public class GameHUD extends Stage {
     void updateAbility() {
         clearAbility();
         setAbilityButton(AdventurePlayer.current().getEquippedAbility1());
+        setAbilityButton(AdventurePlayer.current().getEquippedSecondStaff());
         setAbilityButton(AdventurePlayer.current().getEquippedAbility2());
         float x = Forge.isLandscapeMode() ? 426f : 216f;
         float y = Forge.isLandscapeMode() ? 10f : 60f;
