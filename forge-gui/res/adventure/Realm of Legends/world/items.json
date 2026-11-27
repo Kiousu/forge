@@ -5044,7 +5044,7 @@
   },
   {
     "name": "Fleshwright Chaps",
-    "description": "3/1 flying zombie, 1U and discard 2 to reanimate tapper",
+    "description": "3/1 flying zombie, 1U and discard 2 to reanimate tapped",
     "equipmentSlot": "Boots",
     "iconName": "FleshwrightChaps",
     "effect": {
