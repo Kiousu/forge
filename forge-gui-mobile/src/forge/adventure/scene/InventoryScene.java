@@ -48,7 +48,7 @@ public class InventoryScene extends UIScene {
     Button sellButton; // null in a layout without one
     TextraButton repairButton;
     Texture equipOverlay, unusableOverlay;
-    Dialog useDialog, deleteDialog;
+    Dialog deleteDialog;
     int columns = 0;
     private String selectedSlot = null;
     private NinePatchDrawable slotBorderDrawable = null;
@@ -367,14 +367,13 @@ public class InventoryScene extends UIScene {
             ItemData data = itemLocation.get(selected).getRight();
             if (data == null)
                 return;
-            if (useDialog == null) {
-                useDialog = createGenericDialog("", null, Forge.getLocalizer().getMessage("lblYes"),
-                        Forge.getLocalizer().getMessage("lblNo"), () -> {
-                            this.triggerUse();
-                            removeDialog();
-                        }, this::removeDialog);
-                useDialog.getContentTable().add(Controls.newTextraLabel(Forge.getLocalizer().getMessage("lblUse") + " " + data.getDisplayName() + "?\n" + data.getDescription()));
-            }
+            // built for the selected item each time: a kept dialog would go on naming the first item used
+            Dialog useDialog = createGenericDialog("", null, Forge.getLocalizer().getMessage("lblYes"),
+                    Forge.getLocalizer().getMessage("lblNo"), () -> {
+                        this.triggerUse();
+                        removeDialog();
+                    }, this::removeDialog);
+            useDialog.getContentTable().add(Controls.newTextraLabel(Forge.getLocalizer().getMessage("lblUse") + " " + data.getDisplayName() + "?\n" + data.getDescription()));
             showDialog(useDialog);
         }
         if (deckLocation.containsKey(selected)){
