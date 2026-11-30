@@ -119,7 +119,7 @@
       "binding": "Back",
       "width": 60,
       "height": 30,
-      "x": 400,
+      "x": 408,
       "y": 222
     },
     {
@@ -129,7 +129,7 @@
       "binding": "Equip",
       "width": 60,
       "height": 30,
-      "x": 320,
+      "x": 343,
       "y": 222
     },
     {
@@ -139,7 +139,7 @@
       "binding": "Use",
       "width": 60,
       "height": 30,
-      "x": 240,
+      "x": 278,
       "y": 222
     },
     {
@@ -149,7 +149,16 @@
       "binding": "Status",
       "width": 60,
       "height": 30,
-      "x": 160,
+      "x": 148,
+      "y": 222
+    },
+    {
+      "type": "TextButton",
+      "name": "sell",
+      "text": "tr(lblSell)",
+      "width": 60,
+      "height": 30,
+      "x": 213,
       "y": 222
     },
     {

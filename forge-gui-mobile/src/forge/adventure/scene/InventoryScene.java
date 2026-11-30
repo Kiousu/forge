@@ -45,6 +45,7 @@ public class InventoryScene extends UIScene {
     HashMap<Button, Deck> deckLocation = new HashMap<>();
     Button selected;
     Button deleteButton;
+    Button sellButton; // null in a layout without one
     TextraButton repairButton;
     Texture equipOverlay, unusableOverlay;
     Dialog useDialog, deleteDialog;
@@ -98,6 +99,9 @@ public class InventoryScene extends UIScene {
         useButton = ui.findActor("use");
         useButton.setDisabled(true);
         deleteButton = ui.findActor("delete");
+        ui.onButtonPress("sell", this::sell);
+        sellButton = ui.findActor("sell");
+        setSellDisabled(true);
         itemDescription = ui.findActor("item_description");
         itemDescription.setAlignment(Align.topLeft);
         itemDescription.setWrap(true);
@@ -203,6 +207,36 @@ public class InventoryScene extends UIScene {
                 }, this::removeDialog);
         }
         showDialog(deleteDialog);
+    }
+
+    private void setSellDisabled(boolean disabled) {
+        if (sellButton != null)
+            sellButton.setDisabled(disabled);
+    }
+
+    private void sell() {
+        if (selected == null)
+            return;
+        if (itemLocation.get(selected) == null)
+            return;
+        ItemData data = itemLocation.get(selected).getRight();
+        if (data == null)
+            return;
+        int price = Current.player().itemSellPrice(data);
+        if (price <= 0)
+            return;
+        showDialog(createGenericDialog("", "[+" + data.iconName + "] " + data.getDisplayName() + "\n" +
+            Forge.getLocalizer().getMessage("lblSellFor") + " [+GoldCoin] " + price + " ?",
+            Forge.getLocalizer().getMessage("lblYes"),
+            Forge.getLocalizer().getMessage("lblNo"), () -> {
+                // the dialog stays valid only for the item and price it showed
+                if (Current.player().itemSellPrice(data) == price && Current.player().sellItem(data) > 0) {
+                    setSelected(null);
+                    updateInventory();
+                }
+                removeDialog();
+            }, this::removeDialog)
+        );
     }
 
     private void repair() {
@@ -424,6 +458,7 @@ public class InventoryScene extends UIScene {
         if (actor == null) {
             clearItemDescription();
             deleteButton.setDisabled(true);
+            setSellDisabled(true);
             equipButton.setDisabled(true);
             useButton.setDisabled(true);
             repairButton.setVisible(false);
@@ -437,6 +472,7 @@ public class InventoryScene extends UIScene {
             if (data == null) return;
 
             deleteButton.setDisabled(data.questItem);
+            setSellDisabled(Current.player().itemSellPrice(data) <= 0);
 
             boolean isInPoi = MapStage.getInstance().isInMap();
             useButton.setDisabled(!(isInPoi && data.usableInPoi || !isInPoi && data.usableOnWorldMap));
@@ -472,6 +508,7 @@ public class InventoryScene extends UIScene {
             if (data == null) return;
 
             deleteButton.setDisabled(true);
+            setSellDisabled(true);
             useButton.setDisabled(false);
             useButton.setText(Forge.getLocalizer().getMessage("lblOpen"));
             useButton.layout();
@@ -655,7 +692,7 @@ public class InventoryScene extends UIScene {
             removeSlotBorder(slot);
             slot.setChecked(false);
         }
-        clearItemDescription();
+        setSelected(null); // or the buttons would still act on the item selected on the last visit
         updateInventory();
         super.enter();
     }

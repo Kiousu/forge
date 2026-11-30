@@ -1467,6 +1467,29 @@ public class AdventurePlayer implements Serializable, SaveFileContent {
         }
     }
 
+    /** @return the gold the item sells for right now, 0 if it cannot be sold */
+    public int itemSellPrice(ItemData item) {
+        if (item == null)
+            return 0;
+        float townPriceModifier = currentLocationChanges == null ? 1f : currentLocationChanges.getTownPriceModifier();
+        return ItemSale.price(item.cost, item.questItem, item.isCracked, difficultyData.sellFactor, townPriceModifier, getGoldRoom());
+    }
+
+    /**
+     * Sells an item from the inventory, taking it off first if it is equipped.
+     * @return the gold earned, 0 if the item was not sold
+     */
+    public int sellItem(ItemData item) {
+        int price = itemSellPrice(item);
+        if (price <= 0 || !inventoryItems.contains(item))
+            return 0;
+        if (slotOf(item) != null)
+            equip(item); // un-equip, so the HUD drops its ability button
+        removeItem(item);
+        giveGold(price);
+        return price;
+    }
+
     public void equip(ItemData item) {
         equip(item, null);
     }
