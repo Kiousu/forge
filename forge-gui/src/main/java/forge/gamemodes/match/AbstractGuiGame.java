@@ -483,7 +483,7 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
     public void awaitNextInput() {
         checkAwaitNextInputTimer();
         //delay updating prompt to await next input briefly so buttons don't flicker disabled then enabled
-        awaitNextInputTask = new TimerTask() {
+        final TimerTask task = new TimerTask() {
             @Override
             public void run() {
                 FThreads.invokeInEdtLater(() -> {
@@ -500,7 +500,12 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
                 });
             }
         };
-        awaitNextInputTimer.schedule(awaitNextInputTask, 250);
+        // Stored and scheduled under the lock cancelAwaitNextInput takes: another thread showing a prompt
+        // in between would cancel the task before it is scheduled, and scheduling a cancelled task throws
+        synchronized (awaitNextInputTimer) {
+            awaitNextInputTask = task;
+            awaitNextInputTimer.schedule(task, 250);
+        }
     }
 
     private void checkAwaitNextInputTimer() {
