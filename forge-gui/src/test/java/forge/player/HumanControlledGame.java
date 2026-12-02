@@ -12,11 +12,13 @@ import forge.game.Match;
 import forge.game.card.Card;
 import forge.game.card.CardFactory;
 import forge.game.player.Player;
+import forge.game.player.PlayerController;
 import forge.game.player.RegisteredPlayer;
 import forge.gui.interfaces.FakeGuiGame;
 import forge.item.PaperCard;
 import forge.util.Lang;
 import forge.util.Localizer;
+import org.mockito.Mockito;
 
 import java.util.List;
 
@@ -56,6 +58,22 @@ public final class HumanControlledGame {
         opponent = game.getPlayers().get(1);
         controller = (PlayerControllerHuman) human.getController();
         controller.setGui(gui.asGui());
+    }
+
+    public Player opponent() {
+        return opponent;
+    }
+
+    /**
+     * Lets cards move into the players' hands. A human player's hand asks the preferences, which this fixture
+     * does not load, whether it is kept sorted; after this call the answer is a plain "no".
+     */
+    public void leaveHandsUnsorted() {
+        for (final Player player : game.getPlayers()) {
+            final PlayerController unsorted = Mockito.spy(player.getController());
+            Mockito.doReturn(false).when(unsorted).isOrderedZone();
+            player.dangerouslySetController(unsorted);
+        }
     }
 
     /** Creates a card from script lines, e.g. {@code "Types:Creature Beast", "PT:5/5", "K:Trample"}. */

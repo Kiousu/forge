@@ -1303,6 +1303,8 @@ public class Player extends GameEntity implements Comparable<Player> {
                     }
                 }
                 view.updateNumDrawnThisTurn(this);
+                // fired before the card can be turned face down below, while it still has its name
+                game.fireEvent(new CardDrawn(this, c));
 
                 final Map<AbilityKey, Object> runParams = AbilityKey.mapFromPlayer(this);
                 if (params != null) {
