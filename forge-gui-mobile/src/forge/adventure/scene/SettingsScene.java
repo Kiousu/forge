@@ -356,6 +356,13 @@ public class SettingsScene extends UIScene {
             }
         });
         addCheckBox(localizer.getMessage("lblPromptAutoSell"), ForgePreferences.FPref.PROMPT_FOR_AUTOSELL);
+        addCheckBox(localizer.getMessage("lblSaveDuelLogs"), ForgePreferences.FPref.ADV_SAVE_DUEL_LOGS, () -> {
+            // the logs go to the Downloads folder, which Android only opens to an app with file access
+            if (FModel.getPreferences().getPrefBoolean(ForgePreferences.FPref.ADV_SAVE_DUEL_LOGS)
+                    && Forge.getDeviceAdapter().needFileAccess()) {
+                Forge.getDeviceAdapter().requestFileAcces();
+            }
+        });
         addCheckBox(localizer.getMessage("lblAutoSellVariantsCommander"), ForgePreferences.FPref.ADV_COMMANDER_AUTOSELL_VARIANT);
         addCheckBox(localizer.getMessage("lblShowCardPriceRewardScreen"), ForgePreferences.FPref.ADV_DISPLAY_PRICE_IN_REWARD_SCREEN);
         addCheckBox(localizer.getMessage("lblCardName"), ForgePreferences.FPref.UI_OVERLAY_CARD_NAME);

@@ -17,7 +17,8 @@ public final class LogExporter {
     private LogExporter() { }
 
     /**
-     * Bundle the forge and network debug logs into a timestamped zip in destDir.
+     * Bundle the forge and network debug logs, and any duel logs saved in Forge's own folder, into a timestamped
+     * zip in destDir.
      * @return the created zip file, or null if no log files were found
      */
     public static File exportLogs(File destDir) throws IOException {
@@ -56,19 +57,29 @@ public final class LogExporter {
     }
 
     private static List<File> collectLogFiles() {
+        return collectLogFiles(new File(ForgeProfileProperties.getUserDir()), new File(ForgeConstants.NETWORK_LOGS_DIR),
+                new File(ForgeConstants.USER_DUEL_LOGS_DIR));
+    }
+
+    static List<File> collectLogFiles(final File userDir, final File netDir, final File duelLogsDir) {
         List<File> files = new ArrayList<>();
-        File userDir = new File(ForgeProfileProperties.getUserDir());
         if (userDir.isDirectory()) {
             File[] forgeLogs = userDir.listFiles((d, n) -> n.startsWith("forge") && n.endsWith(".log"));
             if (forgeLogs != null) {
                 Collections.addAll(files, forgeLogs);
             }
         }
-        File netDir = new File(ForgeConstants.NETWORK_LOGS_DIR);
         if (netDir.isDirectory()) {
             File[] netLogs = netDir.listFiles((d, n) -> n.startsWith("network-debug-") && n.endsWith(".log"));
             if (netLogs != null) {
                 Collections.addAll(files, netLogs);
+            }
+        }
+        // duel logs are saved here only when the device's Downloads folder could not be written
+        if (duelLogsDir.isDirectory()) {
+            File[] duelLogs = duelLogsDir.listFiles((d, n) -> n.endsWith(".txt"));
+            if (duelLogs != null) {
+                Collections.addAll(files, duelLogs);
             }
         }
         return files;

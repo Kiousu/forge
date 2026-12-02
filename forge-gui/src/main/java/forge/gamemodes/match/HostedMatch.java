@@ -55,6 +55,8 @@ import java.util.stream.Collectors;
 public class HostedMatch {
     private Match match;
     private Game game;
+    private DuelLogWriter.Target duelLogTarget;
+    private DuelLogWriter duelLog;
     private String title;
     private MusicPlaylist matchPlaylist = null;
     public HashMap<LobbySlot, IGameController> gameControllers = null;
@@ -76,6 +78,12 @@ public class HostedMatch {
         startGameHook = hook;
     }
     public void setEndGameHook(Runnable hook) { endGameHook = hook; }
+
+    /** Has every game of this match save its log to a file; null, the default, saves nothing. */
+    public void setDuelLogTarget(DuelLogWriter.Target target) {
+        duelLogTarget = target;
+    }
+
     public void setOnMatchOver(Runnable callback) { onMatchOver = callback; }
 
     public static GameRules getDefaultRules(final GameType gameType) {
@@ -297,6 +305,9 @@ public class HostedMatch {
         }
 
         final ReplaySession replay = ReplaySession.begin(game, humanControllers);
+        if (duelLogTarget != null && !humanControllers.isEmpty()) {
+            duelLog = DuelLogWriter.begin(game, humanControllers.get(0).getPlayer(), duelLogTarget);
+        }
 
         for (final Entry<IGuiGame, Collection<PlayerView>> e : playersPerGui.asMap().entrySet()) {
             e.getKey().openView(new TrackableCollection<>(e.getValue()));
@@ -450,6 +461,10 @@ public class HostedMatch {
         boolean isMatchOver = game.getView().isMatchOver();
 
         game = null;
+        if (duelLog != null) {
+            duelLog.close();
+            duelLog = null;
+        }
 
         for (final PlayerControllerHuman humanController : humanControllers) {
             if (humanController.getGui() instanceof forge.gamemodes.net.ProtocolGuiGame ngg) {

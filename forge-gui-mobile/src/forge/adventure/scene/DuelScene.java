@@ -34,8 +34,10 @@ import forge.game.GameType;
 import forge.game.player.Player;
 import forge.game.player.RegisteredPlayer;
 import forge.game.GameOutcome;
+import forge.gamemodes.match.DuelLogWriter;
 import forge.gamemodes.match.HostedMatch;
 import forge.gamemodes.quest.QuestUtil;
+import forge.localinstance.properties.ForgeConstants;
 import forge.localinstance.properties.ForgePreferences;
 import forge.model.FModel;
 import forge.gui.FThreads;
@@ -60,6 +62,7 @@ import forge.util.Localizer;
 import forge.util.ScreenUtil;
 import org.apache.commons.lang3.tuple.Pair;
 
+import java.io.File;
 import java.util.*;
 
 /**
@@ -666,6 +669,13 @@ public class DuelScene extends ForgeScene {
         guiMap.put(humanPlayer, MatchController.instance);
 
         hostedMatch = MatchController.hostMatch();
+        if (FModel.getPreferences().getPrefBoolean(ForgePreferences.FPref.ADV_SAVE_DUEL_LOGS)) {
+            // the deck handed to the match is a renamed copy, so the name of the player's own deck is passed along
+            final Deck ownDeck = eventData != null ? eventData.registeredDeck : Current.player().getSelectedDeck();
+            hostedMatch.setDuelLogTarget(new DuelLogWriter.Target(
+                    new File(Forge.getDeviceAdapter().getDownloadsDir(), "Forge duel logs"),
+                    new File(ForgeConstants.USER_DUEL_LOGS_DIR), ownDeck.getName()));
+        }
 
         GameRules rules;
 
