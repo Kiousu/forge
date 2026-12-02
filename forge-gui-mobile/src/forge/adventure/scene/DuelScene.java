@@ -670,11 +670,16 @@ public class DuelScene extends ForgeScene {
 
         hostedMatch = MatchController.hostMatch();
         if (FModel.getPreferences().getPrefBoolean(ForgePreferences.FPref.ADV_SAVE_DUEL_LOGS)) {
-            // the deck handed to the match is a renamed copy, so the name of the player's own deck is passed along
-            final Deck ownDeck = eventData != null ? eventData.registeredDeck : Current.player().getSelectedDeck();
-            hostedMatch.setDuelLogTarget(new DuelLogWriter.Target(
-                    new File(Forge.getDeviceAdapter().getDownloadsDir(), "Forge duel logs"),
-                    new File(ForgeConstants.USER_DUEL_LOGS_DIR), ownDeck.getName()));
+            try {
+                // the deck handed to the match is a renamed copy, so the name of the deck it was copied from is
+                // passed along: the event's deck when there is one, as in initDuels, else the player's own
+                hostedMatch.setDuelLogTarget(DuelLogWriter.Target.forDecks(
+                        new File(Forge.getDeviceAdapter().getDownloadsDir(), "Forge duel logs"),
+                        new File(ForgeConstants.USER_DUEL_LOGS_DIR),
+                        eventData != null ? eventData.registeredDeck : null, Current.player().getSelectedDeck()));
+            } catch (final RuntimeException e) {
+                // the duel starts whether or not its log can be saved
+            }
         }
 
         GameRules rules;

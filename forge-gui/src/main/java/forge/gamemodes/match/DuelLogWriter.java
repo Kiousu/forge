@@ -1,6 +1,7 @@
 package forge.gamemodes.match;
 
 import com.google.common.eventbus.Subscribe;
+import forge.deck.Deck;
 import forge.game.Game;
 import forge.game.GameLogEntry;
 import forge.game.GameLogEntryType;
@@ -34,7 +35,19 @@ import java.util.Observer;
  */
 public final class DuelLogWriter implements Observer {
     /** Where a game's file goes and what its header says. */
-    public record Target(File folder, File fallbackFolder, String deckName) { }
+    public record Target(File folder, File fallbackFolder, String deckName) {
+        /** The header names the first of the decks that is there; with none, the name is left empty. */
+        public static Target forDecks(final File folder, final File fallbackFolder, final Deck... decks) {
+            if (decks != null) {
+                for (final Deck deck : decks) {
+                    if (deck != null && deck.getName() != null) {
+                        return new Target(folder, fallbackFolder, deck.getName());
+                    }
+                }
+            }
+            return new Target(folder, fallbackFolder, "");
+        }
+    }
 
     private static final String EOL = "\r\n"; // as the log copied from the end-of-game screen has it
     private static final String UNSAFE_IN_FILE_NAME = "[\\\\/:*?\"<>|\\p{Cntrl}]";
@@ -86,16 +99,22 @@ public final class DuelLogWriter implements Observer {
         }
 
         synchronized (writer) {
-            writer.write("Duel: " + now.format(HEADER_STAMP));
-            writer.write("Deck: " + target.deckName());
-            writer.write("Opponent: " + opponent);
-            final int gamesPerMatch = game.getRules().getGamesPerMatch();
-            if (gamesPerMatch > 1) {
-                writer.write("Game: " + (game.getMatch().getOutcomes().size() + 1) + " of " + gamesPerMatch);
+            try {
+                writer.write("Duel: " + now.format(HEADER_STAMP));
+                writer.write("Deck: " + target.deckName());
+                writer.write("Opponent: " + opponent);
+                final int gamesPerMatch = game.getRules().getGamesPerMatch();
+                if (gamesPerMatch > 1) {
+                    writer.write("Game: " + (game.getMatch().getOutcomes().size() + 1) + " of " + gamesPerMatch);
+                }
+                game.getGameLog().addObserver(writer);
+                game.subscribeToEvents(writer);
+                writer.writeNewLogEntries();
+            } catch (final RuntimeException e) {
+                // the game must start whether or not its log can be
+                writer.close();
+                return null;
             }
-            game.getGameLog().addObserver(writer);
-            game.subscribeToEvents(writer);
-            writer.writeNewLogEntries();
         }
         return writer;
     }

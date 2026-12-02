@@ -1,5 +1,6 @@
 package forge.gamemodes.match;
 
+import forge.deck.Deck;
 import forge.game.GameLogEntryType;
 import forge.game.GameStage;
 import forge.game.card.Card;
@@ -215,6 +216,25 @@ public class DuelLogWriterShould {
 
         assertThat(started.stream().map(DuelLogWriter::getFile).distinct()).hasSize(3);
         assertThat(started).allSatisfy(w -> assertThat(lines(w)).contains("Deck: Kudzu Lands"));
+    }
+
+    // nothing that goes wrong while a log is started may stop the duel from starting
+    @Test
+    public void giveUpQuietlyWhenStartingGoesWrong() {
+        g.game.setAge(GameStage.Play);
+
+        final DuelLogWriter w = DuelLogWriter.begin(g.game, null, t); // no player to follow: the opening hand cannot be read
+
+        assertThat(w).isNull();
+    }
+
+    @Test
+    public void takeTheDeckNameFromTheFirstDeckThereIs() {
+        final Deck elves = new Deck("Elves");
+
+        assertThat(Target.forDecks(t.folder(), t.fallbackFolder(), null, elves).deckName()).isEqualTo("Elves");
+        assertThat(Target.forDecks(t.folder(), t.fallbackFolder(), new Deck("Draft"), elves).deckName()).isEqualTo("Draft");
+        assertThat(Target.forDecks(t.folder(), t.fallbackFolder(), null, null).deckName()).isEmpty();
     }
 
     private DuelLogWriter begin(final Target target) {
