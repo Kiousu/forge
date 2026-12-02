@@ -42,6 +42,10 @@ public final class HumanControlledGame {
         this(lobbyPlayer("Opponent"));
     }
 
+    public HumanControlledGame(final String opponentName) {
+        this(lobbyPlayer(opponentName));
+    }
+
     HumanControlledGame(final LobbyPlayer... opponents) {
         // The engine reads localized strings and keyword descriptions from these singletons.
         Localizer.getInstance().initialize("en-US", "res/languages/");
