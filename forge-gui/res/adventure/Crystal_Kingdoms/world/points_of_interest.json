@@ -3472,7 +3472,7 @@
 		"questFlagsToActivate": [
 			{
 				"key": "exploreShand1",
-				"val": 9
+				"val": 7
 			}
 		]
 	},
@@ -3510,7 +3510,7 @@
 		"questFlagsToActivate": [
 			{
 				"key": "exploreShand1",
-				"val": 8
+				"val": 6
 			}
 		]
 	},
