@@ -1,6 +1,5 @@
 package forge.game.mulligan;
 
-import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.player.Player;
 import forge.game.zone.ZoneType;
@@ -26,9 +25,7 @@ public class LondonMulligan extends AbstractMulligan {
         int tuckingCards = tuckCardsDuringMulligan();
         CardCollection hand = new CardCollection(player.getCardsIn(ZoneType.Hand));
 
-        for (final Card c : player.getController().tuckCardsViaMulligan(hand, tuckingCards)) {
-            player.getGame().getAction().moveToLibrary(c, -1, null);
-        }
+        putOnBottom(player.getController().tuckCardsViaMulligan(hand, tuckingCards));
     }
 
     @Override

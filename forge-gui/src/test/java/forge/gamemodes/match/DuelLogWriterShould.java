@@ -4,11 +4,17 @@ import forge.deck.Deck;
 import forge.game.GameLogEntryType;
 import forge.game.GameStage;
 import forge.game.card.Card;
+import forge.game.card.CardCollection;
+import forge.game.card.CardCollectionView;
 import forge.game.event.CardDrawn;
+import forge.game.event.HandMulliganed;
+import forge.game.event.MulliganCardsBottomed;
+import forge.game.mulligan.LondonMulligan;
 import forge.game.player.Player;
 import forge.game.zone.ZoneType;
 import forge.gamemodes.match.DuelLogWriter.Target;
 import forge.player.HumanControlledGame;
+import org.mockito.Mockito;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
@@ -120,6 +126,51 @@ public class DuelLogWriterShould {
         assertThat(lines(w)).endsWith("Mulligan: Human has kept a hand of 2 cards",
                 "Opening hand: " + bear + ", " + forest, "Turn: Turn 1 (Human)", "Turn: Turn 2 (Opponent)");
         assertThat(text(w)).doesNotContain("Wolf");
+    }
+
+    @Test
+    public void nameTheHandTheFollowedPlayerSendsBack() {
+        final DuelLogWriter w = begin(t);
+        final Card bear = card(g.human, "Bear");
+        final Card forest = card(g.human, "Forest");
+
+        w.handMulliganed(new HandMulliganed(g.human, List.of(bear, forest)));
+        w.handMulliganed(new HandMulliganed(g.opponent(), List.of(card(g.opponent(), "Wolf"))));
+
+        assertThat(lines(w)).endsWith("Opponent: Opponent", "Mulliganed hand: " + bear + ", " + forest);
+        assertThat(text(w)).doesNotContain("Wolf");
+    }
+
+    @Test
+    public void nameTheCardsTheFollowedPlayerPutsOnTheBottom() {
+        final DuelLogWriter w = begin(t);
+        final Card bear = card(g.human, "Bear");
+        final Card forest = card(g.human, "Forest");
+
+        w.mulliganCardsBottomed(new MulliganCardsBottomed(g.human, List.of(bear, forest)));
+        w.mulliganCardsBottomed(new MulliganCardsBottomed(g.opponent(), List.of(card(g.opponent(), "Wolf"))));
+
+        assertThat(lines(w)).endsWith("Opponent: Opponent", "Put on the bottom: " + bear + ", " + forest);
+        assertThat(text(w)).doesNotContain("Wolf");
+    }
+
+    // the lines of a mulligan as the game makes them, in the order they happen
+    @Test
+    public void writeTheMulligansTheGameReports() {
+        g.game.setAge(GameStage.Mulligan);
+        final Card bear = inHand(g.human, "Bear");
+        final Card forest = inHand(g.human, "Forest");
+        Mockito.doAnswer(asked -> new CardCollection(((CardCollectionView) asked.getArgument(0)).subList(0, 1)))
+                .when(g.human.getController()).tuckCardsViaMulligan(Mockito.any(), Mockito.anyInt());
+        final DuelLogWriter w = begin(t);
+
+        new LondonMulligan(g.human, false).mulligan();
+
+        final List<String> written = lines(w).subList(3, lines(w).size());
+        assertThat(written).hasSize(3);
+        assertThat(written.get(0)).isEqualTo("Mulliganed hand: " + bear + ", " + forest);
+        assertThat(written.get(1)).isEqualTo("Put on the bottom: " + g.human.getCardsIn(ZoneType.Library).get(0));
+        assertThat(written.get(2)).isEqualTo("Mulligan: Human has mulliganed down to 1 cards.");
     }
 
     @Test

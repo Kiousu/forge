@@ -2,8 +2,11 @@ package forge.game.mulligan;
 
 import forge.game.GameLogEntryType;
 import forge.game.event.GameEventAddLog;
+import forge.game.event.HandMulliganed;
+import forge.game.event.MulliganCardsBottomed;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
+import forge.game.card.CardCollectionView;
 import forge.game.player.Player;
 import forge.game.zone.ZoneType;
 import forge.util.Localizer;
@@ -40,6 +43,7 @@ public abstract class AbstractMulligan {
     public void mulligan() {
         CardCollection toMulligan = new CardCollection(player.getCardsIn(ZoneType.Hand));
         if (toMulligan.isEmpty()) return;
+        player.getGame().fireEvent(new HandMulliganed(player, toMulligan));
         revealPreMulligan(toMulligan);
         for (final Card c : toMulligan) {
             player.getGame().getAction().moveToLibrary(c, null);
@@ -67,6 +71,17 @@ public abstract class AbstractMulligan {
 
     public void mulliganDraw() {
         player.drawCards(handSizeAfterNextMulligan());
+    }
+
+    /** Puts the cards on the bottom of the library, reporting them while they still are in the hand. */
+    protected void putOnBottom(final CardCollectionView cards) {
+        if (cards.isEmpty()) {
+            return;
+        }
+        player.getGame().fireEvent(new MulliganCardsBottomed(player, new CardCollection(cards)));
+        for (final Card c : cards) {
+            player.getGame().getAction().moveToLibrary(c, -1, null);
+        }
     }
 
     public void afterMulligan() {

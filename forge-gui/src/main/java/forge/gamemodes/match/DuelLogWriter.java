@@ -8,6 +8,8 @@ import forge.game.GameLogEntryType;
 import forge.game.GameStage;
 import forge.game.card.Card;
 import forge.game.event.CardDrawn;
+import forge.game.event.HandMulliganed;
+import forge.game.event.MulliganCardsBottomed;
 import forge.game.player.Player;
 import forge.game.zone.ZoneType;
 
@@ -27,8 +29,8 @@ import java.util.Observer;
 
 /**
  * Saves one game's log to a text file while the game is played: every line of the {@link forge.game.GameLog} as it
- * is added, oldest first and written as Copy to Clipboard writes it, plus the cards the followed player keeps and
- * draws. The other players' draws are noted without the card's name.
+ * is added, oldest first and written as Copy to Clipboard writes it, plus the cards the followed player mulligans,
+ * puts on the bottom, keeps and draws. The other players' draws are noted without the card's name.
  *
  * <p>Each line is flushed as it is written, so a game that freezes or crashes leaves its log up to that point.
  * A file problem ends the logging quietly; it never reaches the game.
@@ -167,6 +169,36 @@ public final class DuelLogWriter implements Observer {
         }
     }
 
+    @Subscribe
+    public synchronized void handMulliganed(final HandMulliganed event) {
+        writeCardsOfTheNamedPlayer("Mulliganed hand: ", event.player(), event.hand());
+    }
+
+    @Subscribe
+    public synchronized void mulliganCardsBottomed(final MulliganCardsBottomed event) {
+        writeCardsOfTheNamedPlayer("Put on the bottom: ", event.player(), event.cards());
+    }
+
+    /** The other players' cards are hidden from the followed player, so nothing is written for them. */
+    private void writeCardsOfTheNamedPlayer(final String label, final Player player, final List<Card> cards) {
+        if (player != named) {
+            return;
+        }
+        try {
+            write(label + names(cards));
+        } catch (final RuntimeException e) {
+            close();
+        }
+    }
+
+    private static String names(final Iterable<Card> cards) {
+        final List<String> names = new ArrayList<>();
+        for (final Card card : cards) {
+            names.add(card.toString());
+        }
+        return String.join(", ", names);
+    }
+
     /** Called by the game's log each time it changes. */
     @Override
     public synchronized void update(final Observable log, final Object arg) {
@@ -200,11 +232,7 @@ public final class DuelLogWriter implements Observer {
         try {
             if (!openingHandWritten && game.getAge().ordinal() > GameStage.Mulligan.ordinal()) {
                 openingHandWritten = true;
-                final List<String> hand = new ArrayList<>();
-                for (final Card card : named.getCardsIn(ZoneType.Hand)) {
-                    hand.add(card.toString());
-                }
-                out.write("Opening hand: " + String.join(", ", hand) + EOL);
+                out.write("Opening hand: " + names(named.getCardsIn(ZoneType.Hand)) + EOL);
             }
             out.write(line + EOL);
             out.flush();
