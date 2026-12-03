@@ -157,6 +157,11 @@ public class DrawAi extends SpellAbilityAi {
             return false;
         }
 
+        // The Archimandrite ("Tap three untapped Monks you control: Draw a card"): not with the blockers it needs
+        if (!ComputerUtilCost.checkTapTypeCostKeepsBlockers(payer, cost, source, sa)) {
+            return false;
+        }
+
         return true;
     }
 

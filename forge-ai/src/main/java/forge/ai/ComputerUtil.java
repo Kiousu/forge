@@ -3354,12 +3354,17 @@ public class ComputerUtil {
      * 2 = in serious danger (would lose), 1 = in danger, 0 = neither.
      */
     public static int predictNextCombatsDanger(Player ai, final List<Player> opps) {
+        return predictNextCombatsDanger(ai, opps, null);
+    }
+
+    /** The same, with these creatures of the AI left out of the blocks (they would be tapped by then). */
+    public static int predictNextCombatsDanger(Player ai, final List<Player> opps, final CardCollection excludedBlockers) {
         if (ai.cantLose()) {
             return 0;
         }
         int level = 0;
         for (Player opp : opps) {
-            final Combat combat = predictNextCombat(ai, opp, null);
+            final Combat combat = predictNextCombat(ai, opp, excludedBlockers);
             if (combat == null) {
                 continue;
             }

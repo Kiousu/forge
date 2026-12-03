@@ -596,6 +596,42 @@ public class ComputerUtilCost {
     }
 
     /**
+     * Whether the creatures a "tap N untapped creatures you control" cost would tap can be spared as blockers. Paid in
+     * the AI's own turn the cost leaves them tapped through the opponent's next attack, so it is refused when that
+     * attack would then threaten the AI's life more than it does with them untapped. A cost that changes nothing
+     * about the attack is fine: nothing attacks, enough blockers stay, or the AI is lost either way.
+     *
+     * @return true when the cost may be paid
+     */
+    public static boolean checkTapTypeCostKeepsBlockers(final Player ai, final Cost cost, final Card source, final SpellAbility sa) {
+        if (cost == null || !cost.hasSpecificCostType(CostTapType.class)
+                || !ai.getGame().getPhaseHandler().isPlayerTurn(ai)) {
+            return true;
+        }
+        final CardCollection tapped = new CardCollection();
+        final AiCostDecision decision = new AiCostDecision(ai, sa, false);
+        for (final CostPart part : cost.getCostParts()) {
+            if (part instanceof CostTapType) {
+                final PaymentDecision payment = part.accept(decision); // the creatures the payment would pick
+                if (payment == null) {
+                    return true; // not payable: not for this check to say
+                }
+                tapped.addAll(payment.cards);
+            }
+        }
+        if (cost.hasTapCost()) {
+            tapped.add(source);
+        }
+        final CardCollection blockers = CardLists.filter(tapped, CardPredicates.CREATURES);
+        if (blockers.isEmpty()) {
+            return true;
+        }
+        final List<Player> opps = ai.getOpponents();
+        final int dangerWithout = ComputerUtil.predictNextCombatsDanger(ai, opps, blockers);
+        return dangerWithout == 0 || dangerWithout <= ComputerUtil.predictNextCombatsDanger(ai, opps);
+    }
+
+    /**
      * Check TapType cost.
      *
      * @param cost
