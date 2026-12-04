@@ -138,7 +138,7 @@
    }
 ]</property>
     <property name="effect">{
- &quot;startBattleWithCard&quot;: [ &quot;Toski, Bearer of Secrets &quot; ],
+ &quot;startBattleWithCard&quot;: [ &quot;Toski, Bearer of Secrets&quot; ],
  &quot;lifeModifier&quot;: 6
 }</property>
     <property name="enemy" value="Squirrel"/>
