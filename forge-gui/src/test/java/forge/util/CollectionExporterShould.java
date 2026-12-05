@@ -67,6 +67,37 @@ public class CollectionExporterShould {
                 .isEqualTo("4 apes of Rath\n2 Birds of Paradise\n1 Zoo Escapees\n");
     }
 
+    // by plain code-point order these two would come after "Zoo Escapees"
+    @Test
+    public void sortAccentedLettersWithTheirPlainLetter() {
+        pool.add(card("Zoo Escapees", "FDN"), 1);
+        pool.add(card("\u00c9owyn, Lady of Rohan", "LTR"), 1);
+        pool.add(card("Forest", "FDN"), 3);
+        pool.add(card("Elvish Mystic", "FDN"), 2);
+
+        assertThat(CollectionExporter.listByName(pool))
+                .isEqualTo("2 Elvish Mystic\n1 \u00c9owyn, Lady of Rohan\n3 Forest\n1 Zoo Escapees\n");
+    }
+
+    // the clipboard copy lists a split card under both halves, and so does this
+    @Test
+    public void listASplitCardUnderBothItsNames() {
+        final CardRules rules = CardRules.fromScript(List.of("Name:Bedeck", "ManaCost:1", "Types:Instant",
+                "AlternateMode:Split", "ALTERNATE", "Name:Bedazzle", "ManaCost:2", "Types:Instant"));
+        pool.add(new PaperCard(rules, "RNA", CardRarity.Rare), 1);
+
+        assertThat(CollectionExporter.listByName(pool)).isEqualTo("1 Bedeck // Bedazzle\n");
+    }
+
+    @Test
+    public void countAFoilUnderTheSameName() {
+        final PaperCard elves = card("Llanowar Elves", "FDN");
+        pool.add(elves, 2);
+        pool.add(elves.getFoiled(), 1);
+
+        assertThat(CollectionExporter.listByName(pool)).isEqualTo("3 Llanowar Elves\n");
+    }
+
     // ------------------------------------------------------------------------------------------ the file
 
     @Test
@@ -106,6 +137,20 @@ public class CollectionExporterShould {
         final File fallback = new File(tmp, "forge/collections");
 
         final File written = CollectionExporter.export(pool, unwritableFolder(), fallback, NOW);
+
+        assertThat(written).isEqualTo(new File(fallback, "forge-collection-20261204-171500.txt"));
+        assertThat(Files.readString(written.toPath(), StandardCharsets.UTF_8)).isEqualTo("2 Llanowar Elves\n");
+    }
+
+    // the folder is there, but the file cannot be made in it: something else has its name
+    @Test
+    public void useTheFallbackFolderWhenTheFileCannotBeWritten() throws IOException {
+        pool.add(card("Llanowar Elves", "FDN"), 2);
+        final File downloads = new File(tmp, "Download");
+        Files.createDirectories(new File(downloads, "forge-collection-20261204-171500.txt").toPath());
+        final File fallback = new File(tmp, "forge/collections");
+
+        final File written = CollectionExporter.export(pool, downloads, fallback, NOW);
 
         assertThat(written).isEqualTo(new File(fallback, "forge-collection-20261204-171500.txt"));
         assertThat(Files.readString(written.toPath(), StandardCharsets.UTF_8)).isEqualTo("2 Llanowar Elves\n");

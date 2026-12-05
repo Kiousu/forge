@@ -566,7 +566,8 @@ public class AdventureDeckEditor extends FDeckEditor {
                         new File(Forge.getDeviceAdapter().getDownloadsDir()), new File(ForgeConstants.USER_COLLECTIONS_DIR), LocalDateTime.now());
                 FOptionPane.showMessageDialog(Forge.getLocalizer().getMessage("lblSuccess") + "\n" + file.getAbsolutePath(),
                         Forge.getLocalizer().getMessage("lblExportCollectionToFile"), FOptionPane.INFORMATION_ICON);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
+                // a menu entry must not take the game down with it
                 FOptionPane.showMessageDialog(e.toString(), Forge.getLocalizer().getMessage("lblError"), FOptionPane.ERROR_ICON);
             }
         }
