@@ -3,8 +3,11 @@ package forge.screens.match.views;
 import forge.Forge;
 import forge.assets.FSkinImage;
 import forge.gamemodes.match.DrawOfferMessage;
+import forge.gamemodes.match.MacroMenu;
 import forge.gamemodes.match.YieldController;
 import forge.gamemodes.match.YieldUpdate;
+import forge.interfaces.IGameController;
+import forge.interfaces.IMacroSystem;
 import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.menu.FDropDownMenu;
 import forge.menu.FMenuItem;
@@ -70,6 +73,14 @@ public class VGameMenu extends FDropDownMenu {
                 dialog.show();
             }
         }));
+        // upstream's recorder for repeating a loop: record one turn of it, then have it played back
+        final IGameController macroController = MatchController.instance.getGameController();
+        final IMacroSystem macros = macroController == null ? null : macroController.macros();
+        for (final MacroMenu.Entry entry : MacroMenu.entriesFor(macros)) {
+            // off the drawing thread: stopping a recording and playing both wait for a "how many times" dialog
+            addItem(new FMenuItem(Forge.getLocalizer().getMessage(entry.labelKey()), FSkinImage.ENDTURN, e ->
+                    ThreadUtil.invokeInGameThread(() -> entry.run(macros))));
+        }
         addItem(new FMenuItem(Forge.getLocalizer().getMessage("lblYieldSettings"), Forge.hdbuttons ? FSkinImage.HDYIELD : FSkinImage.WARNING, e -> {
             new VYieldOptions().show();
         }));
