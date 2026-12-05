@@ -24,6 +24,11 @@ public interface IMacroSystem {
     default boolean hasRememberedActions() { return false; }
     default void applyState(final State state) { }
     default Byte consumeRememberedColorChoice(final List<MagicColor.Color> choices) { return null; }
+    /**
+     * The recorded answer to a yes/no question, for an interface that asks it in a blocking prompt and not through
+     * the input queue. Null when no macro is being played back or it has no such answer left: ask as usual.
+     */
+    default Boolean consumeRememberedConfirm() { return null; }
     default Map<Byte, Integer> consumeRememberedManaCombo(final List<MagicColor.Color> choices,
                                                           final int manaAmount, final boolean different) {
         return null;

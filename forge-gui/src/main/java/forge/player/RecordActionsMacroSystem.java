@@ -90,6 +90,23 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     }
 
     @Override
+    public Boolean consumeRememberedConfirm() {
+        if (!isReplaying()) {
+            return null;
+        }
+        // paying a cost is asked through the same prompt, and is recorded as an action of its own
+        final int actionIndex = findNextAction(PayCostAction.class, ConfirmAction.class);
+        if (actionIndex < 0) {
+            return null;
+        }
+        final PlayerAction action = playbackActions.remove(actionIndex);
+        debug("accepted " + action.describe());
+        playbackRetries = 0;
+        playerControllerHuman.getInputQueue().updateObservers();
+        return !(action instanceof ConfirmAction confirmAction) || confirmAction.isConfirmed();
+    }
+
+    @Override
     public Map<Byte, Integer> consumeRememberedManaCombo(final List<MagicColor.Color> choices, final int manaAmount,
                                                          final boolean different) {
         return consumeRememberedAction(ManaComboAction.class,

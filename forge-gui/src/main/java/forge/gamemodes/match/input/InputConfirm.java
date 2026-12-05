@@ -76,6 +76,11 @@ public class InputConfirm extends InputSyncronizedBase {
      }
      private static boolean confirm(final PlayerControllerHuman controller, final CardView card, final SpellAbility sa, final String message, final boolean defaultIsYes, final List<String> options, final List<CardView> affectedCards) {
          if (controller.getGui().isLibgdxPort()) {
+             // these prompts block, so a macro being played back cannot press them: it hands over its answer here
+             final Boolean replayed = controller.macros().consumeRememberedConfirm();
+             if (replayed != null) {
+                 return replayed;
+             }
              if (!affectedCards.isEmpty()) {
                  return controller.getGui().confirmWithCards(CardView.get(sa.getHostCard()), affectedCards, message, defaultIsYes, options);
              }

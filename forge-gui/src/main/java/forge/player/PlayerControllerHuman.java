@@ -888,6 +888,11 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
             }
         }
         if (getGui().isLibgdxPort()) {
+            // this prompt blocks, so a macro being played back cannot press it: it hands over its answer here
+            final Boolean replayed = macros().consumeRememberedConfirm();
+            if (replayed != null) {
+                return replayed;
+            }
             CardView cardView;
             SpellAbilityView spellAbilityView = wrapper.getView();
             if (spellAbilityView != null) //updated view
