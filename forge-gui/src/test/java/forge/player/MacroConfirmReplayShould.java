@@ -9,6 +9,7 @@ import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
+import forge.game.ability.AbilityFactory;
 import forge.game.card.Card;
 import forge.game.card.CardView;
 import forge.game.player.actions.ConfirmAction;
@@ -127,7 +128,75 @@ public class MacroConfirmReplayShould {
         assertThat(prompts).isEqualTo(1);
     }
 
+    // ------------------------------------------------------------------------------------------ a cost
+
+    // "Sacrifice this?", "Pay 1 life?": asked each time the ability is used, so a loop meets it every turn
+    @Test
+    public void rememberTheAnswerToACostQuestionAndGiveItOnReplay() {
+        final SpellAbility ability = abilityWithACost();
+        macros.startRecording();
+        assertThat(g.controller.confirmPayment(null, "Sacrifice it?", ability)).isTrue();
+        macros.finishRecording();
+        promptAnswer = false;
+        macros.nextRememberedAction();
+
+        assertThat(g.controller.confirmPayment(null, "Sacrifice it?", ability)).isTrue();
+        assertThat(prompts).isEqualTo(1);
+    }
+
+    @Test
+    public void rememberARefusedCostToo() {
+        final SpellAbility ability = abilityWithACost();
+        promptAnswer = false;
+        macros.startRecording();
+        assertThat(g.controller.confirmPayment(null, "Sacrifice it?", ability)).isFalse();
+        macros.finishRecording();
+        promptAnswer = true;
+        macros.nextRememberedAction();
+
+        assertThat(g.controller.confirmPayment(null, "Sacrifice it?", ability)).isFalse();
+        assertThat(prompts).isEqualTo(1);
+    }
+
+    // ------------------------------------------------------------------------------------------ the playback itself
+
+    // This interface refuses a dialog opened from the thread that draws it, and a played-back tap or a playback that
+    // gives up can open one. The interface thread of this test runs nothing at all, so a playback that gets to its end
+    // has taken its steps somewhere else.
+    @Test
+    public void takeItsStepsOffTheInterfaceThread() throws InterruptedException {
+        replay(new ConfirmAction(null, true));
+        ask(); // the one recorded action is used up: the next step finds nothing left and ends the playback
+
+        for (int i = 0; i < 60 && macros.isReplaying(); i++) {
+            Thread.sleep(50);
+        }
+        assertThat(macros.isReplaying()).isFalse();
+    }
+
+    // asked for from the menu or a button, on some other thread than the one playing back
+    @Test
+    public void endWhenAskedToStop() throws InterruptedException {
+        replay(new ConfirmAction(null, true));
+
+        macros.cancelCurrentMacro();
+
+        for (int i = 0; i < 40 && macros.isReplaying(); i++) {
+            Thread.sleep(50);
+        }
+        assertThat(macros.isReplaying()).isFalse();
+    }
+
     // ------------------------------------------------------------------------------------------ helpers
+
+    private SpellAbility abilityWithACost() {
+        final Card host = g.card(g.human, "Sapling", "Types:Creature Plant", "PT:1/1");
+        g.human.getZone(ZoneType.Battlefield).add(host);
+        final SpellAbility ability = AbilityFactory.getAbility(
+                "AB$ Draw | Cost$ Sac<1/CARDNAME> | Defined$ You | NumCards$ 1 | SpellDescription$ Draw a card.", host);
+        ability.setActivatingPlayer(g.human);
+        return ability;
+    }
 
     private boolean prompt() {
         prompts++;

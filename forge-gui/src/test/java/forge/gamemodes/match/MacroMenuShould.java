@@ -31,6 +31,7 @@ public class MacroMenuShould {
     @Test
     public void offerOnlyStopWhileRecording() {
         macros.recording = true;
+        macros.replaying = true; // not a state the recorder gets into, but Play must not be offered then
         macros.hasActions = true;
 
         assertThat(MacroMenu.entriesFor(macros)).containsExactly(Entry.STOP_RECORDING);

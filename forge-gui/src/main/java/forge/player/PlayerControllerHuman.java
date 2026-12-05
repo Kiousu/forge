@@ -2251,8 +2251,10 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
 
     private boolean confirmPaymentShowing(final SpellAbility sa, final String message, final List<Card> shown) {
         final boolean result = confirmWithAffectedCards(sa, message, Collections.emptyList(), shown, false);
-        // same macro bookkeeping as confirmPayment, which only records on the desktop
-        if (result && !getGui().isLibgdxPort()) {
+        // same macro bookkeeping as confirmPayment
+        if (getGui().isLibgdxPort()) {
+            recordConfirm(sa, result);
+        } else if (result) {
             macros().addRememberedAction(new PayCostAction(sa.getCardView()));
         }
         return result;
@@ -2281,6 +2283,11 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
             return confirmPaymentShowing(sa, message, targeted);
         }
         if (getGui().isLibgdxPort()) {
+            // this prompt blocks, so a macro being played back cannot press it: it hands over its answer here
+            final Boolean replayed = macros().consumeRememberedConfirm();
+            if (replayed != null) {
+                return replayed;
+            }
             CardView cardView = sa.getCardView();
             try {
                 //for cards like Sword-Point Diplomacy and others that uses imprinted as container for their ability
@@ -2294,7 +2301,9 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
                 //prevent NPE when overriding the cardView, the getPaperCardFromImageKey can return null making the GUI freeze, reset the view if error happens
                 cardView = sa.getCardView();
             }
-            return getGui().confirm(cardView, question.replaceAll("\n", " "));
+            final boolean answer = getGui().confirm(cardView, question.replaceAll("\n", " "));
+            recordConfirm(sa, answer);
+            return answer;
         }
         final boolean result = InputConfirm.confirm(this, sa, question);
         if (result) {

@@ -38,6 +38,7 @@ import forge.gui.FThreads;
 import forge.interfaces.IMacroSystem;
 import forge.util.ITriggerEvent;
 import forge.util.Localizer;
+import forge.util.ThreadUtil;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 
 import java.util.List;
@@ -69,6 +70,8 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     private int repeatIterations;
     private int playbackRetries;
     private ManaComboAction pendingRecordedManaCombo;
+    /** A stop asked for while the playback steps run on another thread; the next step ends the playback. */
+    private volatile boolean cancelRequested;
 
     public RecordActionsMacroSystem(final PlayerControllerHuman playerControllerHuman) {
         this.playerControllerHuman = playerControllerHuman;
@@ -94,7 +97,7 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         if (!isReplaying()) {
             return null;
         }
-        // paying a cost is asked through the same prompt, and is recorded as an action of its own
+        // the desktop interface records an accepted cost as an action of its own; either kind answers a yes/no prompt
         final int actionIndex = findNextAction(PayCostAction.class, ConfirmAction.class);
         if (actionIndex < 0) {
             return null;
@@ -402,6 +405,11 @@ public class RecordActionsMacroSystem implements IMacroSystem {
 
     @Override
     public void cancelPlayback() {
+        if (repeatIterations > 0 && stepsRunOffInterfaceThread()) {
+            // asked for by another thread than the one playing back, which may be reading the list: its next step ends it
+            cancelRequested = true;
+            return;
+        }
         if (repeatIterations > 0 || !playbackActions.isEmpty()) {
             debug("cancelled input=" + describeInput() + " remaining=" + describeActions(playbackActions));
             finishPlayback();
@@ -421,17 +429,35 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     }
 
     private void startPlayback(final int loops) {
+        cancelRequested = false;
         repeatIterations = loops;
         repeatIteration = 1;
         playbackRetries = 0;
         restartPlaybackActions();
         debug("start loops=" + loops + " actions=" + describeActions(playbackActions));
         stateChanged();
-        FThreads.delayInEDT(50, this::continuePlayback);
+        scheduleNextStep();
+    }
+
+    /**
+     * The mobile interface shows its dialogs from a game thread and refuses one opened from the thread that draws it.
+     * A played-back tap can open a dialog, and so does a playback that gives up, so its steps run on a game thread
+     * there, as that interface delivers its own taps. The desktop interface keeps them on its event thread.
+     */
+    private void scheduleNextStep() {
+        if (stepsRunOffInterfaceThread()) {
+            ThreadUtil.delay(50, () -> ThreadUtil.invokeInGameThread(this::continuePlayback));
+        } else {
+            FThreads.delayInEDT(50, this::continuePlayback);
+        }
+    }
+
+    private boolean stepsRunOffInterfaceThread() {
+        return playerControllerHuman.getGui().isLibgdxPort();
     }
 
     private void continuePlayback() {
-        if (recording || repeatIterations <= 0 || playerControllerHuman.getGame().isGameOver()) {
+        if (cancelRequested || recording || repeatIterations <= 0 || playerControllerHuman.getGame().isGameOver()) {
             finishPlayback();
             return;
         }
@@ -460,7 +486,7 @@ public class RecordActionsMacroSystem implements IMacroSystem {
             return;
         }
 
-        FThreads.delayInEDT(50, this::continuePlayback);
+        scheduleNextStep();
     }
 
     private int processNextAcceptedAction() {
@@ -926,6 +952,7 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     }
 
     private void finishPlayback() {
+        cancelRequested = false;
         repeatIteration = 0;
         repeatIterations = 0;
         playbackRetries = 0;
