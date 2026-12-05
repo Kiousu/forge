@@ -84,7 +84,7 @@
 					{
                 	    &quot;name&quot;: &quot;Akroma, I've done as you asked! It's time to end this!&quot;,
                 	    &quot;locname&quot;: &quot;adv.main_story_castles_white_castle.55.d.n5.name&quot;,
-                		&quot;action&quot;: [ { &quot;deleteMapObject&quot;: 55 } ],
+                		&quot;action&quot;: [ { &quot;deleteMapObject&quot;: 55 },{ &quot;deleteMapObject&quot;: 74 } ],
                 		&quot;condition&quot;: [
                 			{
                 				&quot;getMapFlag&quot;: {
