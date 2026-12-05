@@ -3,6 +3,7 @@ package forge.adventure.character;
 import com.badlogic.gdx.utils.Array;
 import forge.adventure.data.RewardData;
 import forge.adventure.util.JSONStringLoader;
+import forge.adventure.util.LootLog;
 import forge.adventure.util.Reward;
 
 import java.util.HashMap;
@@ -63,6 +64,7 @@ public class RewardSprite extends CharacterSprite {
         if (!isMapPopulated) {
             isMapPopulated = true;
             rewardCollection.clear();
+            System.out.println(LootLog.source("chest (map object " + id + ")"));
 
             if (rewards != null) {
                 for (int i = 0; i < rewards.length; i++) {

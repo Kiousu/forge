@@ -250,7 +250,13 @@ public class RewardData implements Serializable {
 
         Array<Reward> ret=new Array<>();
 
-        if (probability == 0 || rewardRandom.nextFloat() <= probability) {
+        // a reward without a chance is always given and draws no random number, as before
+        final float roll = probability == 0 ? 0 : rewardRandom.nextFloat();
+        // loot rolls with its own random numbers; a shop's stock does not, is not loot, and stays out of the log
+        if (probability != 0 && useSeedlessRandom) {
+            System.out.println(LootLog.line(type == null || type.isEmpty() ? "randomCard" : type, lootName(), probability, roll));
+        }
+        if (LootLog.drops(probability, roll)) {
             if(type == null || type.isEmpty())
                 type="randomCard";
             int maxCount = Math.round(addMaxCount * Current.player().getDifficulty().rewardMaxFactor);
@@ -415,6 +421,19 @@ public class RewardData implements Serializable {
             }
         }
         return ret;
+    }
+
+    /** What the loot log calls this reward: the item, card or sets it names, if any. */
+    private String lootName() {
+        if (itemName != null && !itemName.isEmpty())
+            return itemName;
+        if (itemNames != null && itemNames.length > 0)
+            return String.join("/", itemNames);
+        if (cardName != null && !cardName.isEmpty())
+            return cardName;
+        if (editions != null && editions.length > 0)
+            return String.join("/", editions);
+        return "";
     }
 
     private Deck loadRewardDeck() {

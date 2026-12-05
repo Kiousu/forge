@@ -24,6 +24,7 @@ import forge.adventure.player.AdventurePlayer;
 import forge.adventure.util.CardUtil;
 import forge.adventure.util.Config;
 import forge.adventure.util.Current;
+import forge.adventure.util.LootLog;
 import forge.adventure.util.MapDialog;
 import forge.adventure.util.Reward;
 import forge.adventure.util.pathfinding.MovementBehavior;
@@ -494,6 +495,7 @@ public class EnemySprite extends CharacterSprite implements Steerable<Vector2> {
 
     private Array<Reward> collectRewards() {
         rewardCollectionPool.clear();
+        System.out.println(LootLog.source(data.getName() + " (map object " + getObjectId() + ")"));
         // Collect custom rewards for chaos battles
 
         if (data.copyPlayerDeck && Current.latestDeck() != null) {
