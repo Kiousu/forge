@@ -31,15 +31,20 @@ import forge.item.PaperCard;
 import forge.itemmanager.*;
 import forge.itemmanager.filters.CardColorFilter;
 import forge.itemmanager.filters.CardTypeFilter;
+import forge.localinstance.properties.ForgeConstants;
 import forge.menu.FDropDownMenu;
 import forge.menu.FMenuItem;
 import forge.menu.FPopupMenu;
 import forge.model.FModel;
 import forge.toolbox.*;
+import forge.util.CollectionExporter;
 import forge.util.ItemPool;
 import forge.util.Localizer;
 import forge.util.Utils;
 
+import java.io.File;
+import java.io.IOException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -544,9 +549,26 @@ public class AdventureDeckEditor extends FDeckEditor {
             if (!(parentScreen instanceof AdventureDeckEditor adventureEditor) || adventureEditor.getAutoSellPage() == null)
                 return;
             menu.addItem(new FMenuItem(Forge.getLocalizer().getMessage("btnCopyCollectionToClipboard"), Forge.hdbuttons ? FSkinImage.HDEXPORT : FSkinImage.BLANK, e1 -> FDeckViewer.copyCollectionToClipboard(AdventurePlayer.current().getCards())));
+            menu.addItem(new FMenuItem(Forge.getLocalizer().getMessage("lblExportCollectionToFile"), Forge.hdbuttons ? FSkinImage.HDEXPORT : FSkinImage.BLANK, e1 -> exportCollectionToFile()));
             FMenuItem sellCurrentFilters = new FMenuItem(Forge.getLocalizer().getMessage("lblAutoSellCurrentFilters"), FSkinImage.QUEST_COINSTACK, e1 -> autoSellAllByFilter(adventureEditor.getAutoSellPage()));
             sellCurrentFilters.setTextColor(255, 0, 0);
             menu.addItem(sellCurrentFilters);
+        }
+
+        /** Writes the whole collection to a text file in the device's Downloads folder, or in Forge's own folder when that cannot be written. */
+        private void exportCollectionToFile() {
+            if (Forge.getDeviceAdapter().needFileAccess()) {
+                Forge.getDeviceAdapter().requestFileAcces();
+                return;
+            }
+            try {
+                File file = CollectionExporter.export(AdventurePlayer.current().getCards(),
+                        new File(Forge.getDeviceAdapter().getDownloadsDir()), new File(ForgeConstants.USER_COLLECTIONS_DIR), LocalDateTime.now());
+                FOptionPane.showMessageDialog(Forge.getLocalizer().getMessage("lblSuccess") + "\n" + file.getAbsolutePath(),
+                        Forge.getLocalizer().getMessage("lblExportCollectionToFile"), FOptionPane.INFORMATION_ICON);
+            } catch (IOException e) {
+                FOptionPane.showMessageDialog(e.toString(), Forge.getLocalizer().getMessage("lblError"), FOptionPane.ERROR_ICON);
+            }
         }
 
         private void autoSellAllByFilter(CollectionAutoSellPage autoSellPage) {
