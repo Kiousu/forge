@@ -152,7 +152,6 @@ public class InputPassPriority extends InputSyncronizedBase {
             fullMessage += "\n" + loc.getMessage("lblYieldSuggestionDeclineHint");
         }
         showMessage(fullMessage);
-        chosenSa = null;
         getController().getGui().updateButtons(getOwner(),
                 loc.getMessage("lblAccept"),
                 loc.getMessage("lblDecline"),
@@ -171,7 +170,10 @@ public class InputPassPriority extends InputSyncronizedBase {
 
         showSelection();
         showMessage(getTurnPhasePriorityMessage(getController().getGame()));
-        chosenSa = null;
+        // What was chosen is left alone here. This prompt is shown by the interface thread some time after the game
+        // has put it in front, and on the mobile interface a tap or a macro step answers it from another thread: a
+        // reset here could land after the choice and before the game reads it, and the game takes no choice as a pass.
+        // Nothing needs the reset: a prompt is made anew every time priority is given, and ends as soon as it is answered.
         Localizer localizer = Localizer.getInstance();
         /*if (getController().canUndoLastAction()) { //allow undoing with cancel button if can undo last action
             getController().getGui().updateButtons(getOwner(), localizer.getMessage("lblOK"), localizer.getMessage("lblUndo") + " (" + getController().getGame().getStack().getUndoStackSize() + ")", true, true, true);

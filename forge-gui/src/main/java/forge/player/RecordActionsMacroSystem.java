@@ -65,6 +65,8 @@ public class RecordActionsMacroSystem implements IMacroSystem {
 
     private final List<PlayerAction> actions = Lists.newArrayList();
     private final List<PlayerAction> playbackActions = Lists.newArrayList();
+    private String lastStepLine;
+    private String deferredLine;
     private boolean recording;
     private int repeatIteration;
     private int repeatIterations;
@@ -103,7 +105,7 @@ public class RecordActionsMacroSystem implements IMacroSystem {
             return null;
         }
         final PlayerAction action = playbackActions.remove(actionIndex);
-        debug("accepted " + action.describe());
+        debug("accepted " + brief(action));
         playbackRetries = 0;
         playerControllerHuman.getInputQueue().updateObservers();
         return !(action instanceof ConfirmAction confirmAction) || confirmAction.isConfirmed();
@@ -201,8 +203,8 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         final A action = actionClass.cast(playbackActions.get(actionIndex));
         final R result = replay.apply(action);
         if (result != null) {
-            debug("accepted " + action.describe());
             playbackActions.remove(actionIndex);
+            debug("accepted " + brief(action));
             playbackRetries = 0;
             playerControllerHuman.getInputQueue().updateObservers();
             return result;
@@ -434,6 +436,8 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         repeatIteration = 1;
         playbackRetries = 0;
         restartPlaybackActions();
+        lastStepLine = null;
+        deferredLine = null;
         debug("start loops=" + loops + " actions=" + describeActions(playbackActions));
         stateChanged();
         scheduleNextStep();
@@ -464,6 +468,7 @@ public class RecordActionsMacroSystem implements IMacroSystem {
 
         if (playbackActions.isEmpty()) {
             if (repeatIteration >= repeatIterations) {
+                debug("finished loops=" + repeatIterations);
                 finishPlayback();
                 return;
             }
@@ -475,6 +480,9 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         final int actionIndex = processNextAcceptedAction();
         if (actionIndex >= 0) {
             playbackActions.remove(actionIndex);
+        }
+        writeDeferredLine();
+        if (actionIndex >= 0) {
             playbackRetries = 0;
         } else if (actionIndex == WAIT_FOR_NEXT_INPUT) {
             if (++playbackRetries > MAX_WAIT_RETRIES) {
@@ -491,7 +499,8 @@ public class RecordActionsMacroSystem implements IMacroSystem {
 
     private int processNextAcceptedAction() {
         final Input inp = playerControllerHuman.getInputProxy().getInput();
-        debug("input=" + describeInput() + " remaining=" + describeActions(playbackActions));
+        debugStep(describeStep(inp) + (DEBUG ? " remaining=" + describeActions(playbackActions)
+                : " left=" + playbackActions.size()));
         if (inp instanceof InputLockUI) {
             return WAIT_FOR_NEXT_INPUT;
         } else if (inp instanceof InputPassPriority passPriorityInput && passPriorityInput.getChosenSa() != null) {
@@ -606,7 +615,7 @@ public class RecordActionsMacroSystem implements IMacroSystem {
                 continue;
             }
             if (shouldSkipPassPriorityAction(i)) {
-                debug("skipped obsolete " + action.describe());
+                debugTaken("skipped obsolete " + brief(action));
                 return i;
             }
             if (!(inp instanceof InputSelectTargets) && isTargetSelectionAction(action)) {
@@ -635,7 +644,7 @@ public class RecordActionsMacroSystem implements IMacroSystem {
             return NO_ACTION_ACCEPTED;
         }
         if (shouldSkipPassPriorityAction(actionIndex)) {
-            debug("skipped obsolete " + playbackActions.get(actionIndex).describe());
+            debugTaken("skipped obsolete " + brief(playbackActions.get(actionIndex)));
             return actionIndex;
         }
         return processActionAt(actionIndex);
@@ -981,7 +990,9 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     }
 
     public boolean processAction(PlayerAction action) {
-        debug("try " + action.describe());
+        if (DEBUG) {
+            debug("try " + action.describe());
+        }
         final Input inp = playerControllerHuman.getInputProxy().getInput();
         if (action instanceof ActivateAbilityAction activateAbilityAction) {
             if (inp instanceof InputPassPriority passPriorityInput) {
@@ -1174,14 +1185,61 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     }
 
     private boolean debugResult(final PlayerAction action, final boolean result) {
-        debug((result ? "accepted " : "rejected ") + action.describe());
+        if (result) {
+            debugTaken("accepted " + brief(action));
+        } else {
+            debug("rejected " + brief(action));
+        }
         return result;
     }
 
+    /** On the mobile interface these lines go to forge.log, the only record there of what a playback did. */
+    private boolean writesLog() {
+        return DEBUG || playerControllerHuman.getGui().isLibgdxPort();
+    }
+
     private void debug(final String message) {
-        if (DEBUG) {
+        if (writesLog()) {
             System.out.println(DEBUG_PREFIX + message);
         }
+    }
+
+    /** The line a step begins with. A playback that waits takes the same step many times over: it is written once. */
+    private void debugStep(final String message) {
+        if (writesLog() && !message.equals(lastStepLine)) {
+            lastStepLine = message;
+            System.out.println(DEBUG_PREFIX + message);
+        }
+    }
+
+    /**
+     * The line about an action a step has just taken. Taking it lets the game go on, and the game may at once use up a
+     * recorded answer of its own from the same list. Writing to the log first would give it time to do so before the
+     * step has taken its own action off that list, so the line is kept until the step has.
+     */
+    private void debugTaken(final String message) {
+        deferredLine = message;
+    }
+
+    private void writeDeferredLine() {
+        if (deferredLine != null) {
+            debug(deferredLine);
+            deferredLine = null;
+        }
+    }
+
+    /** An action in a line of the log: in full for the developer's debug output, cut short for the phone's log. */
+    private String brief(final PlayerAction action) {
+        final String described = action.describe();
+        return DEBUG || described.length() <= 120 ? described : described.substring(0, 117) + "...";
+    }
+
+    /** Where the playback and the game stand as a step begins. */
+    private String describeStep(final Input inp) {
+        return "loop " + repeatIteration + "/" + repeatIterations
+                + " " + getCurrentPhase()
+                + " stack=" + playerControllerHuman.getGame().getStack().size()
+                + " input=" + (inp == null ? "none" : inp.getClass().getSimpleName());
     }
 
     private String describeInput() {
