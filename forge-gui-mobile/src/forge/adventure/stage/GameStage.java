@@ -115,6 +115,17 @@ public abstract class GameStage extends Stage {
         this.dialogStage = dialogStage;
     }
 
+    /**
+     * Empties the one box this stage shows its conversations and notices in. The title goes too: a conversation
+     * with an enemy puts the enemy's name there, and a notice shown later must not carry it.
+     */
+    protected void clearDialog() {
+        dialog.getTitleTable().clear();
+        dialog.getContentTable().clear();
+        dialog.getButtonTable().clear();
+        dialog.clearListeners();
+    }
+
     public void showDialog() {
         if (dialogStage == null) {
             setDialogStage(GameHUD.getInstance());
@@ -141,9 +152,7 @@ public abstract class GameStage extends Stage {
             return false;
         }
 
-        dialog.getButtonTable().clear();
-        dialog.getContentTable().clear();
-        dialog.clearListeners();
+        clearDialog();
 
         TextraButton ok = Controls.newTextButton(Forge.getLocalizer().getMessage("lblOK"), this::hideDialog);
         dialog.getButtonTable().add(ok).width(240f);
@@ -201,9 +210,7 @@ public abstract class GameStage extends Stage {
 
     /** @param details the effect text, starting with the header that says which side gets it */
     public void effectDialog(String intro, String details, Runnable onClose) {
-        dialog.getButtonTable().clear();
-        dialog.getContentTable().clear();
-        dialog.clearListeners();
+        clearDialog();
         TextraButton ok = Controls.newTextButton("OK", () -> {
             hideDialog();
             if (onClose != null)
@@ -349,9 +356,7 @@ public abstract class GameStage extends Stage {
     }
 
     public void showImageDialog(String message, FBufferedImage fb, Runnable runnable) {
-        dialog.getContentTable().clear();
-        dialog.getButtonTable().clear();
-        dialog.clearListeners();
+        clearDialog();
 
         if (fb != null && fb.getTexture() != null) {
             TextureRegion tr = new TextureRegion(fb.getTexture());
@@ -383,9 +388,7 @@ public abstract class GameStage extends Stage {
     }
 
     public void showDeckAwardDialog(String message, Deck deck, Runnable runnable) {
-        dialog.getContentTable().clear();
-        dialog.getButtonTable().clear();
-        dialog.clearListeners();
+        clearDialog();
         DeckProxy dp = new DeckProxy(deck, "Constructed", GameType.Constructed, null);
         FImageComplex cardArt = CardRenderer.getCardArt(dp.getHighestCMCCard());
         if (cardArt != null && cardArt.getTextureRegion() != null) {

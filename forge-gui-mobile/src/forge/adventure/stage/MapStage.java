@@ -949,9 +949,7 @@ public class MapStage extends GameStage {
     }
 
     private void dungeonFailedDialog(boolean exit, boolean defeatedByBoss) {
-        dialog.getButtonTable().clear();
-        dialog.getContentTable().clear();
-        dialog.clearListeners();
+        clearDialog();
         TextraButton ok = Controls.newTextButton("OK", this::hideDialog);
         ok.setVisible(false);
         TypingLabel L = Controls.newTypingLabel("{GRADIENT=RED;WHITE;1;1}" + Forge.getLocalizer().getMessage("lblDefeatedDescription"));
