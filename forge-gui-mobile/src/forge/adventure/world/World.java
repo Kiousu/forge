@@ -234,10 +234,9 @@ public class World implements Disposable, SaveFileContent {
             texture.prepare();
         final boolean ownPixmap = texture.disposePixmap();
         final Pixmap markers = texture.consumePixmap();
-        final int x = (int) ((place.getPosition().x / data.tileSize) * data.miniMapTileSize) - marker.getRegionWidth() / 2;
-        final int y = (int) ((height - (place.getPosition().y / data.tileSize)) * data.miniMapTileSize) - marker.getRegionHeight() / 2;
         biomeImage.drawPixmap(markers, marker.getRegionX(), marker.getRegionY(), marker.getRegionWidth(), marker.getRegionHeight(),
-                x, y, marker.getRegionWidth(), marker.getRegionHeight());
+                markerX(place, marker), markerY(place, marker), marker.getRegionWidth(), marker.getRegionHeight());
+        biomeImagePng = null; // the picture as the save held it lacks this marker: the next save writes the picture anew
         if (ownPixmap)
             markers.dispose();
     }
