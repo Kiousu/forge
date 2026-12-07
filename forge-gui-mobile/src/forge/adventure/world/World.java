@@ -20,6 +20,7 @@ import forge.adventure.scene.Scene;
 import forge.adventure.stage.WorldStage;
 import forge.adventure.util.Config;
 import forge.adventure.util.Paths;
+import forge.adventure.util.PlaceFinder;
 import forge.adventure.util.SaveFileContent;
 import forge.adventure.util.SaveFileData;
 import forge.gui.GuiBase;
@@ -121,6 +122,120 @@ public class World implements Disposable, SaveFileContent {
         mapPoiIds = new PointOfInterestMap(getChunkSize(), this.data.tileSize, this.data.width / getChunkSize(), this.data.height / getChunkSize());
         mapPoiIds.load(saveFileData.readSubData("mapPoiIds"));
         seed = saveFileData.readLong("seed");
+        try {
+            addMissingPlaces();
+        } catch (Exception e) {
+            e.printStackTrace(); // the world is loaded all the same, as it was saved
+        }
+    }
+
+    /**
+     * A world keeps the places it was made with, so a kind of place that was added to the game later is missing
+     * from it, and a quest that sends the player there cannot be finished. A kind of place that the world's biomes
+     * list and the world has none of is placed here, by the rules a new world uses: a free spot in its biome, the
+     * terrain under it cleared, a way cleared to the nearest town, its marker on the map. The spot depends only on
+     * the world, so every save of one world gets the same. Towns are left out: they come with names and roads.
+     */
+    private void addMissingPlaces() {
+        final int tileSize = data.tileSize;
+        final Set<String> present = new HashSet<>();
+        final List<PointOfInterest> towns = new ArrayList<>();
+        final PlaceFinder finder = new PlaceFinder(width, height, tileSize, (x, y) -> highestBiome(getBiome(x, y)));
+        for (PointOfInterest place : mapPoiIds.getAllPointOfInterest()) {
+            finder.take(place.getPosition().x, place.getPosition().y);
+            if (place.getData() == null)
+                continue;
+            present.add(place.getData().name);
+            if (isTown(place.getData()))
+                towns.add(place);
+        }
+        int biomeIndex = -1;
+        for (BiomeData biome : data.GetBiomes()) {
+            biomeIndex++;
+            for (PointOfInterestData poi : biome.getPointsOfInterest()) {
+                if (present.contains(poi.name) || isTown(poi))
+                    continue;
+                final Random random = new Random(seed ^ ((long) poi.name.hashCode() << 32) ^ biomeIndex);
+                for (int i = 0; i < poi.count; i++) {
+                    final float[] spot = finder.find(random, biomeIndex, biome.startPointX, biome.startPointY,
+                            biome.width, biome.height, poi.radiusFactor, poi.offsetX, poi.offsetY);
+                    if (spot == null) {
+                        System.err.println("No free spot in this world for the new place " + poi.name);
+                        break;
+                    }
+                    finder.take(spot[0], spot[1]);
+                    final PointOfInterest place = new PointOfInterest(poi, new Vector2(spot[0], spot[1]), random);
+                    clearTerrain((int) (spot[0] / tileSize), (int) (spot[1] / tileSize), 3);
+                    mapPoiIds.add(place);
+                    clearWayToNearestTown(place, towns);
+                    drawMapMarker(place);
+                    System.out.println("Added " + poi.name + ", which this world was made without, at tile "
+                            + (int) (spot[0] / tileSize) + "," + (int) (spot[1] / tileSize));
+                }
+            }
+        }
+    }
+
+    private static boolean isTown(PointOfInterestData poi) {
+        return "town".equals(poi.type) || "capital".equals(poi.type);
+    }
+
+    /** Clears terrain that blocks the straight line from a place to the town nearest to it, as world generation does. */
+    private void clearWayToNearestTown(PointOfInterest place, List<PointOfInterest> towns) {
+        PointOfInterest nearest = null;
+        float smallestDistance = Float.MAX_VALUE;
+        for (PointOfInterest town : towns) {
+            final float distance = place.getPosition().dst(town.getPosition());
+            if (distance < smallestDistance) {
+                smallestDistance = distance;
+                nearest = town;
+            }
+        }
+        if (nearest == null)
+            return;
+        int x = (int) place.getTilePosition(data.tileSize).x;
+        int y = (int) place.getTilePosition(data.tileSize).y;
+        final int x1 = (int) nearest.getTilePosition(data.tileSize).x;
+        final int y1 = (int) nearest.getTilePosition(data.tileSize).y;
+        final int dx = Math.abs(x1 - x);
+        final int dy = Math.abs(y1 - y);
+        final int sx = x < x1 ? 1 : -1;
+        final int sy = y < y1 ? 1 : -1;
+        int err = dx - dy;
+        for (int i = 0; i < dx + dy + 1; i++) {
+            if (x >= 0 && y >= 0 && x < width && y < height && isColliding(x, y))
+                terrainMap[x][height - y - 1] = 0;
+            if (x == x1 && y == y1)
+                break;
+            final int e2 = 2 * err;
+            if (e2 > -dy) {
+                err -= dy;
+                x += sx;
+            } else if (e2 < dx) {
+                err += dx;
+                y += sy;
+            }
+        }
+    }
+
+    /** Draws a place's marker on the map picture, where world generation would have put it. */
+    private void drawMapMarker(PointOfInterest place) {
+        if (biomeImage == null || place.getData().type == null)
+            return;
+        final TextureAtlas.AtlasRegion marker = Config.instance().getAtlas(Paths.MAP_MARKER).findRegion(place.getData().type);
+        if (marker == null)
+            return;
+        final TextureData texture = marker.getTexture().getTextureData();
+        if (!texture.isPrepared())
+            texture.prepare();
+        final boolean ownPixmap = texture.disposePixmap();
+        final Pixmap markers = texture.consumePixmap();
+        final int x = (int) ((place.getPosition().x / data.tileSize) * data.miniMapTileSize) - marker.getRegionWidth() / 2;
+        final int y = (int) ((height - (place.getPosition().y / data.tileSize)) * data.miniMapTileSize) - marker.getRegionHeight() / 2;
+        biomeImage.drawPixmap(markers, marker.getRegionX(), marker.getRegionY(), marker.getRegionWidth(), marker.getRegionHeight(),
+                x, y, marker.getRegionWidth(), marker.getRegionHeight());
+        if (ownPixmap)
+            markers.dispose();
     }
 
     @Override

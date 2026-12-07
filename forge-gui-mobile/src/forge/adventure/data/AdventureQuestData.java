@@ -167,6 +167,14 @@ public class AdventureQuestData implements Serializable {
         return targetEnemySprite;
     }
 
+    /** Stages that found no place when this quest was issued look again: the place may be in the world by now. */
+    public void findMissingTargets() {
+        for (AdventureQuestStage stage : stages) {
+            if (stage != null)
+                stage.findMissingTarget(this.name);
+        }
+    }
+
     public void initialize(){
         poiTokens = new Hashtable<>();
 

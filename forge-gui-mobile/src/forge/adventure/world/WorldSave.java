@@ -4,6 +4,7 @@ import com.badlogic.gdx.utils.TimeUtils;
 import forge.Forge;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
+import forge.adventure.data.AdventureQuestData;
 import forge.adventure.data.DifficultyData;
 import forge.adventure.player.AdventurePlayer;
 import forge.adventure.pointofintrest.PointOfInterest;
@@ -117,6 +118,13 @@ public class WorldSave {
                     System.err.println("Generating New World");
                     if (!currentSave.world.generateNew(0))
                         return false;
+                }
+                try {
+                    // a quest issued before its place was in the world (see World.addMissingPlaces) looks for it again
+                    for (AdventureQuestData quest : currentSave.player.getQuests())
+                        quest.findMissingTargets();
+                } catch (Exception e) {
+                    e.printStackTrace(); // the save is loaded all the same
                 }
 
                 currentSave.onLoadList.emit();

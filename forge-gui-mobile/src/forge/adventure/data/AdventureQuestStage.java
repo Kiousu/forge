@@ -140,6 +140,32 @@ public class AdventureQuestStage implements Serializable {
         //"else" any POI matching all the POITags is valid, evaluate as needed
     }
 
+    /** The kinds of stage that pick a place when their quest is issued. */
+    private static final EnumSet<AdventureQuestController.ObjectiveTypes> PICKS_A_PLACE = EnumSet.of(
+            Arena, Clear, CompleteQuest, Defeat, Delivery, Escort, Fetch, Leave, MapFlag, QuestFlag, Rescue, Travel);
+
+    /**
+     * True for a stage that should have picked its one place when its quest was issued and found none, which
+     * happens when the place was added to the game after the world was made. Such a stage can never be finished.
+     */
+    public boolean lacksTarget() {
+        return targetPOI == null && !anyPOI && !worldMapOK && !here
+                && (POIToken == null || POIToken.isEmpty())
+                && POITags != null && !POITags.isEmpty()
+                && status != COMPLETE && status != FAILED
+                && objective != null && PICKS_A_PLACE.contains(objective);
+    }
+
+    /** Picks the stage's place again if it {@link #lacksTarget()}: the place may be in the world by now. */
+    public void findMissingTarget(String questName) {
+        if (!lacksTarget())
+            return;
+        validPOIs = Current.world().getAllPointOfInterest();
+        setTargetPOI(new Hashtable<>(), questName);
+        if (targetPOI != null)
+            System.out.println("Quest '" + questName + "' - Stage '" + this.name + "' now points at " + targetPOI.getData().name);
+    }
+
     public EnemySprite getTargetSprite() {
         return targetSprite;
     }
