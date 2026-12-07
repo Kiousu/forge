@@ -158,9 +158,25 @@ public class AdventureQuestStage implements Serializable {
 
     /** Picks the stage's place again if it {@link #lacksTarget()}: the place may be in the world by now. */
     public void findMissingTarget(String questName) {
+        if (lacksTarget())
+            findMissingTarget(questName, Current.world().getAllPointOfInterest());
+    }
+
+    /** @param places every place of the world, in a list of its own */
+    void findMissingTarget(String questName, List<PointOfInterest> places) {
         if (!lacksTarget())
             return;
-        validPOIs = Current.world().getAllPointOfInterest();
+        places.removeIf(place -> place.getData() == null);
+        boolean inTheWorld = false;
+        for (PointOfInterest place : places) {
+            if ((allowInactivePOI || place.getActive()) && Arrays.asList(place.getData().questTags).containsAll(POITags)) {
+                inTheWorld = true;
+                break;
+            }
+        }
+        if (!inTheWorld)
+            return; // the stage stays as it was loaded: given every place to choose from, it would keep them all, and the arrow on the world map would point at the nearest place of any kind
+        validPOIs = places;
         setTargetPOI(new Hashtable<>(), questName);
         if (targetPOI != null)
             System.out.println("Quest '" + questName + "' - Stage '" + this.name + "' now points at " + targetPOI.getData().name);

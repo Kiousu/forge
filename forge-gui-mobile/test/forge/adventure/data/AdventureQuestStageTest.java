@@ -5,9 +5,12 @@ import forge.adventure.util.AdventureQuestController;
 import org.testng.annotations.Test;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNull;
+import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertTrue;
 
 /**
@@ -88,6 +91,56 @@ public class AdventureQuestStageTest {
         stage.objective = AdventureQuestController.ObjectiveTypes.QuestFlag;
 
         assertTrue(stage.lacksTarget());
+    }
+
+    private static PointOfInterest place(final String name, final String... tags) throws Exception {
+        final PointOfInterestData data = new PointOfInterestData();
+        data.name = name;
+        data.questTags = tags;
+        final PointOfInterest place = new PointOfInterest();
+        final Field field = PointOfInterest.class.getDeclaredField("data");
+        field.setAccessible(true);
+        field.set(place, data);
+        return place;
+    }
+
+    private static Object placesKeptBy(final AdventureQuestStage stage) throws Exception {
+        final Field field = AdventureQuestStage.class.getDeclaredField("validPOIs");
+        field.setAccessible(true);
+        return field.get(stage);
+    }
+
+    @Test
+    public void aStageWhosePlaceIsInTheWorldByNowIsPointedAtIt() throws Exception {
+        final AdventureQuestStage stage = stageSentTo("Arzakon");
+        final PointOfInterest castle = place("Arzakon", "Castle", "Story", "Arzakon");
+
+        stage.findMissingTarget("The Doom of Shandalar", new ArrayList<>(List.of(place("Spawn", "Spawn"), castle, place("Cave", "Hostile"))));
+
+        assertSame(stage.getTargetPOI(), castle);
+        assertFalse(stage.lacksTarget());
+    }
+
+    // the arrow on the world map points at the nearest of the places a stage keeps: with no place found, it must keep none
+    @Test
+    public void aStageWhosePlaceIsStillMissingKeepsNoPlacesToPointAt() throws Exception {
+        final AdventureQuestStage stage = stageSentTo("Arzakon");
+
+        stage.findMissingTarget("The Doom of Shandalar", new ArrayList<>(List.of(place("Spawn", "Spawn"), place("Cave", "Hostile"))));
+
+        assertNull(stage.getTargetPOI());
+        assertNull(placesKeptBy(stage));
+    }
+
+    @Test
+    public void aStageThatHasItsPlaceIsLeftAlone() throws Exception {
+        final AdventureQuestStage stage = stageSentTo("Arzakon");
+        final PointOfInterest first = place("Arzakon", "Arzakon");
+        stage.setTargetPOI(first);
+
+        stage.findMissingTarget("The Doom of Shandalar", new ArrayList<>(List.of(place("Arzakon", "Arzakon"))));
+
+        assertSame(stage.getTargetPOI(), first);
     }
 
     @Test

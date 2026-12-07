@@ -105,4 +105,27 @@ public class PlaceFinderTest {
         assertEquals(shifted[0] - plain[0], 0.25f * 0.85f * SIZE * TILE, 0.01f);
         assertEquals(shifted[1], plain[1], 0.01f);
     }
+
+    @Test
+    public void shiftsTheSpotUpByThePlacesOffset() {
+        final PlaceFinder finder = new PlaceFinder(SIZE, SIZE, TILE, (x, y) -> WASTE);
+        final float[] plain = finder.find(new Random(7), WASTE, 0.5f, 0.5f, 0.85f, 0.85f, 0.1f, 0f, 0f);
+        final float[] shifted = finder.find(new Random(7), WASTE, 0.5f, 0.5f, 0.85f, 0.85f, 0.1f, 0f, 0.25f);
+
+        assertEquals(shifted[1] - plain[1], 0.25f * 0.85f * SIZE * TILE, 0.01f);
+        assertEquals(shifted[0], plain[0], 0.01f);
+    }
+
+    // world data gives a biome's middle from the left and from the top, while tiles count from the bottom
+    @Test
+    public void measuresABiomesMiddleFromTheLeftAndFromTheTop() {
+        final PlaceFinder finder = new PlaceFinder(SIZE, SIZE, TILE, (x, y) -> WASTE);
+        for (long seed = 0; seed < 50; seed++) {
+            // a hair of a radius: the spot is within a tile of the biome's middle, 30% from the left, 20% from the top
+            final float[] spot = finder.find(new Random(seed), WASTE, 0.3f, 0.2f, 0.85f, 0.85f, 0.001f, 0f, 0f);
+
+            assertEquals(spot[0] / TILE, 30f, 1f, "seed " + seed);
+            assertEquals(spot[1] / TILE, 80f, 1f, "seed " + seed);
+        }
+    }
 }
