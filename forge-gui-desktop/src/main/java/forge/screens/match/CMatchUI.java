@@ -334,7 +334,7 @@ public final class CMatchUI
     @Override
     protected void updateCurrentPlayer(final PlayerView player) {
         // Update toggle buttons in dev mode panel
-        getCDev().update();
+        FThreads.invokeInEdtNowOrLater(() -> getCDev().update());
     }
 
     public CDev getCDev() {
@@ -908,10 +908,10 @@ public final class CMatchUI
     public void updateButtons(final PlayerView owner, final String label1, final String label2, final boolean enable1, final boolean enable2, final boolean focus1) {
         final FButton btn1 = view.getBtnOK(), btn2 = view.getBtnCancel();
         final boolean macroReplaying = getGameController() != null && getGameController().macros().isReplaying();
-        final boolean actualEnable1 = macroReplaying ? false : enable1;
+        final boolean actualEnable1 = macroReplaying ? true : enable1;
         final boolean actualEnable2 = macroReplaying ? true : enable2;
         final boolean actualFocus1 = macroReplaying ? false : focus1;
-        btn1.setText(macroReplaying ? "" : label1);
+        btn1.setText(macroReplaying ? Localizer.getInstance().getMessage(getGameController().macros().isPaused() ? "lblMacroNextStepButton" : "lblMacroPause") : label1);
         btn2.setText(macroReplaying ? Localizer.getInstance().getMessage("lblCancel") : label2);
 
         final FButton toFocus = actualEnable1 && actualFocus1 ? btn1 : (actualEnable2 ? btn2 : null);

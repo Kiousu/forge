@@ -1,5 +1,6 @@
 package forge.player;
 
+import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
 import forge.card.MagicColor;
 import forge.game.GameEntity;
@@ -36,14 +37,18 @@ import forge.gamemodes.match.input.InputSelectEntitiesFromList;
 import forge.gamemodes.match.input.InputSelectTargets;
 import forge.gui.FThreads;
 import forge.interfaces.IMacroSystem;
-import forge.util.ITriggerEvent;
 import forge.util.Localizer;
 import forge.util.ThreadUtil;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 
+import java.io.Serializable;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 
@@ -58,57 +63,137 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     private static final int WAIT_FOR_NEXT_INPUT = -2;
     private static final int MAX_REJECTED_ACTION_RETRIES = 40;
     private static final int MAX_WAIT_RETRIES = 400;
+    private static final int MAX_PROMPT_STEPS = 10;
+    private static final int MAX_SAVED_LOOPS = 5;
 
     private final PlayerControllerHuman playerControllerHuman;
     private final Localizer localizer = Localizer.getInstance();
-    private final ITriggerEvent replayTriggerEvent = new DummyTriggerEvent();
+    /**
+     * Playback replays inputs on this thread, in order with the pause, resume and cancel requests. It may wait for
+     * the player at a chooser, as a tap does. It is not a game thread, so the game work an input starts runs on
+     * another thread and leaves this one free to answer the inputs that work asks for.
+     */
+    private final ThreadPoolExecutor playbackThread = newPlaybackThread();
 
+    /** The loop iteration being played back. */
     private final List<PlayerAction> actions = Lists.newArrayList();
-    private final List<PlayerAction> playbackActions = Lists.newArrayList();
-    private String lastStepLine;
-    private String deferredLine;
-    private boolean recording;
+    /** The recorded ability of the mana source playback is clicking, which the payment's chooser takes as its answer. */
+    private String replayedManaAbility;
+    /** Read by the prompt on the UI thread while playback changes it. */
+    private final List<PlayerAction> playbackActions = new CopyOnWriteArrayList<>();
     private int repeatIteration;
-    private int repeatIterations;
+    private volatile int repeatIterations;
     private int playbackRetries;
     private ManaComboAction pendingRecordedManaCombo;
-    /** A stop asked for while the playback steps run on another thread; the next step ends the playback. */
-    private volatile boolean cancelRequested;
+    /** This turn's inputs; Repeat offers a loop from them. */
+    private final List<PlayerAction> history = Lists.newArrayList();
+    private int historyTurn = -1;
+    /** Where the span since the player last had priority with an empty stack begins. */
+    private int spanStart;
+    /** The last completed span holding more than passes: the proposed loop iteration, or -1 for none. */
+    private int loopStart = -1;
+    private int loopEnd;
+    /** Set while the human opponents are asked whether to allow a repeat. */
+    private volatile boolean proposalPending;
+    /** Loops repeated earlier this match, newest first. */
+    private final List<SavedLoop> savedLoops = Lists.newArrayList();
+    /** Playback stops at the player's next priority prompt until Next Step or Repeat Actions is pressed. */
+    private volatile boolean paused;
+    /** Next Step was pressed: play the action at that prompt and run on to the next one. */
+    private boolean stepping;
+    /** Playback is stopped at a priority action, with nothing scheduled. */
+    private volatile boolean halted;
 
     public RecordActionsMacroSystem(final PlayerControllerHuman playerControllerHuman) {
         this.playerControllerHuman = playerControllerHuman;
     }
 
-    @Override
-    public boolean isRecording() { return recording; }
+    private static ThreadPoolExecutor newPlaybackThread() {
+        final ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
+            final Thread thread = new Thread(r, "Macro playback");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
 
     @Override
     public boolean isReplaying() { return repeatIterations > 0; }
 
     @Override
-    public boolean hasRememberedActions() { return !actions.isEmpty(); }
+    public boolean isPaused() { return paused && isReplaying(); }
+
+    @Override
+    public boolean hasRememberedActions() { return (loopStart >= 0 || !savedLoops.isEmpty()) && !proposalPending; }
+
+    @Override
+    public void onEmptyStackPriority() {
+        if (isReplaying()) {
+            return;
+        }
+        clearHistoryOnNewTurn();
+        flushPendingRecordedManaCombo();
+        spanStart = Math.min(spanStart, history.size());
+        final boolean spanHasActions = history.subList(spanStart, history.size()).stream()
+                .anyMatch(action -> !(action instanceof PassPriorityAction));
+        if (spanHasActions) {
+            final boolean hadLoop = loopStart >= 0;
+            loopStart = spanStart;
+            loopEnd = history.size();
+            if (!hadLoop) {
+                stateChanged();
+            }
+        }
+        spanStart = history.size();
+    }
+
+    @Override
+    public void forgetLoop() {
+        cancelPlayback();
+        pendingRecordedManaCombo = null;
+        clearHistory();
+    }
+
+    private void clearHistoryOnNewTurn() {
+        final int turn = playerControllerHuman.getGame().getPhaseHandler().getTurn();
+        if (turn != historyTurn) {
+            historyTurn = turn;
+            clearHistory();
+        }
+    }
+
+    private void clearHistory() {
+        final boolean hadLoop = loopStart >= 0;
+        history.clear();
+        spanStart = 0;
+        loopStart = -1;
+        loopEnd = 0;
+        if (hadLoop) {
+            stateChanged();
+        }
+    }
+
+    @Override
+    public Boolean consumeRememberedConfirm(final CardView card) {
+        if (!isReplaying() || playbackActions.isEmpty()
+                || !(playbackActions.get(0) instanceof ConfirmAction confirm)) {
+            return null;
+        }
+        final GameEntityView recorded = confirm.getGameEntityView();
+        if (card != null && recorded != null && !card.getName().equals(recorded.getName())) {
+            return null;
+        }
+        debug("accepted " + confirm.describe());
+        playbackActions.remove(0);
+        playbackRetries = 0;
+        return confirm.isConfirmed();
+    }
 
     @Override
     public Byte consumeRememberedColorChoice(final List<MagicColor.Color> choices) {
         return consumeRememberedAction(ColorChoiceAction.class,
                 action -> hasColorChoice(choices, action.getColor()) ? action.getColor() : null);
-    }
-
-    @Override
-    public Boolean consumeRememberedConfirm() {
-        if (!isReplaying()) {
-            return null;
-        }
-        // the desktop interface records an accepted cost as an action of its own; either kind answers a yes/no prompt
-        final int actionIndex = findNextAction(PayCostAction.class, ConfirmAction.class);
-        if (actionIndex < 0) {
-            return null;
-        }
-        final PlayerAction action = playbackActions.remove(actionIndex);
-        debug("accepted " + brief(action));
-        playbackRetries = 0;
-        playerControllerHuman.getInputQueue().updateObservers();
-        return !(action instanceof ConfirmAction confirmAction) || confirmAction.isConfirmed();
     }
 
     @Override
@@ -203,8 +288,8 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         final A action = actionClass.cast(playbackActions.get(actionIndex));
         final R result = replay.apply(action);
         if (result != null) {
+            debug("accepted " + action.describe());
             playbackActions.remove(actionIndex);
-            debug("accepted " + brief(action));
             playbackRetries = 0;
             playerControllerHuman.getInputQueue().updateObservers();
             return result;
@@ -246,7 +331,9 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     @Override
     public String playbackText() {
         if (repeatIterations > 0) {
-            return repeatIteration + " / " + repeatIterations;
+            final String progress = repeatIteration + " / " + repeatIterations;
+            final PlayerAction next = halted ? Iterables.getFirst(playbackActions, null) : null;
+            return next != null ? progress + "\n" + localizer.getMessage("lblMacroUpNext", describeStep(next)) : progress;
         }
         if (playbackActions.isEmpty()) {
             return null;
@@ -255,39 +342,16 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         return actions.size() - playbackActions.size() + " / " + actions.size();
     }
 
-    public boolean startRecording() {
-        if (recording) {
-            return false;
-        }
-
-        if (isReplaying()) {
-            finishPlayback();
-        }
-        recording = true;
-        actions.clear();
-        playbackActions.clear();
-        stateChanged();
-
-        return true;
-    }
-
-    public boolean finishRecording() {
-        if (!recording) {
-            return false;
-        }
-
-        recording = false;
-        flushPendingRecordedManaCombo();
-        stateChanged();
-
-        return true;
-    }
-
     @Override
     public void addRememberedAction(PlayerAction action) {
-        if (!recording) {
+        if (isReplaying()) {
+            // nothing replays while halted, so this is the player acting for themselves
+            if (halted) {
+                cancelPlayback();
+            }
             return;
         }
+        clearHistoryOnNewTurn();
 
         if (action instanceof ManaComboAction manaComboAction) {
             pendingRecordedManaCombo = manaComboAction;
@@ -295,8 +359,7 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         }
 
         if (action instanceof ActivateAbilityAction) {
-            removeLastCardSelectionFor(action.getGameEntityView(), actions);
-            removeLastCardSelectionFor(action.getGameEntityView(), playbackActions);
+            removeLastCardSelectionFor(action.getGameEntityView());
         }
 
         if (pendingRecordedManaCombo != null && !(action instanceof PayManaFromPoolAction)) {
@@ -307,20 +370,15 @@ public class RecordActionsMacroSystem implements IMacroSystem {
             return;
         }
 
-        rememberAction(action);
+        history.add(action);
     }
 
     private boolean replaceDuplicateConfirmAction(final ConfirmAction action) {
-        if (actions.isEmpty() || playbackActions.isEmpty()) {
-            return false;
-        }
-        final PlayerAction previous = actions.get(actions.size() - 1);
-        if (!(previous instanceof ConfirmAction previousConfirm)
+        if (history.isEmpty() || !(history.get(history.size() - 1) instanceof ConfirmAction previousConfirm)
                 || previousConfirm.isConfirmed() != action.isConfirmed()) {
             return false;
         }
-        actions.set(actions.size() - 1, action);
-        playbackActions.set(playbackActions.size() - 1, action);
+        history.set(history.size() - 1, action);
         return true;
     }
 
@@ -328,49 +386,38 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         if (pendingRecordedManaCombo == null) {
             return;
         }
-        rememberAction(pendingRecordedManaCombo);
+        history.add(pendingRecordedManaCombo);
         pendingRecordedManaCombo = null;
     }
 
-    private void rememberAction(final PlayerAction action) {
-        actions.add(action);
-        playbackActions.add(action);
-    }
-
-    private void removeLastCardSelectionFor(final GameEntityView view, final List<PlayerAction> actionList) {
-        if (view == null || actionList.isEmpty()) {
+    private void removeLastCardSelectionFor(final GameEntityView view) {
+        if (view == null || history.isEmpty()) {
             return;
         }
-        final PlayerAction previous = actionList.get(actionList.size() - 1);
+        final PlayerAction previous = history.get(history.size() - 1);
         if (previous instanceof SelectCardAction && view.equals(previous.getGameEntityView())) {
-            actionList.remove(actionList.size() - 1);
-        }
-    }
-
-    @Override
-    public void setRememberedActions() {
-        if (recording) {
-            if (finishRecording()) {
-                repeatRememberedActions();
-            }
-        } else {
-            startRecording();
+            history.remove(history.size() - 1);
         }
     }
 
     @Override
     public void repeatRememberedActions() {
+        if (isPaused()) {
+            playbackThread.execute(this::resumePlayback);
+            return;
+        }
+        // only at the player's own priority prompt, while the game thread waits and the history holds still
+        if (proposalPending || isReplaying()
+                || !(playerControllerHuman.getInputProxy().getInput() instanceof InputPassPriority)) {
+            return;
+        }
         final String dialogTitle = localizer.getMessage("lblRepeatActionSequence");
-        if (actions.isEmpty()) {
+        if (!hasRememberedActions()) {
             playerControllerHuman.getGui().message(localizer.getMessage("lblPleaseDefineanActionSequenceFirst"), dialogTitle);
             return;
         }
-        if (recording) {
-            playerControllerHuman.getGui().message(localizer.getMessage("lblFinishRecordingBeforePlayback"), dialogTitle);
-            return;
-        }
-        if (!playbackActions.isEmpty() && actions.size() != playbackActions.size()) {
-            playerControllerHuman.getGui().message(localizer.getMessage("lblRestartMacroBeforeRepeat"), dialogTitle);
+        final String loopName = chooseLoop(dialogTitle);
+        if (loopName == null) {
             return;
         }
 
@@ -387,88 +434,249 @@ public class RecordActionsMacroSystem implements IMacroSystem {
             return;
         }
 
-        startPlayback(loops);
+        saveLoop(loopName);
+        askOpponentsThenStart(loops);
     }
 
-    @Override
-    public void nextRememberedAction() {
-        if (actions.isEmpty()) {
+    private record SavedLoop(String name, List<PlayerAction> actions) { }
+
+    /** Offers the saved loops, newest first, and a new loop from this turn's inputs. Returns the loop's name, or null if cancelled. */
+    private String chooseLoop(final String dialogTitle) {
+        if (savedLoops.isEmpty()) {
+            return chooseLoopFromHistory() ? nameLoop(dialogTitle) : null;
+        }
+        final List<String> labels = Lists.newArrayList(Lists.transform(savedLoops, SavedLoop::name));
+        if (loopStart >= 0) {
+            labels.add(localizer.getMessage("lblNewLoopFromThisTurn"));
+        }
+        final int chosen = chooseIndex(localizer.getMessage("lblRepeatWhichLoop"), labels, 0);
+        if (chosen < 0) {
+            return null;
+        }
+        if (chosen == savedLoops.size()) {
+            return chooseLoopFromHistory() ? nameLoop(dialogTitle) : null;
+        }
+        final SavedLoop loop = savedLoops.get(chosen);
+        actions.clear();
+        actions.addAll(loop.actions());
+        return loop.name();
+    }
+
+    /** A loop already saved keeps its name; a new one is named by the player, with its first step offered. */
+    private String nameLoop(final String dialogTitle) {
+        for (final SavedLoop loop : savedLoops) {
+            if (hasSameSteps(loop)) {
+                return loop.name();
+            }
+        }
+        final PlayerAction first = actions.stream().filter(action -> !(action instanceof PassPriorityAction))
+                .findFirst().orElse(actions.get(0));
+        final String defaultName = localizer.getMessage("lblSavedLoop", describeStep(first), actions.size());
+        final String name = playerControllerHuman.getGui().showInputDialog(
+                localizer.getMessage("lblNameThisLoop"), dialogTitle, null, defaultName, null, false);
+        if (name == null) {
+            return null;
+        }
+        return name.isBlank() ? defaultName : name.trim();
+    }
+
+    private boolean hasSameSteps(final SavedLoop loop) {
+        return Lists.transform(loop.actions(), PlayerAction::describe).equals(Lists.transform(actions, PlayerAction::describe));
+    }
+
+    /** Moves the chosen loop to the front of the saved loops; a loop with the same steps is replaced. */
+    private void saveLoop(final String name) {
+        savedLoops.removeIf(this::hasSameSteps);
+        savedLoops.add(0, new SavedLoop(name, Lists.newArrayList(actions)));
+        if (savedLoops.size() > MAX_SAVED_LOOPS) {
+            savedLoops.remove(MAX_SAVED_LOOPS);
+        }
+    }
+
+    /** Each human opponent chooses to pass through the repeats or to keep priority and respond. The AI keeps priority as usual. */
+    private void askOpponentsThenStart(final int loops) {
+        final List<PlayerControllerHuman> opponents = Lists.newArrayList();
+        for (final Player p : playerControllerHuman.getGame().getPlayers()) {
+            if (p != playerControllerHuman.getPlayer() && p.getController() instanceof PlayerControllerHuman human) {
+                opponents.add(human);
+            }
+        }
+        if (opponents.isEmpty()) {
+            playbackThread.execute(() -> startPlayback(loops));
             return;
         }
+        proposalPending = true;
+        stateChanged();
+        final String question = describeLoopForOpponents(loops);
+        final List<String> options = List.of(localizer.getMessage("lblAllowLoop"), localizer.getMessage("lblRespondToLoop"));
+        // a remote opponent's answer arrives over the network, so wait for it off the EDT
+        FThreads.invokeInBackgroundThread(() -> {
+            final List<PlayerControllerHuman> allowing = Lists.newArrayList();
+            for (final PlayerControllerHuman opponent : opponents) {
+                if (opponent.getGui().confirm(null, question, true, options)) {
+                    allowing.add(opponent);
+                }
+            }
+            playbackThread.execute(() -> {
+                proposalPending = false;
+                startPlayback(loops);
+                for (final PlayerControllerHuman opponent : allowing) {
+                    opponent.allowLoop(this);
+                }
+            });
+        });
+    }
 
-        if (recording) {
-            playerControllerHuman.getGui().message(localizer.getMessage("lblFinishRecordingBeforePlayback"),
-                    localizer.getMessage("lblDoNextActioninSequence"));
-            return;
+    private String describeLoopForOpponents(final int loops) {
+        final StringBuilder sb = new StringBuilder(localizer.getMessage("lblAllowLoopQuestion",
+                playerControllerHuman.getPlayer().getName(), loops));
+        final int shown = Math.min(actions.size(), MAX_PROMPT_STEPS);
+        for (int i = 0; i < shown; i++) {
+            sb.append('\n').append(i + 1).append(". ").append(describeStep(actions.get(i)));
         }
+        if (actions.size() > shown) {
+            sb.append('\n').append(localizer.getMessage("lblAllowLoopMoreSteps", actions.size() - shown));
+        }
+        return sb.append("\n\n").append(localizer.getMessage("lblAllowLoopExplain")).toString();
+    }
 
-        startPlayback(1);
+    /** Shows this turn's inputs up to the end of the proposed loop and takes the iteration from the step the player picks. */
+    private boolean chooseLoopFromHistory() {
+        final List<PlayerAction> steps = Lists.newArrayList(history.subList(0, Math.min(loopEnd, history.size())));
+        if (loopStart >= steps.size()) {
+            return false;
+        }
+        final List<String> labels = Lists.newArrayList();
+        for (int i = 0; i < steps.size(); i++) {
+            labels.add((i + 1) + ". " + describeStep(steps.get(i)));
+        }
+        final int chosen = chooseIndex(localizer.getMessage("lblRepeatFromWhichStep"), labels, loopStart);
+        if (chosen < 0) {
+            return false;
+        }
+        actions.clear();
+        actions.addAll(steps.subList(chosen, steps.size()));
+        return true;
+    }
+
+    /** Labels may repeat, so each is chosen with its index. Not a bare Integer, which mobile lays out as a number picker. */
+    private record Option(int index, String label) implements Serializable { }
+
+    /** Returns the index of the label picked, or -1 if cancelled. */
+    private int chooseIndex(final String title, final List<String> labels, final int selected) {
+        final List<Option> options = Lists.newArrayList();
+        for (int i = 0; i < labels.size(); i++) {
+            options.add(new Option(i, labels.get(i)));
+        }
+        final List<Option> chosen = playerControllerHuman.getGui().getChoices(
+                title, 0, 1, options, List.of(options.get(selected)), Option::label);
+        return chosen == null || chosen.isEmpty() ? -1 : chosen.get(0).index();
+    }
+
+    private String describeStep(final PlayerAction action) {
+        final GameEntityView entity = action.getGameEntityView();
+        final String name = entity == null ? "" : entity.getName();
+        if (action instanceof ActivateAbilityAction activate) {
+            return localizer.getMessage("lblMacroStepActivate", name, activate.getAbilityDescription());
+        }
+        if (action instanceof SelectCardAction select) {
+            return describeSelection(select.getPrompt(), name);
+        }
+        if (action instanceof SelectPlayerAction select) {
+            return describeSelection(select.getPrompt(), name);
+        }
+        if (action instanceof ConfirmAction confirm) {
+            final String answer = localizer.getMessage(confirm.isConfirmed() ? "lblYes" : "lblNo");
+            return name.isEmpty() ? answer : name + ": " + answer;
+        }
+        if (action instanceof PassPriorityAction) {
+            return localizer.getMessage("lblMacroStepPass");
+        }
+        if (action instanceof FinishTargetingAction) {
+            return localizer.getMessage("lblMacroStepFinishTargeting");
+        }
+        if (action instanceof PayCostAction) {
+            return localizer.getMessage("lblMacroStepPayCost", name);
+        }
+        if (action instanceof PayManaFromPoolAction || action instanceof ManaComboAction) {
+            return localizer.getMessage("lblMacroStepPayMana");
+        }
+        return localizer.getMessage("lblMacroStepChoice");
+    }
+
+    private String describeSelection(final PlayerAction.Prompt prompt, final String name) {
+        return localizer.getMessage(switch (prompt) {
+            case PRIORITY -> "lblMacroStepUse";
+            case TARGET -> "lblMacroStepTarget";
+            case OTHER -> "lblMacroStepChoose";
+        }, name);
     }
 
     @Override
     public void cancelPlayback() {
-        if (repeatIterations > 0 && stepsRunOffInterfaceThread()) {
-            // asked for by another thread than the one playing back, which may be reading the list: its next step ends it
-            cancelRequested = true;
-            return;
-        }
-        if (repeatIterations > 0 || !playbackActions.isEmpty()) {
-            debug("cancelled input=" + describeInput() + " remaining=" + describeActions(playbackActions));
-            finishPlayback();
-        }
+        // a step already queued then stops instead of acting
+        repeatIterations = 0;
+        playbackThread.execute(() -> {
+            if (repeatIterations > 0 || !playbackActions.isEmpty()) {
+                debug("cancelled input=" + describeInput() + " remaining=" + describeActions(playbackActions));
+                finishPlayback();
+            }
+        });
     }
 
     @Override
-    public void cancelCurrentMacro() {
-        if (recording) {
-            debug("cancelled recording actions=" + describeActions(actions));
-            recording = false;
-            actions.clear();
+    public void pauseOrStepPlayback() {
+        playbackThread.execute(() -> {
+            if (!isReplaying()) {
+                return;
+            }
+            if (!paused) {
+                paused = true;
+                stateChanged();
+                return;
+            }
+            stepping = true;
+            if (halted) {
+                halted = false;
+                continuePlayback();
+            }
+        });
+    }
+
+    private void resumePlayback() {
+        if (!isPaused()) {
+            return;
         }
-        pendingRecordedManaCombo = null;
-        cancelPlayback();
+        paused = false;
+        stepping = false;
         stateChanged();
+        if (halted) {
+            halted = false;
+            continuePlayback();
+        }
     }
 
     private void startPlayback(final int loops) {
-        cancelRequested = false;
         repeatIterations = loops;
         repeatIteration = 1;
         playbackRetries = 0;
+        paused = false;
+        stepping = false;
+        halted = false;
         restartPlaybackActions();
-        lastStepLine = null;
-        deferredLine = null;
         debug("start loops=" + loops + " actions=" + describeActions(playbackActions));
         stateChanged();
-        scheduleNextStep();
-    }
-
-    /**
-     * The mobile interface shows its dialogs from a game thread and refuses one opened from the thread that draws it.
-     * A played-back tap can open a dialog, and so does a playback that gives up, so its steps run on a game thread
-     * there, as that interface delivers its own taps. The desktop interface keeps them on its event thread.
-     */
-    private void scheduleNextStep() {
-        if (stepsRunOffInterfaceThread()) {
-            ThreadUtil.delay(50, () -> ThreadUtil.invokeInGameThread(this::continuePlayback));
-        } else {
-            FThreads.delayInEDT(50, this::continuePlayback);
-        }
-    }
-
-    private boolean stepsRunOffInterfaceThread() {
-        return playerControllerHuman.getGui().isLibgdxPort();
+        continuePlaybackAfterDelay();
     }
 
     private void continuePlayback() {
-        if (cancelRequested || recording || repeatIterations <= 0 || playerControllerHuman.getGame().isGameOver()) {
+        if (repeatIterations <= 0 || playerControllerHuman.getGame().isGameOver()) {
             finishPlayback();
             return;
         }
 
         if (playbackActions.isEmpty()) {
             if (repeatIteration >= repeatIterations) {
-                debug("finished loops=" + repeatIterations);
                 finishPlayback();
                 return;
             }
@@ -477,15 +685,30 @@ public class RecordActionsMacroSystem implements IMacroSystem {
             playerControllerHuman.getInputQueue().updateObservers();
         }
 
+        // a pause or step ends only at the player's own priority prompt, where the game thread waits for them
+        final boolean atPriority = playerControllerHuman.getInputProxy().getInput() instanceof InputPassPriority priorityInput
+                && priorityInput.getChosenSa() == null;
+        if (paused && !stepping && atPriority) {
+            halted = true;
+            stateChanged();
+            return;
+        }
+
         final int actionIndex = processNextAcceptedAction();
         if (actionIndex >= 0) {
             playbackActions.remove(actionIndex);
-        }
-        writeDeferredLine();
-        if (actionIndex >= 0) {
             playbackRetries = 0;
-        } else if (actionIndex == WAIT_FOR_NEXT_INPUT) {
-            if (++playbackRetries > MAX_WAIT_RETRIES) {
+            if (atPriority) {
+                stepping = false;
+            }
+            playbackThread.execute(this::continuePlayback);
+            return;
+        }
+        if (actionIndex == WAIT_FOR_NEXT_INPUT) {
+            // an opponent who chose to respond may take as long as they like
+            final boolean waitingForOpponent = playerControllerHuman.getGame().getPhaseHandler().getPriorityPlayer()
+                    != playerControllerHuman.getPlayer();
+            if (!waitingForOpponent && ++playbackRetries > MAX_WAIT_RETRIES) {
                 stopPlayback("stopped waiting");
                 return;
             }
@@ -494,13 +717,16 @@ public class RecordActionsMacroSystem implements IMacroSystem {
             return;
         }
 
-        scheduleNextStep();
+        continuePlaybackAfterDelay();
+    }
+
+    private void continuePlaybackAfterDelay() {
+        ThreadUtil.delay(50, () -> playbackThread.execute(this::continuePlayback));
     }
 
     private int processNextAcceptedAction() {
         final Input inp = playerControllerHuman.getInputProxy().getInput();
-        debugStep(describeStep(inp) + (DEBUG ? " remaining=" + describeActions(playbackActions)
-                : " left=" + playbackActions.size()));
+        debug("input=" + describeInput() + " remaining=" + describeActions(playbackActions));
         if (inp instanceof InputLockUI) {
             return WAIT_FOR_NEXT_INPUT;
         } else if (inp instanceof InputPassPriority passPriorityInput && passPriorityInput.getChosenSa() != null) {
@@ -615,7 +841,7 @@ public class RecordActionsMacroSystem implements IMacroSystem {
                 continue;
             }
             if (shouldSkipPassPriorityAction(i)) {
-                debugTaken("skipped obsolete " + brief(action));
+                debug("skipped obsolete " + action.describe());
                 return i;
             }
             if (!(inp instanceof InputSelectTargets) && isTargetSelectionAction(action)) {
@@ -644,7 +870,7 @@ public class RecordActionsMacroSystem implements IMacroSystem {
             return NO_ACTION_ACCEPTED;
         }
         if (shouldSkipPassPriorityAction(actionIndex)) {
-            debugTaken("skipped obsolete " + brief(playbackActions.get(actionIndex)));
+            debug("skipped obsolete " + playbackActions.get(actionIndex).describe());
             return actionIndex;
         }
         return processActionAt(actionIndex);
@@ -921,12 +1147,29 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     }
 
     private boolean activateRecordedManaSource(final Card card, final PlayerAction action) {
-        if (card == null || card.isTapped() || card.getManaAbilities().isEmpty()
-                || !playerControllerHuman.selectCard(card.getView(), null, replayTriggerEvent)) {
+        if (card == null || card.isTapped() || card.getManaAbilities().isEmpty()) {
             return false;
+        }
+        replayedManaAbility = action instanceof SelectCardAction select ? select.getAbilityDescription() : null;
+        try {
+            if (!playerControllerHuman.selectCard(card.getView(), null, null)) {
+                return false;
+            }
+        } finally {
+            replayedManaAbility = null;
         }
         debug("using future mana source " + action.describe());
         return true;
+    }
+
+    @Override
+    public SpellAbility rememberedManaAbility(final List<SpellAbility> choices) {
+        for (final SpellAbility choice : choices) {
+            if (choice.toUnsuppressedString().equals(replayedManaAbility)) {
+                return choice;
+            }
+        }
+        return null;
     }
 
     private boolean isControlledByPlayer(final Card card) {
@@ -961,18 +1204,20 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     }
 
     private void finishPlayback() {
-        cancelRequested = false;
         repeatIteration = 0;
         repeatIterations = 0;
         playbackRetries = 0;
         playbackActions.clear();
+        paused = false;
+        stepping = false;
+        halted = false;
         stateChanged();
     }
 
     /** A netplay client's controller has no macro system of its own, so its buttons show the state sent here. */
     private void stateChanged() {
         if (playerControllerHuman.isRemoteClient()) {
-            playerControllerHuman.getGui().applyMacroState(new State(recording, isReplaying(), hasRememberedActions()));
+            playerControllerHuman.getGui().applyMacroState(new State(isReplaying(), isPaused(), hasRememberedActions()));
         }
         playerControllerHuman.getInputQueue().updateObservers();
     }
@@ -985,14 +1230,12 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     private void stopPlayback(final String reason) {
         debug(reason + " input=" + describeInput() + " remaining=" + describeActions(playbackActions));
         finishPlayback();
-        playerControllerHuman.getGui().message(localizer.getMessage("lblMacroPlaybackStopped"),
-                localizer.getMessage("lblRepeatActionSequence"));
+        playerControllerHuman.getGui().message(
+                localizer.getMessage("lblMacroPlaybackStopped"), localizer.getMessage("lblRepeatActionSequence"));
     }
 
     public boolean processAction(PlayerAction action) {
-        if (DEBUG) {
-            debug("try " + action.describe());
-        }
+        debug("try " + action.describe());
         final Input inp = playerControllerHuman.getInputProxy().getInput();
         if (action instanceof ActivateAbilityAction activateAbilityAction) {
             if (inp instanceof InputPassPriority passPriorityInput) {
@@ -1034,7 +1277,8 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         } else {
             GameEntityView gev = action.getGameEntityView();
             if (gev instanceof CardView cardView) {
-                return debugResult(action, selectCard(cardView));
+                return debugResult(action, selectCard(cardView,
+                        action instanceof SelectCardAction select ? select.getAbilityDescription() : null));
             } else if (gev instanceof PlayerView playerView) {
                 return debugResult(action, selectPlayer(playerView));
             }
@@ -1049,12 +1293,12 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         }
 
         final Card card = findCard(cardView);
-        return card != null && activateAbility(input, action, card);
+        return card != null && activateAbility(input, card, action.getAbilityDescription());
     }
 
-    private boolean activateAbility(final InputPassPriority input, final ActivateAbilityAction action, final Card card) {
+    private boolean activateAbility(final InputPassPriority input, final Card card, final String abilityDescription) {
         for (final SpellAbility ability : card.getAllPossibleAbilities(playerControllerHuman.getPlayer(), true)) {
-            if (ability.toUnsuppressedString().equals(action.getAbilityDescription())) {
+            if (ability.toUnsuppressedString().equals(abilityDescription)) {
                 return input.selectAbility(ability);
             }
         }
@@ -1067,19 +1311,19 @@ public class RecordActionsMacroSystem implements IMacroSystem {
             return false;
         }
         final Player player = playerControllerHuman.getGame().getPlayer(playerView);
-        return player != null && targetInput.selectPlayerForMacro(player, replayTriggerEvent);
+        return player != null && targetInput.selectPlayerForMacro(player, null);
     }
 
-    private boolean selectCard(final CardView cardView) {
+    private boolean selectCard(final CardView cardView, final String abilityDescription) {
         final Input inp = playerControllerHuman.getInputProxy().getInput();
         if (inp instanceof InputSelectEntitiesFromList<?> selectInput) {
             final Card choice = findListChoice(cardView, selectInput);
-            return choice != null && playerControllerHuman.selectCard(choice.getView(), null, replayTriggerEvent);
+            return choice != null && playerControllerHuman.selectCard(choice.getView(), null, null);
         }
 
         final Card directCard = findCard(cardView);
         if (inp instanceof InputSelectTargets targetInput) {
-            return directCard != null && targetInput.selectCardForMacro(directCard, replayTriggerEvent);
+            return directCard != null && targetInput.selectCardForMacro(directCard, null);
         }
 
         if (inp instanceof InputPassPriority passPriorityInput) {
@@ -1090,10 +1334,10 @@ public class RecordActionsMacroSystem implements IMacroSystem {
             if (abilities.size() == 1) {
                 return passPriorityInput.selectAbility(abilities.get(0));
             }
-            return playerControllerHuman.selectCard(directCard.getView(), null, replayTriggerEvent)
-                    && passPriorityInput.getChosenSa() != null;
+            return activateAbility(passPriorityInput, directCard, abilityDescription)
+                    || playerControllerHuman.selectCard(directCard.getView(), null, null) && passPriorityInput.getChosenSa() != null;
         }
-        if (directCard != null && playerControllerHuman.selectCard(directCard.getView(), null, replayTriggerEvent)) {
+        if (directCard != null && playerControllerHuman.selectCard(directCard.getView(), null, null)) {
             return true;
         }
 
@@ -1185,61 +1429,14 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     }
 
     private boolean debugResult(final PlayerAction action, final boolean result) {
-        if (result) {
-            debugTaken("accepted " + brief(action));
-        } else {
-            debug("rejected " + brief(action));
-        }
+        debug((result ? "accepted " : "rejected ") + action.describe());
         return result;
     }
 
-    /** On the mobile interface these lines go to forge.log, the only record there of what a playback did. */
-    private boolean writesLog() {
-        return DEBUG || playerControllerHuman.getGui().isLibgdxPort();
-    }
-
     private void debug(final String message) {
-        if (writesLog()) {
+        if (DEBUG) {
             System.out.println(DEBUG_PREFIX + message);
         }
-    }
-
-    /** The line a step begins with. A playback that waits takes the same step many times over: it is written once. */
-    private void debugStep(final String message) {
-        if (writesLog() && !message.equals(lastStepLine)) {
-            lastStepLine = message;
-            System.out.println(DEBUG_PREFIX + message);
-        }
-    }
-
-    /**
-     * The line about an action a step has just taken. Taking it lets the game go on, and the game may at once use up a
-     * recorded answer of its own from the same list. Writing to the log first would give it time to do so before the
-     * step has taken its own action off that list, so the line is kept until the step has.
-     */
-    private void debugTaken(final String message) {
-        deferredLine = message;
-    }
-
-    private void writeDeferredLine() {
-        if (deferredLine != null) {
-            debug(deferredLine);
-            deferredLine = null;
-        }
-    }
-
-    /** An action in a line of the log: in full for the developer's debug output, cut short for the phone's log. */
-    private String brief(final PlayerAction action) {
-        final String described = action.describe();
-        return DEBUG || described.length() <= 120 ? described : described.substring(0, 117) + "...";
-    }
-
-    /** Where the playback and the game stand as a step begins. */
-    private String describeStep(final Input inp) {
-        return "loop " + repeatIteration + "/" + repeatIterations
-                + " " + getCurrentPhase()
-                + " stack=" + playerControllerHuman.getGame().getStack().size()
-                + " input=" + (inp == null ? "none" : inp.getClass().getSimpleName());
     }
 
     private String describeInput() {
@@ -1257,22 +1454,5 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         }
         sb.append("]");
         return sb.toString();
-    }
-
-    private class DummyTriggerEvent implements ITriggerEvent {
-        @Override
-        public int getButton() {
-            return 1; // Emulate left mouse button
-        }
-
-        @Override
-        public int getX() {
-            return 0; // Hopefully this doesn't do anything wonky!
-        }
-
-        @Override
-        public int getY() {
-            return 0;
-        }
     }
 }
