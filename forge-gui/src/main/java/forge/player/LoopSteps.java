@@ -55,9 +55,15 @@ final class LoopSteps {
     /**
      * The row to offer as the start of the loop. When the turn ends in the same rows played twice over, the player
      * has shown a whole round and its start is known. Otherwise it is the row holding the start the game proposes.
+     * A round is never taken to start after that row: what the game proposes is one stretch of play, and the same
+     * thing done twice inside it, or steps of the turn passed through at its end, are parts of it.
      */
     static int suggestedRow(final List<Row> rows, final int proposedStart) {
         final int count = rows.size();
+        int proposed = 0;
+        while (proposed + 1 < count && rows.get(proposed + 1).start() <= proposedStart) {
+            proposed++;
+        }
         int round = 0;
         int covered = 0;
         for (int length = 1; length * 2 <= count; length++) {
@@ -68,19 +74,20 @@ final class LoopSteps {
                 same++;
             }
             // a round counts once it was played twice in full; the one covering more of the turn is the loop
-            if (same >= length && same + length > covered) {
+            if (same >= length && same + length > covered && count - length <= proposed) {
                 covered = same + length;
                 round = length;
             }
         }
-        if (round > 0) {
-            return count - round;
-        }
-        int row = 0;
-        while (row + 1 < count && rows.get(row + 1).start() <= proposedStart) {
-            row++;
-        }
-        return row;
+        return round > 0 ? count - round : proposed;
+    }
+
+    /**
+     * Text as a row of a list can show it: the mobile list takes " {" for the start of a mana cost, draws the text
+     * before it as a title and tries to read the rest as mana symbols.
+     */
+    static String withoutBraces(final String text) {
+        return text.replace("{", "").replace("}", "");
     }
 
     /** Something done at the player's own priority: a card played or used, or a pass that moves the turn on. */
@@ -125,11 +132,11 @@ final class LoopSteps {
     }
 
     /**
-     * An ability's text as a row can show it: without the curly braces of its symbols, which the mobile list takes
-     * for a mana cost to draw, and cut off at a word when it is long.
+     * An ability's text as a row can show it: without the curly braces of its symbols, and cut off at a word when
+     * it is long.
      */
     private static String shortened(final String ability) {
-        String text = ability.replace("{", "").replace("}", "").trim();
+        String text = withoutBraces(ability).trim();
         if (text.endsWith(".")) {
             text = text.substring(0, text.length() - 1);
         }

@@ -602,7 +602,8 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     private int chooseIndex(final String title, final List<String> labels, final int selected) {
         final List<Option> options = Lists.newArrayList();
         for (int i = 0; i < labels.size(); i++) {
-            options.add(new Option(i, labels.get(i)));
+            // a saved loop may be named after an ability, symbols and all
+            options.add(new Option(i, LoopSteps.withoutBraces(labels.get(i))));
         }
         final List<Option> chosen = playerControllerHuman.getGui().getChoices(
                 title, 0, 1, options, List.of(options.get(selected)), Option::label);

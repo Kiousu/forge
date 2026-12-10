@@ -202,6 +202,36 @@ public class LoopStepsShould {
         assertThat(suggestedRow(2)).isEqualTo(1);
     }
 
+    // The same thing done twice inside the stretch the game proposes is part of one round, not a round of its own:
+    // starting at the second one would drop what came before it.
+    @Test
+    public void keepTheGamesProposalWhenARepeatedRowLiesInsideIt() {
+        steps.add(new SelectCardAction(carnarium.getView(), PlayerAction.Prompt.PRIORITY, "Play land"));
+        steps.add(new SelectCardAction(wall.getView(), PlayerAction.Prompt.PRIORITY, "Pay 1 life: +1/+1"));
+        steps.add(new SelectCardAction(wall.getView(), PlayerAction.Prompt.PRIORITY, "Pay 1 life: +1/+1"));
+        steps.add(new PassPriorityAction(false, PhaseType.MAIN1));
+
+        assertThat(suggestedRow(0)).isEqualTo(0);
+    }
+
+    // steps of the turn passed through one after another are no round
+    @Test
+    public void notTakePassesAtTheEndOfTheTurnForARound() {
+        playCarnariumReturning(ruins);
+        steps.add(new PassPriorityAction(true, PhaseType.MAIN1));
+        steps.add(new PassPriorityAction(true, PhaseType.COMBAT_BEGIN));
+        steps.add(new PassPriorityAction(true, PhaseType.COMBAT_END));
+
+        assertThat(suggestedRow(0)).isEqualTo(0);
+    }
+
+    // the mobile list takes " {" in any row for the start of a mana cost, in the list of saved loops as well
+    @Test
+    public void takeTheCurlyBracesOutOfAnyTextForAList() {
+        assertThat(LoopSteps.withoutBraces("Activate Basalt Monolith: {3}: Untap Basalt Monolith."))
+                .isEqualTo("Activate Basalt Monolith: 3: Untap Basalt Monolith.");
+    }
+
     // ------------------------------------------------------------------------------------------ helpers
 
     private void tapRuinsForBlue() {
