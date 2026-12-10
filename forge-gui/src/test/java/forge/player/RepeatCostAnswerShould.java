@@ -96,7 +96,7 @@ public class RepeatCostAnswerShould {
     @Test
     public void payACostAgainWhileTheClickThatRaisedItIsStillFirstOnTheList() throws InterruptedException {
         final SpellAbility ability = abilityWithACost("Sapling");
-        macros.addRememberedAction(new SelectCardAction(cardNoRepeatCanClick().getView(), PlayerAction.Prompt.PRIORITY, null));
+        macros.addRememberedAction(new SelectCardAction(cardNoRepeatCanClick("Boulder").getView(), PlayerAction.Prompt.PRIORITY, null));
         assertThat(g.controller.confirmPayment(null, "Pay 1 life?", ability)).isTrue();
         repeatWhatWasJustDone();
         promptAnswer = false;
@@ -110,9 +110,9 @@ public class RepeatCostAnswerShould {
     @Test
     public void askAsUsualWhenTheRecordedAnswerIsNotNextOnTheList() throws InterruptedException {
         final SpellAbility ability = abilityWithACost("Sapling");
-        final Card boulder = cardNoRepeatCanClick();
-        macros.addRememberedAction(new SelectCardAction(boulder.getView(), PlayerAction.Prompt.PRIORITY, null));
-        macros.addRememberedAction(new SelectCardAction(boulder.getView(), PlayerAction.Prompt.PRIORITY, null));
+        // two different cards: the same click twice would be taken for a round played twice, and only the second kept
+        macros.addRememberedAction(new SelectCardAction(cardNoRepeatCanClick("Boulder").getView(), PlayerAction.Prompt.PRIORITY, null));
+        macros.addRememberedAction(new SelectCardAction(cardNoRepeatCanClick("Pebble").getView(), PlayerAction.Prompt.PRIORITY, null));
         assertThat(g.controller.confirmPayment(null, "Pay 1 life?", ability)).isTrue();
         repeatWhatWasJustDone();
         promptAnswer = false;
@@ -154,7 +154,7 @@ public class RepeatCostAnswerShould {
     @Test
     public void payACostShownWithItsCardsAgainWithoutAsking() throws InterruptedException {
         final SpellAbility ability = abilityWithACost("Sapling");
-        final List<Card> paid = List.of(cardNoRepeatCanClick());
+        final List<Card> paid = List.of(cardNoRepeatCanClick("Boulder"));
         assertThat(g.controller.confirmPaymentWithCards(null, "Sacrifice it?", ability, paid)).isTrue();
         repeatWhatWasJustDone();
         promptAnswer = false;
@@ -222,8 +222,8 @@ public class RepeatCostAnswerShould {
     }
 
     /** A card with nothing to play or activate: a repeat that clicks it gets nowhere, so the click stays on its list. */
-    private Card cardNoRepeatCanClick() {
-        final Card card = g.card(g.human, "Boulder", "Types:Artifact");
+    private Card cardNoRepeatCanClick(final String name) {
+        final Card card = g.card(g.human, name, "Types:Artifact");
         g.human.getZone(ZoneType.Battlefield).add(card);
         return card;
     }

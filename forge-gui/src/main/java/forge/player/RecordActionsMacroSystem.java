@@ -579,16 +579,19 @@ public class RecordActionsMacroSystem implements IMacroSystem {
         if (loopStart >= steps.size()) {
             return false;
         }
+        // one row for each thing done at priority, not for each input: a land play alone is six inputs or more
+        final List<LoopSteps.Row> rows = LoopSteps.rows(steps, loopStart, this::describeStep);
         final List<String> labels = Lists.newArrayList();
-        for (int i = 0; i < steps.size(); i++) {
-            labels.add((i + 1) + ". " + describeStep(steps.get(i)));
+        for (int i = 0; i < rows.size(); i++) {
+            labels.add((i + 1) + ". " + rows.get(i).label());
         }
-        final int chosen = chooseIndex(localizer.getMessage("lblRepeatFromWhichStep"), labels, loopStart);
+        final int chosen = chooseIndex(localizer.getMessage("lblRepeatFromWhichStep"), labels,
+                LoopSteps.suggestedRow(rows, loopStart));
         if (chosen < 0) {
             return false;
         }
         actions.clear();
-        actions.addAll(steps.subList(chosen, steps.size()));
+        actions.addAll(steps.subList(rows.get(chosen).start(), steps.size()));
         return true;
     }
 
