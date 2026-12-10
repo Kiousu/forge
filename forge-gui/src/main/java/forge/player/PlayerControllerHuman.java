@@ -2251,12 +2251,29 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
     }
 
     private boolean confirmPaymentShowing(final SpellAbility sa, final String message, final List<Card> shown) {
-        final boolean result = confirmWithAffectedCards(sa, message, Collections.emptyList(), shown, false);
-        // same macro bookkeeping as confirmPayment, which only records on the desktop
-        if (result && !getGui().isLibgdxPort()) {
-            macros().addRememberedAction(new PayCostAction(sa.getCardView()));
+        if (getGui().isLibgdxPort()) {
+            final Boolean remembered = macros().consumeRememberedCostAnswer(sa.getCardView());
+            if (remembered != null) {
+                return remembered;
+            }
         }
+        final boolean result = confirmWithAffectedCards(sa, message, Collections.emptyList(), shown, false);
+        // same macro bookkeeping as confirmPayment
+        recordCostAnswer(sa, result);
         return result;
+    }
+
+    /**
+     * Repeat Actions gives this answer again. The desktop asks through the input queue, where a repeat presses the
+     * button and a refusal needs no record. The mobile interface asks in a dialog a repeat cannot press, so there
+     * the answer itself is handed back, a refusal included.
+     */
+    private void recordCostAnswer(final SpellAbility sa, final boolean paid) {
+        if (paid) {
+            macros().addRememberedAction(new PayCostAction(sa.getCardView()));
+        } else if (getGui().isLibgdxPort()) {
+            macros().addRememberedAction(new ConfirmAction(sa.getCardView(), false));
+        }
     }
 
     @Override
@@ -2282,6 +2299,11 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
             return confirmPaymentShowing(sa, message, targeted);
         }
         if (getGui().isLibgdxPort()) {
+            // a repeat cannot press this dialog: it hands over the answer given when the loop was played by hand
+            final Boolean remembered = macros().consumeRememberedCostAnswer(sa.getCardView());
+            if (remembered != null) {
+                return remembered;
+            }
             CardView cardView = sa.getCardView();
             try {
                 //for cards like Sword-Point Diplomacy and others that uses imprinted as container for their ability
@@ -2295,12 +2317,12 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
                 //prevent NPE when overriding the cardView, the getPaperCardFromImageKey can return null making the GUI freeze, reset the view if error happens
                 cardView = sa.getCardView();
             }
-            return getGui().confirm(cardView, question.replaceAll("\n", " "));
+            final boolean answer = getGui().confirm(cardView, question.replaceAll("\n", " "));
+            recordCostAnswer(sa, answer);
+            return answer;
         }
         final boolean result = InputConfirm.confirm(this, sa, question);
-        if (result) {
-            macros().addRememberedAction(new PayCostAction(sa.getCardView()));
-        }
+        recordCostAnswer(sa, result);
         return result;
     }
 

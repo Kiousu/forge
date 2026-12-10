@@ -191,6 +191,32 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     }
 
     @Override
+    public Boolean consumeRememberedCostAnswer(final CardView card) {
+        if (!isReplaying()) {
+            return null;
+        }
+        // Not only the first action on the list: the game asks from its own thread as soon as a click is made, and
+        // playback takes that click off the list only once the click has returned.
+        for (final PlayerAction action : playbackActions) {
+            if (!(action instanceof PayCostAction) && !(action instanceof ConfirmAction)) {
+                continue;
+            }
+            final GameEntityView recorded = action.getGameEntityView();
+            if (card != null && recorded != null && !card.getName().equals(recorded.getName())) {
+                return null;
+            }
+            // by itself and not by its place, which playback may be changing at this moment
+            if (!playbackActions.remove(action)) {
+                return null;
+            }
+            debug("accepted " + action.describe());
+            playbackRetries = 0;
+            return !(action instanceof ConfirmAction confirm) || confirm.isConfirmed();
+        }
+        return null;
+    }
+
+    @Override
     public Byte consumeRememberedColorChoice(final List<MagicColor.Color> choices) {
         return consumeRememberedAction(ColorChoiceAction.class,
                 action -> hasColorChoice(choices, action.getColor()) ? action.getColor() : null);
