@@ -33,11 +33,10 @@ public interface IMacroSystem {
     default void applyState(final State state) { }
     default Boolean consumeRememberedConfirm(final CardView card) { return null; }
     /**
-     * The answer recorded for a question about paying a cost of this card, for an interface that asks it in a dialog
-     * of its own, which playback cannot press. Null when nothing is being repeated or the next recorded answer is
-     * not about this card: ask as usual.
+     * Whether the loop being repeated paid a cost of this card at this point, for an interface that asks about it
+     * in a dialog of its own, which playback cannot press. False when the question has to be asked as usual.
      */
-    default Boolean consumeRememberedCostAnswer(final CardView card) { return null; }
+    default boolean consumeRememberedCostPayment(final CardView card) { return false; }
     default Byte consumeRememberedColorChoice(final List<MagicColor.Color> choices) { return null; }
     default Map<Byte, Integer> consumeRememberedManaCombo(final List<MagicColor.Color> choices,
                                                           final int manaAmount, final boolean different) {

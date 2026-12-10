@@ -2251,29 +2251,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
     }
 
     private boolean confirmPaymentShowing(final SpellAbility sa, final String message, final List<Card> shown) {
-        if (getGui().isLibgdxPort()) {
-            final Boolean remembered = macros().consumeRememberedCostAnswer(sa.getCardView());
-            if (remembered != null) {
-                return remembered;
-            }
+        if (getGui().isLibgdxPort() && macros().consumeRememberedCostPayment(sa.getCardView())) {
+            return true;
         }
         final boolean result = confirmWithAffectedCards(sa, message, Collections.emptyList(), shown, false);
         // same macro bookkeeping as confirmPayment
-        recordCostAnswer(sa, result);
-        return result;
-    }
-
-    /**
-     * Repeat Actions gives this answer again. The desktop asks through the input queue, where a repeat presses the
-     * button and a refusal needs no record. The mobile interface asks in a dialog a repeat cannot press, so there
-     * the answer itself is handed back, a refusal included.
-     */
-    private void recordCostAnswer(final SpellAbility sa, final boolean paid) {
-        if (paid) {
+        if (result) {
             macros().addRememberedAction(new PayCostAction(sa.getCardView()));
-        } else if (getGui().isLibgdxPort()) {
-            macros().addRememberedAction(new ConfirmAction(sa.getCardView(), false));
         }
+        return result;
     }
 
     @Override
@@ -2299,10 +2285,9 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
             return confirmPaymentShowing(sa, message, targeted);
         }
         if (getGui().isLibgdxPort()) {
-            // a repeat cannot press this dialog: it hands over the answer given when the loop was played by hand
-            final Boolean remembered = macros().consumeRememberedCostAnswer(sa.getCardView());
-            if (remembered != null) {
-                return remembered;
+            // a repeat cannot press this dialog: the loop says whether the cost was paid when it was played by hand
+            if (macros().consumeRememberedCostPayment(sa.getCardView())) {
+                return true;
             }
             CardView cardView = sa.getCardView();
             try {
@@ -2318,11 +2303,15 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
                 cardView = sa.getCardView();
             }
             final boolean answer = getGui().confirm(cardView, question.replaceAll("\n", " "));
-            recordCostAnswer(sa, answer);
+            if (answer) {
+                macros().addRememberedAction(new PayCostAction(sa.getCardView()));
+            }
             return answer;
         }
         final boolean result = InputConfirm.confirm(this, sa, question);
-        recordCostAnswer(sa, result);
+        if (result) {
+            macros().addRememberedAction(new PayCostAction(sa.getCardView()));
+        }
         return result;
     }
 

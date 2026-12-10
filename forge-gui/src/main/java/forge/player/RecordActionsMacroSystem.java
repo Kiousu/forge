@@ -191,29 +191,36 @@ public class RecordActionsMacroSystem implements IMacroSystem {
     }
 
     @Override
-    public Boolean consumeRememberedCostAnswer(final CardView card) {
-        if (!isReplaying()) {
-            return null;
+    public boolean consumeRememberedCostPayment(final CardView card) {
+        // halted: paused at the player's own priority, where whatever happens next is the player acting for themselves
+        if (!isReplaying() || halted) {
+            return false;
         }
-        // Not only the first action on the list: the game asks from its own thread as soon as a click is made, and
-        // playback takes that click off the list only once the click has returned.
-        for (final PlayerAction action : playbackActions) {
-            if (!(action instanceof PayCostAction) && !(action instanceof ConfirmAction)) {
-                continue;
-            }
-            final GameEntityView recorded = action.getGameEntityView();
-            if (card != null && recorded != null && !card.getName().equals(recorded.getName())) {
-                return null;
-            }
-            // by itself and not by its place, which playback may be changing at this moment
-            if (!playbackActions.remove(action)) {
-                return null;
-            }
-            debug("accepted " + action.describe());
-            playbackRetries = 0;
-            return !(action instanceof ConfirmAction confirm) || confirm.isConfirmed();
+        // The payment is next on the list, or stands right behind the action being played at this moment: the game
+        // asks from its own thread as soon as a click is made, and playback takes that click off the list only once
+        // the click has returned. Further down the list is another step of the loop, and a yes/no answer in front
+        // is the answer to another question.
+        final Object[] next = playbackActions.toArray();
+        final Object found;
+        if (next.length > 0 && next[0] instanceof PayCostAction) {
+            found = next[0];
+        } else if (next.length > 1 && !(next[0] instanceof ConfirmAction) && next[1] instanceof PayCostAction) {
+            found = next[1];
+        } else {
+            return false;
         }
-        return null;
+        final PayCostAction payment = (PayCostAction) found;
+        final GameEntityView recorded = payment.getGameEntityView();
+        if (card != null && recorded != null && !card.getName().equals(recorded.getName())) {
+            return false;
+        }
+        // by itself and not by its place, which playback may be changing at this moment
+        if (!playbackActions.remove(payment)) {
+            return false;
+        }
+        debug("accepted " + payment.describe());
+        playbackRetries = 0;
+        return true;
     }
 
     @Override

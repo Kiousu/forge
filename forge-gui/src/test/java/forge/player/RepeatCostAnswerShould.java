@@ -15,6 +15,7 @@ import org.testng.annotations.Test;
 import forge.game.ability.AbilityFactory;
 import forge.game.card.Card;
 import forge.game.phase.PhaseType;
+import forge.game.player.actions.ConfirmAction;
 import forge.game.player.actions.PlayerAction;
 import forge.game.player.actions.SelectCardAction;
 import forge.game.spellability.SpellAbility;
@@ -78,16 +79,16 @@ public class RepeatCostAnswerShould {
         assertThat(prompts).isZero();
     }
 
+    // A refusal ends the activation, so it is no step of a loop. Kept off the list on purpose: a "no" on the list is
+    // what the playback presses Cancel with when it meets a mana payment.
     @Test
-    public void refuseACostAgainWithoutAsking() throws InterruptedException {
-        final SpellAbility ability = abilityWithACost("Sapling");
+    public void notMakeARefusedCostAStepOfTheLoop() {
         promptAnswer = false;
-        assertThat(g.controller.confirmPayment(null, "Pay 1 life?", ability)).isFalse();
-        repeatWhatWasJustDone();
-        promptAnswer = true;
+        assertThat(g.controller.confirmPayment(null, "Pay 1 life?", abilityWithACost("Sapling"))).isFalse();
 
-        assertThat(g.controller.confirmPayment(null, "Pay 1 life?", ability)).isFalse();
-        assertThat(prompts).isZero();
+        macros.onEmptyStackPriority();
+
+        assertThat(macros.hasRememberedActions()).isFalse();
     }
 
     // The game asks from its own thread as soon as the click is made, and the playback takes the click off its list
@@ -102,6 +103,51 @@ public class RepeatCostAnswerShould {
 
         assertThat(g.controller.confirmPayment(null, "Pay 1 life?", ability)).isTrue();
         assertThat(prompts).isZero();
+    }
+
+    // Only the click being made at this moment can stand before the answer. Anything more means the game has gone
+    // differently from the round played by hand, and the player decides.
+    @Test
+    public void askAsUsualWhenTheRecordedAnswerIsNotNextOnTheList() throws InterruptedException {
+        final SpellAbility ability = abilityWithACost("Sapling");
+        final Card boulder = cardNoRepeatCanClick();
+        macros.addRememberedAction(new SelectCardAction(boulder.getView(), PlayerAction.Prompt.PRIORITY, null));
+        macros.addRememberedAction(new SelectCardAction(boulder.getView(), PlayerAction.Prompt.PRIORITY, null));
+        assertThat(g.controller.confirmPayment(null, "Pay 1 life?", ability)).isTrue();
+        repeatWhatWasJustDone();
+        promptAnswer = false;
+
+        assertThat(g.controller.confirmPayment(null, "Pay 1 life?", ability)).isFalse();
+        assertThat(prompts).isEqualTo(1);
+    }
+
+    // "Use its triggered ability?" and the like are recorded for the same card, and are no answer about a cost
+    @Test
+    public void askAsUsualWhenTheNextAnswerIsToAnotherQuestionAboutTheSameCard() throws InterruptedException {
+        final SpellAbility ability = abilityWithACost("Sapling");
+        macros.addRememberedAction(new ConfirmAction(ability.getCardView(), true));
+        repeatWhatWasJustDone();
+        promptAnswer = false;
+
+        assertThat(g.controller.confirmPayment(null, "Pay 1 life?", ability)).isFalse();
+        assertThat(prompts).isEqualTo(1);
+    }
+
+    // paused at the player's own priority, a repeat does nothing: what the player then does by hand is theirs to answer
+    @Test
+    public void askAsUsualWhileTheRepeatIsPaused() throws InterruptedException {
+        final SpellAbility ability = abilityWithACost("Sapling");
+        assertThat(g.controller.confirmPayment(null, "Pay 1 life?", ability)).isTrue();
+        repeatWhatWasJustDone();
+        macros.pauseOrStepPlayback();
+        for (int i = 0; i < 60 && !macros.isPaused(); i++) {
+            Thread.sleep(50);
+        }
+        Thread.sleep(300); // its next step, 50 ms on, finds the priority prompt and halts there
+        promptAnswer = false;
+
+        assertThat(g.controller.confirmPayment(null, "Pay 1 life?", ability)).isFalse();
+        assertThat(prompts).isEqualTo(1);
     }
 
     // a cost shown together with the cards it touches is asked through another dialog
@@ -162,6 +208,7 @@ public class RepeatCostAnswerShould {
             Thread.sleep(50); // the opponent is asked on another thread, and the playback starts on its own
         }
         assertThat(macros.isReplaying()).as("the repeat has started").isTrue();
+        Thread.sleep(100); // it counts as started a moment before its list is filled
         prompts = 0;
     }
 
