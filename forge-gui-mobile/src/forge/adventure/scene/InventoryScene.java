@@ -693,7 +693,12 @@ public class InventoryScene extends UIScene {
         }
         setSelected(null); // or the buttons would still act on the item selected on the last visit
         updateInventory();
+        // the text was moved into a pane made in code, so the pane takes any move a UI Scaling change gives the text
+        float textX = itemDescription.getX();
+        float textY = itemDescription.getY();
         super.enter();
+        itemDescriptionPane.moveBy(itemDescription.getX() - textX, itemDescription.getY() - textY);
+        itemDescription.setPosition(textX, textY);
     }
 
     public Button createInventorySlot() {

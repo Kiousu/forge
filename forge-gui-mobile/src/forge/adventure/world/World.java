@@ -284,6 +284,10 @@ public class World implements Disposable, SaveFileContent {
         public void draw(Pixmap drawingPixmap) {
             regions.drawPixmapOn(terrain, neighbors, drawingPixmap);
         }
+
+        public boolean isOpaque() {
+            return regions.isOpaque(terrain);
+        }
     }
 
     public Pixmap getBiomeSprite(int x, int y) {
@@ -326,7 +330,8 @@ public class World implements Disposable, SaveFileContent {
                     bitIndex--;
                 }
             }
-            if (biomeTerrain != 0 && neighbors != 0b111_111_111) {
+            // terrain and structure tiles can be see-through, so the biome ground always goes underneath
+            if (biomeTerrain != 0) {
                 bitIndex = 8;
                 int baseNeighbors = 0;
                 for (int ny = 1; ny > -2; ny--) {
@@ -344,7 +349,7 @@ public class World implements Disposable, SaveFileContent {
         int lastFullNeighbour = -1;
         int counter = 0;
         for (DrawingInformation info : drawingInfoCache) {
-            if (info.neighbors == 0b111_111_111) lastFullNeighbour = counter;
+            if (info.neighbors == 0b111_111_111 && info.isOpaque()) lastFullNeighbour = counter;
             counter++;
         }
         counter = 0;
@@ -1158,6 +1163,8 @@ public class World implements Disposable, SaveFileContent {
 
     public void dispose() {
         drawingInfoCache.clear();
+        if (data != null)
+            data.disposeSprites();
         Forge.safeDispose(biomeImage, globalTileDrawing, globalTexture, emptyTile);
     }
 
