@@ -857,14 +857,25 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
     public boolean confirmTrigger(final WrappedAbility wrapper) {
         final SpellAbility sa = wrapper.getWrappedAbility();
         final Trigger regtrig = wrapper.getTrigger();
-        if (!isMacroActive()) {
-            AutoYieldStore.TriggerDecision decision = getTriggerDecision(wrapper.yieldKey());
-            if (decision == AutoYieldStore.TriggerDecision.ACCEPT) return true;
-            if (decision == AutoYieldStore.TriggerDecision.DECLINE) return false;
+        final boolean hasCost = sa.hasParam("Cost") && !sa.getParam("Cost").equals("0");
+        final AutoYieldStore.TriggerDecision decision = getTriggerDecision(wrapper.yieldKey());
+        if (decision != AutoYieldStore.TriggerDecision.ASK) {
+            final boolean accepted = decision == AutoYieldStore.TriggerDecision.ACCEPT;
+            // Always Yes and Always No answer in a repeat as they do by hand. Played by hand they leave no answer
+            // in the loop, so a repeat that asked instead would have none to give. The loop does hold one where the
+            // trigger was answered by hand before it was set: that one is given, and so is taken off the list.
+            // Never for a trigger with a cost, which is not asked about and so has no answer in a loop.
+            if (isMacroActive() && !hasCost) {
+                final Boolean remembered = macros().consumeRememberedConfirm(wrapper.getCardView());
+                if (remembered != null) {
+                    return remembered;
+                }
+            }
+            return accepted;
         }
 
         // triggers with costs can always be declined by not paying the cost
-        if (sa.hasParam("Cost") && !sa.getParam("Cost").equals("0")) {
+        if (hasCost) {
             return true;
         }
 
