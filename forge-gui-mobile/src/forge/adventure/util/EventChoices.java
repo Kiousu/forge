@@ -45,6 +45,16 @@ public final class EventChoices {
     }
 
     /**
+     * Can the random roll land on an edition? Before it picks a set it rolls for an era, Standard, Pioneer, Modern
+     * or Vintage (Vintage alone where the realm says so), and picks within it. An edition that is legal in none
+     * of them, such as a digital-only set, is never rolled.
+     */
+    public static boolean inARolledEra(final boolean vintageOnly, final boolean standard, final boolean pioneer,
+            final boolean modern, final boolean vintage) {
+        return vintageOnly ? vintage : standard || pioneer || modern || vintage;
+    }
+
+    /**
      * The seed of the event an inn rolls. An inn's roll depends on the day and the town alone, so a second event
      * there on the same day would be the first one again, down to its packs and opponents. The number of events
      * the player has finished is mixed in: it is kept in the save, so a restart does not bring the old event back.
@@ -61,7 +71,7 @@ public final class EventChoices {
         if (list == null)
             return false;
         for (final String each : list) {
-            if (each.equals(entry))
+            if (entry.equals(each))
                 return true;
         }
         return false;

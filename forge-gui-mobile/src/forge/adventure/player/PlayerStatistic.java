@@ -171,7 +171,7 @@ public class PlayerStatistic implements SaveFileContent {
         winLossRecord.clear();
     }
 
-    /** How many events the player has finished or abandoned. It is kept in the save. */
+    /** Grows with every event the player finishes or abandons, by one or more. It is kept in the save. */
     public int eventsFinished() {
         return completedEvents.size();
     }

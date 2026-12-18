@@ -51,6 +51,31 @@ public class EventChoicesTest {
     }
 
     @Test
+    public void tolerateAnEmptyEntryInAList() {
+        assertTrue(EventChoices.editionAllowed("BRO", null, new String[]{null, "LEA"}, null, new String[]{null}, null));
+        assertFalse(EventChoices.editionAllowed("LEA", null, new String[]{null, "LEA"}, null, null, null));
+    }
+
+    @Test
+    public void refuseASetThatNoEraOfTheRollHolds() {
+        assertFalse(EventChoices.inARolledEra(false, false, false, false, false));
+    }
+
+    @Test
+    public void allowASetOfAnyEraTheRollCanLandOn() {
+        assertTrue(EventChoices.inARolledEra(false, true, false, false, false));
+        assertTrue(EventChoices.inARolledEra(false, false, true, false, false));
+        assertTrue(EventChoices.inARolledEra(false, false, false, true, false));
+        assertTrue(EventChoices.inARolledEra(false, false, false, false, true));
+    }
+
+    @Test
+    public void allowOnlyVintageSetsWhereTheRealmRollsVintageAlone() {
+        assertTrue(EventChoices.inARolledEra(true, false, false, false, true));
+        assertFalse(EventChoices.inARolledEra(true, true, true, true, false));
+    }
+
+    @Test
     public void offerJumpstartBlocksByName() {
         assertTrue(EventChoices.jumpstartAllowed("Jumpstart 2022", null, null, null));
         assertFalse(EventChoices.jumpstartAllowed("Ravnica", null, null, null));

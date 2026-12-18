@@ -542,9 +542,19 @@ public class EventScene extends MenuScene implements IAfterMatch {
     }
 
     private void replaceEvent(AdventureEventData replacement) {
-        Current.player().removeEvent(currentEvent);
+        //The new event is made ready first: should that fail, the inn still has the old one.
         AdventureEventController.instance().initializeEvent(replacement, currentEvent.sourceID, currentEvent.eventOrigin, changes);
+        Current.player().removeEvent(currentEvent);
         Forge.switchScene(EventScene.instance(lastGameScene, replacement, changes));
+    }
+
+    //The entry dialog stays on the dialog stack once it is hidden, and closing a later dialog would show it again, empty.
+    private void forgetHiddenDialogs() {
+        while (dialogs.size > 0 && dialogs.peek() == getDialog()) {
+            dialogs.pop();
+            if (possibleSelectionStack.size > 0)
+                possibleSelectionStack.pop();
+        }
     }
 
     // A format list and a set list: every format that has a set to hold it in this realm, and that format's sets.
@@ -594,6 +604,7 @@ public class EventScene extends MenuScene implements IAfterMatch {
         dialog.getContentTable().add(formatBox).width(width).pad(2);
         dialog.getContentTable().row();
         dialog.getContentTable().add(blockBox).width(width).pad(2);
+        forgetHiddenDialogs();
         showDialog(dialog);
     }
 
@@ -608,19 +619,24 @@ public class EventScene extends MenuScene implements IAfterMatch {
                 refresh();
                 return;
             }
-            AdventureEventData chosen = AdventureEventController.instance().createEvent(format, block, Current.world().getRandom().nextLong());
-            if (chosen == null) {
-                refresh(); //the event shown stays as it is
-                showEventUnavailable();
-                return;
+            try {
+                AdventureEventData chosen = AdventureEventController.instance().createEvent(format, block, Current.world().getRandom().nextLong());
+                if (chosen != null) {
+                    SoundSystem.instance.play(SoundEffectType.Shuffle, false);
+                    replaceEvent(chosen);
+                    return;
+                }
+            } catch (Exception e) {
+                e.printStackTrace(); //a set whose event cannot be built must not end the game
             }
-            SoundSystem.instance.play(SoundEffectType.Shuffle, false);
-            replaceEvent(chosen);
+            refresh(); //the event shown stays as it is
+            showEventUnavailable();
         }));
     }
 
     private void showEventUnavailable() {
         Localizer localizer = Forge.getLocalizer();
+        forgetHiddenDialogs();
         showDialog(createGenericDialog("", localizer.getMessageorUseDefault("advEventUnavailable", "That event cannot be held here."),
                 localizer.getMessage("lblOK"), null, this::removeDialog, null));
     }

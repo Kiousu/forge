@@ -239,10 +239,22 @@ public class AdventureEventData implements Serializable {
         return getValidDraftBlocks(allEditions);
     }
 
+    /**
+     * The editions the roll for an era can land on. The roll narrows to one era before it picks, so an edition
+     * outside all of them is never rolled. A realm's own list of event sets is not narrowed by era.
+     */
+    private static Predicate<CardEdition> rolledEraFilter() {
+        ConfigData configData = Config.instance().getConfigData();
+        if (configData.allowedEvents != null && configData.allowedEvents.length > 0)
+            return q -> true;
+        return q -> EventChoices.inARolledEra(configData.vintageOnlyEditions, filterStandard.test(q), filterPioneer.test(q),
+                filterModern.test(q), filterVintage.test(q));
+    }
+
     /** The blocks the player may choose for an event of this format, sorted by name: every one the roll could pick. */
     public static List<CardBlock> choosableBlocks(AdventureEventController.EventFormat format) {
         List<CardBlock> blocks = switch (format) {
-            case Draft, Sealed -> draftBlocks(eventEditionFilter());
+            case Draft, Sealed -> draftBlocks(eventEditionFilter().and(rolledEraFilter()));
             case Jumpstart -> jumpstartBlocks();
             case Constructed -> new ArrayList<>();
         };
