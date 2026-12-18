@@ -171,6 +171,11 @@ public class PlayerStatistic implements SaveFileContent {
         winLossRecord.clear();
     }
 
+    /** How many events the player has finished or abandoned. It is kept in the save. */
+    public int eventsFinished() {
+        return completedEvents.size();
+    }
+
     public void setResult(AdventureEventData completedEvent) {
         completedEvents.add(completedEvent);
         AdventureQuestController.instance().updateEventComplete(completedEvent);

@@ -11,6 +11,7 @@ import forge.adventure.util.AdventureOverrides;
 import forge.adventure.util.CardUtil;
 import forge.adventure.util.Config;
 import forge.adventure.util.Current;
+import forge.adventure.util.EventChoices;
 import forge.adventure.util.Reward;
 import forge.card.CardEdition;
 import forge.deck.CardPool;
@@ -206,50 +207,47 @@ public class AdventureEventData implements Serializable {
     }
 
     private static CardBlock pickWeightedCardBlock() {
-        CardEdition.Collection editions = FModel.getMagicDb().getEditions();
         ConfigData configData = Config.instance().getConfigData();
-        Predicate<CardEdition> filter = CardEdition.Predicates.CAN_MAKE_BOOSTER;
-
-        if(configData.allowedEvents != null && configData.allowedEvents.length > 0) {
-            Set<String> allowedEvents = Set.of(configData.allowedEvents);
-            filter = filter.and(q -> allowedEvents.contains(q.getCode()));
-        }
-        else
-        {
-            //The whitelist beats all other filters.
-            if(configData.restrictedEvents != null) {
-                //Temporary restriction until rewards are more diverse - don't want to award restricted cards so these editions need different rewards added.
-                //Also includes sets that use conspiracy or commander drafts.
-                Set<String> restrictedEvents = Set.of(configData.restrictedEvents);
-                filter = filter.and((q) -> !restrictedEvents.contains(q.getCode()));
-            }
-            if (configData.allowedEditions != null && configData.allowedEditions.length > 0) {
-                Set<String> allowed = Set.of(configData.allowedEditions);
-                filter = filter.and(q -> allowed.contains(q.getCode()));
-            } else if(configData.restrictedEditions != null) {
-                List<String> restrictedList = Arrays.asList(configData.restrictedEditions);
-                Set<String> restricted = new HashSet<>(restrictedList); //Would use Set.of but that throws an error if there's any duplicates, and users edit these lists all the time.
-                filter = filter.and(q -> !restricted.contains(q.getCode()));
-            }
-
+        Predicate<CardEdition> filter = eventEditionFilter();
+        //The whitelist beats the roll for an era as it beats all other filters.
+        if (configData.allowedEvents == null || configData.allowedEvents.length == 0) {
             Predicate<CardEdition> setPoolFilter = selectSetPool();
-            if(editions.stream().anyMatch(setPoolFilter))
+            if (FModel.getMagicDb().getEditions().stream().anyMatch(setPoolFilter))
                 filter = filter.and(setPoolFilter);
         }
-        if (Config.instance().appliesUserExclusions()) {
-            Set<String> excluded = Config.instance().getExcludedEditionCodes();
-            filter = filter.and(q -> !excluded.contains(q.getCode()));
-        }
 
+        List<CardBlock> legalBlocks = draftBlocks(filter);
+
+        return legalBlocks.isEmpty() ? null : Aggregates.random(legalBlocks);
+    }
+
+    /** The editions an event may use by the rule of {@link EventChoices}, of those that can make boosters. */
+    private static Predicate<CardEdition> eventEditionFilter() {
+        ConfigData configData = Config.instance().getConfigData();
+        Set<String> excluded = Config.instance().appliesUserExclusions() ? Config.instance().getExcludedEditionCodes() : null;
+        return CardEdition.Predicates.CAN_MAKE_BOOSTER.and(q -> EventChoices.editionAllowed(q.getCode(), configData.allowedEvents,
+                configData.restrictedEvents, configData.allowedEditions, configData.restrictedEditions, excluded));
+    }
+
+    private static List<CardBlock> draftBlocks(Predicate<CardEdition> filter) {
         List<CardEdition> allEditions = new ArrayList<>();
-        StreamUtil.stream(editions)
+        StreamUtil.stream(FModel.getMagicDb().getEditions())
                 .filter(filter)
                 .filter(CardEdition::hasBoosterTemplate)
                 .forEach(allEditions::add);
 
-        List<CardBlock> legalBlocks = getValidDraftBlocks(allEditions);
+        return getValidDraftBlocks(allEditions);
+    }
 
-        return legalBlocks.isEmpty() ? null : Aggregates.random(legalBlocks);
+    /** The blocks the player may choose for an event of this format, sorted by name: every one the roll could pick. */
+    public static List<CardBlock> choosableBlocks(AdventureEventController.EventFormat format) {
+        List<CardBlock> blocks = switch (format) {
+            case Draft, Sealed -> draftBlocks(eventEditionFilter());
+            case Jumpstart -> jumpstartBlocks();
+            case Constructed -> new ArrayList<>();
+        };
+        blocks.sort(Comparator.comparing(CardBlock::getName, String.CASE_INSENSITIVE_ORDER));
+        return blocks;
     }
 
     public static List<CardBlock> getValidDraftBlocks(List<CardEdition> validEditions) {
@@ -277,39 +275,24 @@ public class AdventureEventData implements Serializable {
     }
 
     private static CardBlock pickJumpstartCardBlock() {
-        Iterable<CardBlock> src = AdventureOverrides.instance().allBlocks(); //all blocks
-        List<CardBlock> legalBlocks = new ArrayList<>();
-        ConfigData configData = Config.instance().getConfigData();
-        if (configData.allowedJumpstart != null) {
-            Set<String> allowed = Set.of(configData.allowedJumpstart);
-            for (CardBlock b : src) { // for each block
-                if (allowed.contains(b.getName())) {
-                    legalBlocks.add(b);
-                }
-            }
-            for (CardBlock b : FModel.getFantasyBlocks()) {
-                if (allowed.contains(b.getName())) {
-                    legalBlocks.add(b);
-                }
-            }
-        }
-        else {
-            for (CardBlock b : src) { // for each block
-                //I hate doing this, but it seems like the simplest way to reliably filter out prereleases
-                if (b.getName().toUpperCase().contains("JUMPSTART")) {
-                    legalBlocks.add(b);
-                }
-            }
-            if (configData.allowedEditions != null) {
-                Set<String> allowed = Set.of(configData.allowedEditions);
-                legalBlocks.removeIf(q -> !allowed.contains(q.getName()));
-            } else {
-                for (String restricted : configData.restrictedEditions) {
-                    legalBlocks.removeIf(q -> q.getName().equals(restricted));
-                }
-            }
-        }
+        List<CardBlock> legalBlocks = jumpstartBlocks();
         return legalBlocks.isEmpty() ? null : Aggregates.random(legalBlocks);
+    }
+
+    private static List<CardBlock> jumpstartBlocks() {
+        ConfigData configData = Config.instance().getConfigData();
+        List<CardBlock> legalBlocks = new ArrayList<>();
+        for (CardBlock b : AdventureOverrides.instance().allBlocks()) { // for each block
+            if (EventChoices.jumpstartAllowed(b.getName(), configData.allowedJumpstart, configData.allowedEditions, configData.restrictedEditions))
+                legalBlocks.add(b);
+        }
+        if (configData.allowedJumpstart != null) {
+            for (CardBlock b : FModel.getFantasyBlocks()) {
+                if (EventChoices.jumpstartAllowed(b.getName(), configData.allowedJumpstart, null, null))
+                    legalBlocks.add(b);
+            }
+        }
+        return legalBlocks;
     }
 
     /**

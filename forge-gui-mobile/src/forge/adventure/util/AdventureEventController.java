@@ -81,18 +81,16 @@ public class AdventureEventController implements Serializable {
 
     }
 
-    private final Map<String, Long> nextEventDate = new HashMap<>();
-
     public static void clear() {
         object = null;
     }
 
     /**
-     * Cheap check (no generation) for whether {@link #createEvent(String)} would currently return nothing for this
-     * point because its next event isn't available yet.
+     * Whether an inn has to wait before its next event. It never has to: an inn offers a new event as soon as one
+     * is finished. The check is kept so that its callers stay as they were written.
      */
     public boolean isEventOnCooldown(String pointID) {
-        return nextEventDate.containsKey(pointID) && nextEventDate.get(pointID) >= LocalDate.now().toEpochDay();
+        return false;
     }
 
     public AdventureEventData createEvent(String pointID) {
@@ -100,7 +98,8 @@ public class AdventureEventController implements Serializable {
             // No event currently available here
             return null;
         }
-        return createEvent(getEventSeed(pointID));
+        // an inn's roll depends on the day and the town alone: without this the event after a finished one is the same again
+        return createEvent(EventChoices.rollSeed(getEventSeed(pointID), Current.player().getStatistic().eventsFinished()));
     }
 
     public AdventureEventData createEvent(long eventSeed) {
@@ -128,7 +127,10 @@ public class AdventureEventController implements Serializable {
     }
 
     public AdventureEventData createEvent(EventFormat format, CardBlock cardBlock, String pointID) {
-        long eventSeed = getEventSeed(pointID);
+        return createEvent(format, cardBlock, getEventSeed(pointID));
+    }
+
+    public AdventureEventData createEvent(EventFormat format, CardBlock cardBlock, long eventSeed) {
         AdventureEventData e = new AdventureEventData(eventSeed, format, cardBlock);
         if(e.cardBlock == null)
              return null;
@@ -165,7 +167,6 @@ public class AdventureEventController implements Serializable {
         e.generateParticipants();
 
         AdventurePlayer.current().addEvent(e);
-        nextEventDate.put(pointID, LocalDate.now().toEpochDay() + new Random().nextInt(2)); //next local event availability date
     }
 
     public Deck generateBooster(String setCode) {
