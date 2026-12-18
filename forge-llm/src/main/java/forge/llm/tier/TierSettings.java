@@ -1,0 +1,115 @@
+package forge.llm.tier;
+
+import java.time.Duration;
+import java.util.EnumMap;
+import java.util.Map;
+
+import forge.llm.agent.DecisionKind;
+
+/**
+ * Everything a {@link TieredAgent} can be tuned by: keys, endpoints, models, effort, the decider's confidence
+ * threshold, per-tier deadlines and which tier each kind of decision goes to first.
+ *
+ * Keys come from settings or, if unset, from the environment: {@code ANTHROPIC_API_KEY} and {@code JEV_API_KEY}
+ * (or {@code TYPESAFE_API_KEY}).
+ */
+public final class TierSettings {
+
+    /** Where the decider is served. */
+    public enum JevProvider {
+        /** TypeSafe's own API. */
+        TYPESAFE("https://api.typesafe.ai", "/v1/systemone", "jev-latest"),
+        /** The AI/ML API gateway. */
+        AIML("https://api.aimlapi.com", "/v1/decisions", "typesafe/jev-1.14");
+
+        public final String baseUrl;
+        public final String path;
+        public final String model;
+
+        JevProvider(String baseUrl, String path, String model) {
+            this.baseUrl = baseUrl;
+            this.path = path;
+            this.model = model;
+        }
+
+        public static JevProvider parse(String s) {
+            return valueOf(s.trim().toUpperCase(java.util.Locale.ROOT));
+        }
+    }
+
+    // ---- Claude ----
+    public String anthropicApiKey;
+    /** Null = the SDK's default (api.anthropic.com). */
+    public String anthropicBaseUrl;
+    public String strategistModel = "claude-opus-5-5";
+    public String strategistEffort = "high";
+    public long strategistMaxTokens = 16_000;
+    /** Ask the API to retry a refused strategist request on another model (server-side fallback beta). */
+    public boolean strategistFallbacks = true;
+    public String reviewerModel = "claude-haiku-5-5";
+    public String reviewerEffort = "low";
+    public long reviewerMaxTokens = 4_000;
+
+    // ---- Jev ----
+    public boolean jevEnabled = true;
+    public String jevApiKey;
+    public String jevBaseUrl = JevProvider.TYPESAFE.baseUrl;
+    public String jevPath = JevProvider.TYPESAFE.path;
+    public String jevModel = JevProvider.TYPESAFE.model;
+    /** Below this confidence the decider's answer goes to the reviewer instead. */
+    public double jevConfidenceThreshold = 0.7;
+
+    // ---- deadlines ----
+    public Duration jevTimeout = Duration.ofSeconds(3);
+    public Duration reviewerTimeout = Duration.ofSeconds(20);
+    public Duration strategistTimeout = Duration.ofSeconds(120);
+    /** No deadlines at all: every tier waits as long as the model takes. */
+    public boolean waitForModel;
+
+    // ---- routing ----
+    /** The tier each kind of decision is put to first. */
+    public final Map<DecisionKind, Tier> firstTier = new EnumMap<>(DecisionKind.class);
+    /** Where a priority decision goes when an opponent's spell or ability is on top of the stack. */
+    public Tier opponentStackTier = Tier.STRATEGIST;
+
+    public TierSettings() {
+        for (DecisionKind k : DecisionKind.values()) {
+            firstTier.put(k, Tier.DECIDER);
+        }
+    }
+
+    /** Defaults, with the keys read from the environment. */
+    public static TierSettings fromEnvironment() {
+        final TierSettings s = new TierSettings();
+        s.anthropicApiKey = System.getenv("ANTHROPIC_API_KEY");
+        s.jevApiKey = firstNonBlank(System.getenv("JEV_API_KEY"), System.getenv("TYPESAFE_API_KEY"));
+        return s;
+    }
+
+    public TierSettings useJevProvider(JevProvider p) {
+        jevBaseUrl = p.baseUrl;
+        jevPath = p.path;
+        jevModel = p.model;
+        return this;
+    }
+
+    /** True if the decider can be used: enabled and given a key. */
+    public boolean jevUsable() {
+        return jevEnabled && jevApiKey != null && !jevApiKey.isBlank();
+    }
+
+    public Duration timeout(Tier tier) {
+        if (waitForModel) {
+            return null;
+        }
+        return switch (tier) {
+            case DECIDER -> jevTimeout;
+            case REVIEWER -> reviewerTimeout;
+            case STRATEGIST -> strategistTimeout;
+        };
+    }
+
+    private static String firstNonBlank(String a, String b) {
+        return a != null && !a.isBlank() ? a : b;
+    }
+}

@@ -7,14 +7,19 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import forge.llm.agent.DecisionAgent;
+import forge.llm.agent.DecisionKind;
 import forge.llm.agent.ModelAgent;
 import forge.llm.agent.RecordingAgent;
 import forge.llm.agent.stub.HeuristicStubAgent;
 import forge.llm.agent.stub.PassOnlyStubAgent;
 import forge.llm.control.LlmPlayerConfig;
+import forge.llm.tier.Tier;
+import forge.llm.tier.TierSettings;
+import forge.llm.tier.TieredAgent;
 
 /**
  * The command-line options shared by the headless runner and the GUI launcher, and the objects built from them
@@ -23,8 +28,12 @@ import forge.llm.control.LlmPlayerConfig;
  * <pre>
  * Game:    --format constructed|commander        --seats llm,ai,ai,...   --deck1 .. --deckN (file or library name or "random")
  *          --seed S   --transcript &lt;dir&gt;
- * Agent:   --agent heuristic|pass                --decision-timeout &lt;s&gt;   --max-log-lines N   --max-consultations N
+ * Agent:   --agent tiered|heuristic|pass         --decision-timeout &lt;s&gt;   --max-log-lines N   --max-consultations N
  *          --max-retries N
+ * Tiered:  --jev on|off   --jev-provider typesafe|aiml   --jev-threshold 0.7   --wait-for-model
+ *          --strategist-model M   --strategist-effort E   --reviewer-model M   --reviewer-effort E
+ *          --first-tier priority=decider,attack=reviewer,...   --stack-tier strategist|reviewer|decider
+ *          Keys: ANTHROPIC_API_KEY, and JEV_API_KEY or TYPESAFE_API_KEY, from the environment.
  * </pre>
  */
 public final class RunOptions {
@@ -114,8 +123,42 @@ public final class RunOptions {
         return switch (agentKind()) {
             case "pass" -> new PassOnlyStubAgent();
             case "heuristic" -> new HeuristicStubAgent();
-            default -> throw new IllegalArgumentException("unknown agent '" + agentKind() + "' (heuristic|pass)");
+            case "tiered" -> TieredAgent.create(tierSettings());
+            default -> throw new IllegalArgumentException("unknown agent '" + agentKind() + "' (tiered|heuristic|pass)");
         };
+    }
+
+    /** The tiered agent's settings: the defaults, the keys from the environment, and any options given. */
+    public TierSettings tierSettings() {
+        final TierSettings s = TierSettings.fromEnvironment();
+        if (opts.containsKey("jev-provider")) {
+            s.useJevProvider(TierSettings.JevProvider.parse(opts.get("jev-provider")));
+        }
+        if (opts.containsKey("jev")) {
+            s.jevEnabled = !"off".equalsIgnoreCase(opts.get("jev")) && !"false".equalsIgnoreCase(opts.get("jev"));
+        }
+        if (opts.containsKey("jev-threshold")) {
+            s.jevConfidenceThreshold = Double.parseDouble(opts.get("jev-threshold"));
+        }
+        s.waitForModel = opts.containsKey("wait-for-model") && !"false".equalsIgnoreCase(opts.get("wait-for-model"));
+        s.strategistModel = get("strategist-model", s.strategistModel);
+        s.strategistEffort = get("strategist-effort", s.strategistEffort);
+        s.reviewerModel = get("reviewer-model", s.reviewerModel);
+        s.reviewerEffort = get("reviewer-effort", s.reviewerEffort);
+        if (opts.containsKey("first-tier")) {
+            for (String pair : opts.get("first-tier").split(",")) {
+                final String[] kv = pair.split("=", 2);
+                if (kv.length != 2) {
+                    throw new IllegalArgumentException("--first-tier wants kind=tier pairs, got '" + pair + "'");
+                }
+                s.firstTier.put(DecisionKind.valueOf(kv[0].trim().toUpperCase(Locale.ROOT)),
+                        Tier.valueOf(kv[1].trim().toUpperCase(Locale.ROOT)));
+            }
+        }
+        if (opts.containsKey("stack-tier")) {
+            s.opponentStackTier = Tier.valueOf(opts.get("stack-tier").trim().toUpperCase(Locale.ROOT));
+        }
+        return s;
     }
 
     /** Wraps the agent so every prompt and answer is written to {@code <transcript dir>/<tag>.txt}; the agent itself if no transcript was asked for. */
@@ -142,6 +185,9 @@ public final class RunOptions {
             config.maxConsultationsPerTurn = Integer.parseInt(opts.get("max-consultations"));
         }
         config.maxRetries = getInt("max-retries", config.maxRetries);
+        if (opts.containsKey("wait-for-model") && !"false".equalsIgnoreCase(opts.get("wait-for-model"))) {
+            config.decisionTimeoutSeconds = 0; // the models set no deadlines, so neither does the controller
+        }
         return config;
     }
 }

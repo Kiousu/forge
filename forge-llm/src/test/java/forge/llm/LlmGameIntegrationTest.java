@@ -148,6 +148,13 @@ public class LlmGameIntegrationTest {
             }
         }
         assertTrue(newSessions >= 2, "expected at least two sessions (one per own turn)");
+        assertFalse(agent.snapshots.isEmpty(), "every request carries a snapshot");
+        for (String snapshot : agent.snapshots) {
+            assertTrue(snapshot.contains("# YOUR DECK") && snapshot.contains("# CURRENT STATE") && snapshot.contains("# DECISION"),
+                    "a snapshot stands on its own: " + snapshot);
+            assertTrue(snapshot.contains("[0] "), "a snapshot lists the options");
+        }
+        assertTrue(agent.requests.stream().allMatch(r -> r.context().turn() > 0), "requests carry the turn");
         assertTrue(agent.requests.stream().anyMatch(r -> !r.newSession()), "expected follow-up requests inside a session");
         // Whether the seat gets an instant-speed window on the opponent's turn depends on the draw, so a few
         // more seeds are tried before concluding that response sessions are never opened.

@@ -17,10 +17,15 @@ final class AuditingAgent implements DecisionAgent {
     final List<AgentRequest> requests = Collections.synchronizedList(new ArrayList<>());
     final List<SummaryRequest> summaryRequests = Collections.synchronizedList(new ArrayList<>());
     final List<String> endedSessions = Collections.synchronizedList(new ArrayList<>());
+    /** The stateless snapshots of the first few decisions, rendered when they were asked. */
+    final List<String> snapshots = Collections.synchronizedList(new ArrayList<>());
 
     @Override
     public AgentChoice decide(AgentRequest request) {
         requests.add(request);
+        if (snapshots.size() < 10) {
+            snapshots.add(request.context().snapshot().get());
+        }
         return delegate.decide(request);
     }
 

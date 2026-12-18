@@ -1,0 +1,332 @@
+package forge.llm.tier;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.tinylog.Logger;
+
+import com.anthropic.client.AnthropicClient;
+import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+
+import forge.llm.action.GameAction;
+import forge.llm.agent.AgentChoice;
+import forge.llm.agent.AgentRequest;
+import forge.llm.agent.DecisionKind;
+import forge.llm.agent.ModelAgent;
+import forge.llm.agent.SummaryRequest;
+import forge.llm.prompt.SystemPrompt;
+
+/**
+ * Routes each decision between three models.
+ * <ul>
+ * <li>A priority decision with an opponent's spell or ability on top of the stack goes to the strategist.</li>
+ * <li>Every other decision goes to the decider (Jev) first. If the decider is off, cannot express the decision,
+ *     fails, misses its deadline or answers below the confidence threshold, the reviewer (Haiku) decides.</li>
+ * <li>The reviewer may pass a decision up; the strategist (Opus) then decides. A reviewer failure also goes up.</li>
+ * <li>An answer the game rejected is re-asked one tier higher.</li>
+ * </ul>
+ * The two Claude tiers keep one conversation per session. Prompts one tier never saw, because another answered
+ * them, are held and sent ahead of its next prompt with a note of what was chosen, so each conversation stays
+ * complete and only grows at the end. A strategist failure propagates: the controller then lets Forge's AI decide.
+ */
+public final class TieredAgent implements ModelAgent {
+
+    static final String ANSWER_RULES = """
+
+            HOW TO ANSWER (this replaces the answer format above)
+            Answer with the JSON object the response format asks for: "ids" holds the ids you choose (one id for a
+            priority decision, where 0 passes; any number, or none, for attacks and blocks; as many as the headline
+            says for a choice), and "reason" gives your reason in one sentence. The reason is saved as your memory.
+            Some prompts begin with earlier decisions of this session that another model answered; read them as
+            what happened.
+            """;
+
+    static final String REVIEWER_RULES = """
+
+            YOUR ROLE
+            A fast decision model handles routine decisions; you get the ones it was unsure of. A stronger player is
+            available: set "escalate" to true, with empty "ids", when the decision is beyond a quick read - a stack
+            fight, a combat that could decide the game, a turn whose sequencing matters a lot. Otherwise answer it
+            yourself and set "escalate" to false.
+            """;
+
+    static final String STRATEGIST_RULES = """
+
+            YOUR ROLE
+            You are the strongest player on this seat. Faster models handle routine decisions and hand you stack
+            responses, hard decisions and anything they were unsure of. Play to win.
+            """;
+
+    static final String SUMMARY_INSTRUCTIONS = """
+            You are the memory of a Magic: The Gathering player. You are given notes about what the player did, with
+            the reasons. Compress them into at most 120 words of plain text that the player can read at the start
+            of a later turn: the plan being followed, what the opponent has and seems to be doing, cards being
+            held back and why, and anything to remember. Reply with the summary only - no actions, no preamble.
+            """;
+
+    /** What the Claude tiers of one session have not seen yet. */
+    private static final class Route {
+        final Map<Tier, StringBuilder> unseen = new EnumMap<>(Tier.class);
+        Tier lastTier;
+
+        Route() {
+            unseen.put(Tier.REVIEWER, new StringBuilder());
+            unseen.put(Tier.STRATEGIST, new StringBuilder());
+        }
+    }
+
+    private final TierSettings settings;
+    private final JevDecider decider;
+    private final ClaudeTier reviewer;
+    private final ClaudeTier strategist;
+    private final AnthropicClient ownedClient;
+    private final TierStats stats = new TierStats();
+    private final Map<String, Route> routes = new ConcurrentHashMap<>();
+
+    /** A tiered agent on the real APIs, as {@code settings} describe them. */
+    public static TieredAgent create(TierSettings settings) {
+        if (settings.anthropicApiKey == null || settings.anthropicApiKey.isBlank()) {
+            throw new IllegalStateException("no Anthropic API key: set ANTHROPIC_API_KEY or enter one in the LLM player settings");
+        }
+        final AnthropicOkHttpClient.Builder b = AnthropicOkHttpClient.builder().apiKey(settings.anthropicApiKey).maxRetries(1);
+        if (settings.anthropicBaseUrl != null && !settings.anthropicBaseUrl.isBlank()) {
+            b.baseUrl(settings.anthropicBaseUrl);
+        }
+        final AnthropicClient client = b.build();
+        final JevDecider decider = settings.jevUsable()
+                ? new JevDecider(new JevClient(settings.jevBaseUrl, settings.jevPath, settings.jevApiKey, settings.jevModel))
+                : null;
+        return new TieredAgent(settings, decider, client, true);
+    }
+
+    /** For tests: the given decider (null = none) and Anthropic client, which this agent does not close. */
+    public TieredAgent(TierSettings settings, JevDecider decider, AnthropicClient client) {
+        this(settings, decider, client, false);
+    }
+
+    private TieredAgent(TierSettings settings, JevDecider decider, AnthropicClient client, boolean ownsClient) {
+        this.settings = settings;
+        this.decider = decider;
+        this.reviewer = new ClaudeTier(client, settings.reviewerModel, settings.reviewerEffort, settings.reviewerMaxTokens,
+                false, true, SystemPrompt.TEXT + ANSWER_RULES + REVIEWER_RULES);
+        this.strategist = new ClaudeTier(client, settings.strategistModel, settings.strategistEffort,
+                settings.strategistMaxTokens, settings.strategistFallbacks, false, SystemPrompt.TEXT + ANSWER_RULES + STRATEGIST_RULES);
+        this.ownedClient = ownsClient ? client : null;
+    }
+
+    public TierStats stats() {
+        return stats;
+    }
+
+    @Override
+    public int contextTokens() {
+        return 1_000_000;
+    }
+
+    @Override
+    public String systemPrompt() {
+        return SystemPrompt.TEXT + ANSWER_RULES + STRATEGIST_RULES;
+    }
+
+    @Override
+    public AgentChoice decide(AgentRequest request) {
+        final Route route = routes.computeIfAbsent(request.sessionKey(), k -> new Route());
+        synchronized (route) {
+            if (request.newSession()) {
+                reset(request.sessionKey(), route);
+            }
+            Tier tier = firstTier(request, route);
+            final Set<Tier> saw = EnumSet.noneOf(Tier.class);
+            String note = null;
+
+            if (tier == Tier.DECIDER) {
+                final DeciderOutcome d = tryDecider(request);
+                if (d.choice() != null) {
+                    return finish(request, route, Tier.DECIDER, d.choice(), saw);
+                }
+                note = d.note();
+                tier = Tier.REVIEWER;
+            }
+            if (tier == Tier.REVIEWER) {
+                final String text = pending(route, Tier.REVIEWER) + withNote(request.prompt(), note);
+                try {
+                    final ClaudeTier.Reply reply = reviewer.decide(request.sessionKey(), text, settings.timeout(Tier.REVIEWER));
+                    count(Tier.REVIEWER, reviewer);
+                    route.unseen.get(Tier.REVIEWER).setLength(0);
+                    saw.add(Tier.REVIEWER);
+                    if (!reply.escalate()) {
+                        return finish(request, route, Tier.REVIEWER, AgentChoice.of(reply.ids(), reply.reason()), saw);
+                    }
+                    stats.escalations.incrementAndGet();
+                    note = "The reviewer passed this decision to you" + (reply.reason().isBlank() ? "." : ": " + reply.reason());
+                } catch (RuntimeException e) {
+                    stats.failures.get(Tier.REVIEWER).incrementAndGet();
+                    Logger.warn("tiered agent: the reviewer failed ({}); asking the strategist", e.toString());
+                }
+                tier = Tier.STRATEGIST;
+            }
+            final String text = pending(route, Tier.STRATEGIST) + withNote(request.prompt(), note);
+            final ClaudeTier.Reply reply;
+            try {
+                reply = strategist.decide(request.sessionKey(), text, settings.timeout(Tier.STRATEGIST));
+            } catch (RuntimeException e) {
+                stats.failures.get(Tier.STRATEGIST).incrementAndGet();
+                throw e;
+            }
+            count(Tier.STRATEGIST, strategist);
+            route.unseen.get(Tier.STRATEGIST).setLength(0);
+            saw.add(Tier.STRATEGIST);
+            return finish(request, route, Tier.STRATEGIST, AgentChoice.of(reply.ids(), reply.reason()), saw);
+        }
+    }
+
+    /** The decider's answer if it stands, else a note for the tier that decides instead. */
+    private record DeciderOutcome(AgentChoice choice, String note) { }
+
+    private DeciderOutcome tryDecider(AgentRequest request) {
+        try {
+            final String state = snapshot(request);
+            final JevDecider.Decision d = decider.decide(request, state, settings.timeout(Tier.DECIDER));
+            stats.inputTokens.get(Tier.DECIDER).addAndGet(d.inputTokens());
+            final int n = d.choice().actionIds().size();
+            if (d.confidence() >= settings.jevConfidenceThreshold && n >= request.minPicks() && n <= request.maxPicks()) {
+                return new DeciderOutcome(d.choice(), null);
+            }
+            stats.lowConfidence.incrementAndGet();
+            return new DeciderOutcome(null, String.format(Locale.ROOT, "(A fast model leaned towards %s but was unsure, confidence %.2f.)",
+                    describe(request, d.choice().actionIds()), d.confidence()));
+        } catch (JevDecider.Unexpressible e) {
+            stats.unexpressible.incrementAndGet();
+            return new DeciderOutcome(null, "");
+        } catch (RuntimeException e) {
+            stats.failures.get(Tier.DECIDER).incrementAndGet();
+            Logger.warn("tiered agent: the decider failed ({}); asking the reviewer", e.toString());
+            return new DeciderOutcome(null, "");
+        }
+    }
+
+    private Tier firstTier(AgentRequest request, Route route) {
+        Tier tier;
+        if (request.context().attempt() > 0) {
+            stats.retries.incrementAndGet();
+            tier = route.lastTier == null ? Tier.REVIEWER : route.lastTier.above();
+        } else if (request.kind() == DecisionKind.PRIORITY && request.context().opponentItemOnStack()) {
+            stats.stackResponses.incrementAndGet();
+            tier = settings.opponentStackTier;
+        } else {
+            tier = settings.firstTier.getOrDefault(request.kind(), Tier.DECIDER);
+        }
+        if (tier == Tier.DECIDER && decider == null) {
+            tier = Tier.REVIEWER;
+        }
+        return tier;
+    }
+
+    private AgentChoice finish(AgentRequest request, Route route, Tier by, AgentChoice choice, Set<Tier> saw) {
+        stats.answered.get(by).incrementAndGet();
+        route.lastTier = by;
+        final String outcome = "[" + name(by) + " chose " + describe(request, choice.actionIds()) + ".]";
+        for (Tier t : List.of(Tier.REVIEWER, Tier.STRATEGIST)) {
+            if (t == by) {
+                continue;
+            }
+            final StringBuilder sb = route.unseen.get(t);
+            if (!saw.contains(t)) {
+                sb.append(request.prompt()).append("\n\n");
+            }
+            sb.append(outcome).append("\n\n---\n\n");
+        }
+        return choice;
+    }
+
+    private void reset(String sessionKey, Route route) {
+        route.unseen.values().forEach(sb -> sb.setLength(0));
+        route.lastTier = null;
+        reviewer.endSession(sessionKey);
+        strategist.endSession(sessionKey);
+    }
+
+    private static String pending(Route route, Tier tier) {
+        final StringBuilder sb = route.unseen.get(tier);
+        return sb.length() == 0 ? "" : "# EARLIER DECISIONS OF THIS SESSION, ANSWERED BY ANOTHER MODEL\n\n" + sb
+                + "# NOW YOUR DECISION\n\n";
+    }
+
+    private static String withNote(String prompt, String note) {
+        return note == null || note.isBlank() ? prompt : prompt + "\n\n" + note;
+    }
+
+    private static String snapshot(AgentRequest request) {
+        final String s = request.context().snapshot() == null ? null : request.context().snapshot().get();
+        return s == null || s.isBlank() ? request.prompt() : s;
+    }
+
+    private static String describe(AgentRequest request, List<Integer> ids) {
+        if (ids.isEmpty()) {
+            return "nothing";
+        }
+        final List<String> parts = new ArrayList<>();
+        for (int id : ids) {
+            String d = "[" + id + "]";
+            for (GameAction a : request.options()) {
+                if (a.id() == id) {
+                    d = a.toPromptLine();
+                    break;
+                }
+            }
+            parts.add(d);
+        }
+        return String.join("; ", parts);
+    }
+
+    private static String name(Tier t) {
+        return switch (t) {
+            case DECIDER -> "The fast model";
+            case REVIEWER -> "The reviewer";
+            case STRATEGIST -> "The strategist";
+        };
+    }
+
+    private void count(Tier tier, ClaudeTier model) {
+        final ClaudeTier.Usage u = model.lastUsage();
+        stats.inputTokens.get(tier).addAndGet(u.input());
+        stats.outputTokens.get(tier).addAndGet(u.output());
+        stats.cacheReadTokens.get(tier).addAndGet(u.cacheRead());
+    }
+
+    @Override
+    public String summarize(SummaryRequest request) {
+        final StringBuilder prompt = new StringBuilder();
+        if (request.priorSummary() != null && !request.priorSummary().isBlank()) {
+            prompt.append("Earlier summary (keep what is still relevant):\n").append(request.priorSummary()).append("\n\n");
+        }
+        prompt.append(request.kind() == SummaryRequest.Kind.TURN ? "Notes about the turn just finished:\n"
+                : "Notes about what you did at instant speed during the opponents' turns:\n");
+        prompt.append(request.transcript() == null ? "" : request.transcript());
+        final String out = reviewer.complete(SUMMARY_INSTRUCTIONS, prompt.toString(), settings.timeout(Tier.REVIEWER));
+        count(Tier.REVIEWER, reviewer);
+        stats.summaries.incrementAndGet();
+        return out;
+    }
+
+    @Override
+    public void endSession(String sessionKey) {
+        routes.remove(sessionKey);
+        reviewer.endSession(sessionKey);
+        strategist.endSession(sessionKey);
+    }
+
+    @Override
+    public void close() {
+        Logger.info("tiered agent statistics:\n{}", stats);
+        if (ownedClient != null) {
+            ownedClient.close();
+        }
+    }
+}

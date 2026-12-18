@@ -16,9 +16,20 @@ import forge.llm.action.GameAction;
  *                   (id 0) is included.
  * @param minPicks   fewest ids the answer may hold (PRIORITY 1; ATTACK, BLOCK 0; CHOICE as asked)
  * @param maxPicks   most ids the answer may hold
+ * @param context    routing information for agents that use several models; {@link DecisionContext#NONE} if unknown
  */
 public record AgentRequest(String sessionKey, boolean newSession, DecisionKind kind, String prompt,
-                           List<GameAction> options, int minPicks, int maxPicks) {
+                           List<GameAction> options, int minPicks, int maxPicks, DecisionContext context) {
+
+    public AgentRequest {
+        context = context == null ? DecisionContext.NONE : context;
+    }
+
+    /** A request without routing context. */
+    public AgentRequest(String sessionKey, boolean newSession, DecisionKind kind, String prompt,
+                        List<GameAction> options, int minPicks, int maxPicks) {
+        this(sessionKey, newSession, kind, prompt, options, minPicks, maxPicks, DecisionContext.NONE);
+    }
 
     /** A request with the usual pick counts for its kind: one for PRIORITY, any number for ATTACK and BLOCK. */
     public AgentRequest(String sessionKey, boolean newSession, DecisionKind kind, String prompt, List<GameAction> options) {

@@ -85,6 +85,35 @@ public final class PromptBuilder {
         return sb.toString();
     }
 
+    /**
+     * A self-contained view of the game for a model that keeps no conversation: the game, memory, decklist, the
+     * most recent log lines, the board, the text of every card on it, and the decision. Touches no session state.
+     */
+    public String snapshot(Player me, DecisionKind kind, ActionSet set, Memory memory, String headline) {
+        final Game game = me.getGame();
+        final StringBuilder sb = new StringBuilder();
+        sb.append("# GAME\n");
+        sb.append("You are ").append(me.getName()).append(". Format: ").append(CommanderSummary.formatName(game)).append(". ");
+        sb.append("Opponents: ").append(String.join(", ", me.getOpponents().stream().map(Player::getName).toList())).append(".\n");
+        if (CommanderSummary.isCommanderGame(game)) {
+            sb.append(CommanderSummary.rulesReminder(game)).append('\n');
+        }
+        sb.append("\n# MEMORY\n").append(blankAs(memory.previousTurnSummary(), "(none)")).append('\n')
+                .append(blankAs(memory.instantSummary(), "")).append('\n');
+        sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
+        sb.append("\n# RECENT EVENTS\n")
+                .append(MatchLogView.render(MatchLogView.since(game, 0), COMPACT_LOG_LINES)).append('\n');
+        final GameStateRenderer.Rendered rendered = renderer.render(me);
+        sb.append("\n# CURRENT STATE\n").append(rendered.board()).append('\n');
+        final String reference = renderer.cardReference(rendered.mentioned(), new java.util.HashSet<>());
+        if (!reference.isEmpty()) {
+            sb.append("\n## Card text\n").append(reference).append('\n');
+        }
+        sb.append("\n# DECISION\n").append(headline).append("\n\n");
+        appendOptions(sb, set);
+        return sb.toString();
+    }
+
     /** A short reminder appended on retry when the previous answer was rejected. */
     public String retry(String problem, ActionSet set) {
         StringBuilder sb = new StringBuilder();

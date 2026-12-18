@@ -1,0 +1,306 @@
+package forge.llm.tier;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNull;
+import static org.testng.Assert.assertThrows;
+import static org.testng.Assert.assertTrue;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+
+import com.anthropic.client.AnthropicClient;
+import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import forge.llm.agent.AgentChoice;
+import forge.llm.agent.AgentRequest;
+import forge.llm.agent.DecisionContext;
+import forge.llm.agent.DecisionKind;
+import forge.llm.agent.SummaryRequest;
+
+public class TieredAgentTest {
+    private static final String HAIKU = "claude-haiku-5-5";
+    private static final String OPUS = "claude-opus-5-5";
+
+    private final Queue<FakeServer.Response> jevAnswers = new ConcurrentLinkedQueue<>();
+    private final Queue<String> haikuAnswers = new ConcurrentLinkedQueue<>();
+    private final Queue<String> opusAnswers = new ConcurrentLinkedQueue<>();
+    private FakeServer jev;
+    private FakeServer anthropic;
+    private AnthropicClient client;
+    private TierSettings settings;
+
+    @BeforeMethod
+    public void start() throws Exception {
+        jev = new FakeServer(r -> jevAnswers.isEmpty() ? new FakeServer.Response(500, "{}", 0) : jevAnswers.poll());
+        anthropic = new FakeServer(r -> {
+            final String model = JsonParser.parseString(r.body()).getAsJsonObject().get("model").getAsString();
+            final String text = (HAIKU.equals(model) ? haikuAnswers : opusAnswers).poll();
+            return text == null ? new FakeServer.Response(500, "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"none\"}}", 0)
+                    : FakeServer.Response.ok(message(model, text, "end_turn"));
+        });
+        client = AnthropicOkHttpClient.builder().apiKey("test").baseUrl(anthropic.url()).maxRetries(0).build();
+        settings = new TierSettings();
+        settings.jevApiKey = "jev-key";
+        settings.jevBaseUrl = jev.url();
+    }
+
+    @AfterMethod
+    public void stop() {
+        client.close();
+        jev.close();
+        anthropic.close();
+    }
+
+    private TieredAgent agent(boolean withJev) {
+        final JevDecider decider = withJev
+                ? new JevDecider(new JevClient(settings.jevBaseUrl, settings.jevPath, settings.jevApiKey, settings.jevModel))
+                : null;
+        return new TieredAgent(settings, decider, client);
+    }
+
+    static String message(String model, String text, String stopReason) {
+        final JsonObject m = new JsonObject();
+        m.addProperty("id", "msg_" + System.nanoTime());
+        m.addProperty("type", "message");
+        m.addProperty("role", "assistant");
+        m.addProperty("model", model);
+        final JsonArray content = new JsonArray();
+        final JsonObject thinking = new JsonObject();
+        thinking.addProperty("type", "thinking");
+        thinking.addProperty("thinking", "");
+        thinking.addProperty("signature", "sig");
+        content.add(thinking);
+        final JsonObject block = new JsonObject();
+        block.addProperty("type", "text");
+        block.addProperty("text", text);
+        content.add(block);
+        m.add("content", content);
+        m.addProperty("stop_reason", stopReason);
+        m.add("stop_sequence", null);
+        final JsonObject usage = new JsonObject();
+        usage.addProperty("input_tokens", 100);
+        usage.addProperty("output_tokens", 20);
+        usage.addProperty("cache_read_input_tokens", 50);
+        usage.addProperty("cache_creation_input_tokens", 0);
+        m.add("usage", usage);
+        return m.toString();
+    }
+
+    static String jevChoice(String choice, double confidence) {
+        return "{\"answers\":{\"q\":{\"type\":\"choice\",\"choice\":\"" + choice + "\",\"confidence\":" + confidence + "}}}";
+    }
+
+    static AgentRequest priority(String session, boolean newSession, String prompt, int attempt, boolean opponentOnStack) {
+        return new AgentRequest(session, newSession, DecisionKind.PRIORITY, prompt, JevDeciderTest.options(3, true), 1, 1,
+                new DecisionContext(attempt, 4, !opponentOnStack, !opponentOnStack, opponentOnStack, "You have priority.", () -> "STATE"));
+    }
+
+    private List<JsonObject> anthropicBodies(String model) {
+        final List<JsonObject> out = new ArrayList<>();
+        for (FakeServer.Received r : anthropic.received) {
+            final JsonObject o = JsonParser.parseString(r.body()).getAsJsonObject();
+            if (model.equals(o.get("model").getAsString())) {
+                out.add(o);
+            }
+        }
+        return out;
+    }
+
+    private static String lastUserText(JsonObject body) {
+        final JsonArray messages = body.getAsJsonArray("messages");
+        final JsonObject last = messages.get(messages.size() - 1).getAsJsonObject();
+        assertEquals(last.get("role").getAsString(), "user");
+        return last.get("content").isJsonPrimitive() ? last.get("content").getAsString()
+                : last.getAsJsonArray("content").get(0).getAsJsonObject().get("text").getAsString();
+    }
+
+    @Test
+    public void aConfidentDeciderAnswerStandsWithoutAnyClaudeCall() {
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o2", 0.9)));
+        final TieredAgent agent = agent(true);
+        final AgentChoice c = agent.decide(priority("s", true, "FULL PROMPT", 0, false));
+        assertEquals(c.actionIds(), List.of(2));
+        assertEquals(anthropic.received.size(), 0);
+        assertEquals(agent.stats().answered.get(Tier.DECIDER).get(), 1);
+    }
+
+    @Test
+    public void anUnsureDeciderHandsTheDecisionToTheReviewerWithItsLean() {
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o2", 0.4)));
+        haikuAnswers.add("{\"ids\":[1],\"escalate\":false,\"reason\":\"tempo\"}");
+        final TieredAgent agent = agent(true);
+        final AgentChoice c = agent.decide(priority("s", true, "FULL PROMPT", 0, false));
+        assertEquals(c.actionIds(), List.of(1));
+        assertEquals(c.reasoning(), "tempo");
+        final JsonObject body = anthropicBodies(HAIKU).get(0);
+        final String text = lastUserText(body);
+        assertTrue(text.startsWith("FULL PROMPT"));
+        assertTrue(text.contains("leaned towards [2] Option 2"), text);
+        assertTrue(text.contains("confidence 0.40"), text);
+        // the reviewer runs at low effort with a JSON answer, and without the fallback beta
+        final JsonObject output = body.getAsJsonObject("output_config");
+        assertEquals(output.get("effort").getAsString(), "low");
+        assertEquals(output.getAsJsonObject("format").get("type").getAsString(), "json_schema");
+        assertTrue(output.getAsJsonObject("format").getAsJsonObject("schema").getAsJsonObject("properties").has("escalate"));
+        assertFalse(body.has("fallbacks"));
+        assertFalse(body.has("thinking"));
+        assertEquals(agent.stats().lowConfidence.get(), 1);
+    }
+
+    @Test
+    public void theReviewerCanPassADecisionToTheStrategist() {
+        settings.jevEnabled = false;
+        haikuAnswers.add("{\"ids\":[],\"escalate\":true,\"reason\":\"lethal is on the table\"}");
+        opusAnswers.add("{\"ids\":[3],\"reason\":\"swing for lethal\"}");
+        final TieredAgent agent = agent(false);
+        final AgentChoice c = agent.decide(priority("s", true, "FULL PROMPT", 0, false));
+        assertEquals(c.actionIds(), List.of(3));
+        final JsonObject opus = anthropicBodies(OPUS).get(0);
+        assertTrue(lastUserText(opus).contains("The reviewer passed this decision to you: lethal is on the table"));
+        assertEquals(opus.get("fallbacks").getAsString(), "default");
+        assertEquals(opus.getAsJsonObject("output_config").get("effort").getAsString(), "high");
+        assertFalse(opus.getAsJsonObject("output_config").getAsJsonObject("format").getAsJsonObject("schema")
+                .getAsJsonObject("properties").has("escalate"));
+        final FakeServer.Received opusRequest = anthropic.received.get(anthropic.received.size() - 1);
+        assertTrue(opusRequest.header("anthropic-beta").contains("server-side-fallback-2026-07-01"));
+        assertEquals(agent.stats().escalations.get(), 1);
+    }
+
+    @Test
+    public void anOpponentsSpellOnTheStackGoesStraightToTheStrategist() {
+        opusAnswers.add("{\"ids\":[1],\"reason\":\"counter it\"}");
+        final TieredAgent agent = agent(true);
+        assertEquals(agent.decide(priority("r", true, "RESPONSE PROMPT", 0, true)).actionIds(), List.of(1));
+        assertEquals(jev.received.size(), 0);
+        assertEquals(anthropicBodies(HAIKU).size(), 0);
+        assertEquals(agent.stats().stackResponses.get(), 1);
+    }
+
+    @Test
+    public void aSlowDeciderMissesItsDeadlineAndTheReviewerDecides() {
+        settings.jevTimeout = Duration.ofMillis(200);
+        jevAnswers.add(new FakeServer.Response(200, jevChoice("o2", 0.99), 1500));
+        haikuAnswers.add("{\"ids\":[0],\"escalate\":false,\"reason\":\"hold up mana\"}");
+        final TieredAgent agent = agent(true);
+        assertEquals(agent.decide(priority("s", true, "FULL PROMPT", 0, false)).actionIds(), List.of(0));
+        assertEquals(agent.stats().failures.get(Tier.DECIDER).get(), 1);
+    }
+
+    @Test
+    public void promptsAnsweredByOthersAreReplayedAndHistoryOnlyGrows() {
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o1", 0.95)));
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o1", 0.3)));
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o1", 0.3)));
+        haikuAnswers.add("{\"ids\":[2],\"escalate\":false,\"reason\":\"a\"}");
+        haikuAnswers.add("{\"ids\":[0],\"escalate\":false,\"reason\":\"b\"}");
+        final TieredAgent agent = agent(true);
+        agent.decide(priority("s", true, "FULL PROMPT", 0, false));
+        agent.decide(priority("s", false, "DELTA TWO", 0, false));
+        agent.decide(priority("s", false, "DELTA THREE", 0, false));
+
+        final List<JsonObject> haiku = anthropicBodies(HAIKU);
+        assertEquals(haiku.size(), 2);
+        final JsonArray first = haiku.get(0).getAsJsonArray("messages");
+        assertEquals(first.size(), 1);
+        final String firstText = lastUserText(haiku.get(0));
+        assertTrue(firstText.contains("FULL PROMPT"));
+        assertTrue(firstText.contains("The fast model chose [1] Option 1."));
+        assertTrue(firstText.indexOf("FULL PROMPT") < firstText.indexOf("DELTA TWO"));
+
+        final JsonArray second = haiku.get(1).getAsJsonArray("messages");
+        assertEquals(second.size(), 3);
+        assertEquals(second.get(0), first.get(0)); // the earlier turn is sent again unchanged
+        assertEquals(second.get(1).getAsJsonObject().get("role").getAsString(), "assistant");
+        assertTrue(second.get(1).toString().contains("thinking")); // the whole reply, thinking included
+        assertTrue(lastUserText(haiku.get(1)).startsWith("DELTA THREE"));
+    }
+
+    @Test
+    public void theStrategistLearnsWhatTheReviewerDecided() {
+        settings.jevEnabled = false;
+        haikuAnswers.add("{\"ids\":[2],\"escalate\":false,\"reason\":\"a\"}");
+        opusAnswers.add("{\"ids\":[1],\"reason\":\"respond\"}");
+        final TieredAgent agent = agent(false);
+        agent.decide(priority("s", true, "FULL PROMPT", 0, false));
+        agent.decide(priority("s", false, "OPPONENT CAST", 0, true));
+        final String text = lastUserText(anthropicBodies(OPUS).get(0));
+        assertTrue(text.contains("FULL PROMPT"));
+        assertTrue(text.contains("The reviewer chose [2] Option 2."));
+        assertTrue(text.endsWith("OPPONENT CAST"), text);
+    }
+
+    @Test
+    public void aRejectedAnswerIsReaskedOneTierHigher() {
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o3", 0.9)));
+        opusAnswers.add("{\"ids\":[1],\"reason\":\"fixed\"}");
+        final TieredAgent agent = agent(true);
+        agent.decide(priority("s", true, "FULL PROMPT", 0, false));
+        // the decider's answer was rejected: the re-ask skips the decider; the reviewer fails, so the strategist answers
+        assertEquals(agent.decide(priority("s", false, "REJECTED, TRY AGAIN", 1, false)).actionIds(), List.of(1));
+        assertEquals(jev.received.size(), 1);
+        assertEquals(agent.stats().retries.get(), 1);
+        assertEquals(agent.stats().failures.get(Tier.REVIEWER).get(), 1);
+    }
+
+    @Test
+    public void aStrategistFailureReachesTheController() {
+        final TieredAgent agent = agent(true);
+        assertThrows(RuntimeException.class, () -> agent.decide(priority("s", true, "FULL PROMPT", 0, true)));
+        assertEquals(agent.stats().failures.get(Tier.STRATEGIST).get(), 1);
+    }
+
+    @Test
+    public void aRefusalIsAFailure() {
+        settings.jevEnabled = false;
+        anthropic.close();
+        // a reviewer refusal sends the decision up; the strategist answers
+        final Queue<String> stops = new ConcurrentLinkedQueue<>(List.of("refusal", "end_turn"));
+        try (FakeServer refusing = new FakeServer(r -> {
+            final String model = JsonParser.parseString(r.body()).getAsJsonObject().get("model").getAsString();
+            return FakeServer.Response.ok(message(model, "{\"ids\":[2],\"reason\":\"x\",\"escalate\":false}", stops.poll()));
+        })) {
+            final AnthropicClient c = AnthropicOkHttpClient.builder().apiKey("t").baseUrl(refusing.url()).maxRetries(0).build();
+            final TieredAgent agent = new TieredAgent(settings, null, c);
+            assertEquals(agent.decide(priority("s", true, "P", 0, false)).actionIds(), List.of(2));
+            assertEquals(agent.stats().failures.get(Tier.REVIEWER).get(), 1);
+            assertEquals(agent.stats().answered.get(Tier.STRATEGIST).get(), 1);
+            c.close();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    public void summariesAreWrittenByTheReviewerAsPlainText() {
+        haikuAnswers.add("Ramping into the big threat; opponent holds two cards.");
+        final TieredAgent agent = agent(true);
+        final String s = agent.summarize(new SummaryRequest(SummaryRequest.Kind.TURN, "Claude", "T3: cast a land", "earlier"));
+        assertEquals(s, "Ramping into the big threat; opponent holds two cards.");
+        final JsonObject body = anthropicBodies(HAIKU).get(0);
+        assertNull(body.getAsJsonObject("output_config").get("format"));
+        assertTrue(lastUserText(body).contains("Earlier summary"));
+    }
+
+    @Test
+    public void endingASessionForgetsItsConversations() {
+        settings.jevEnabled = false;
+        haikuAnswers.add("{\"ids\":[0],\"escalate\":false,\"reason\":\"a\"}");
+        haikuAnswers.add("{\"ids\":[0],\"escalate\":false,\"reason\":\"b\"}");
+        final TieredAgent agent = agent(false);
+        agent.decide(priority("s", true, "ONE", 0, false));
+        agent.endSession("s");
+        agent.decide(priority("s", true, "TWO", 0, false));
+        assertEquals(anthropicBodies(HAIKU).get(1).getAsJsonArray("messages").size(), 1);
+    }
+}

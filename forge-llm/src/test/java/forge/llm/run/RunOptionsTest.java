@@ -71,4 +71,24 @@ public class RunOptionsTest {
     public void anUnknownAgentIsRejected() {
         assertThrows(IllegalArgumentException.class, () -> parse("--agent", "nonsense").createAgent());
     }
+
+    @Test
+    public void theTieredAgentsSettingsComeFromTheOptions() {
+        final forge.llm.tier.TierSettings s = parse("--jev-provider", "aiml", "--jev-threshold", "0.55", "--wait-for-model",
+                "--first-tier", "attack=reviewer,block=strategist", "--stack-tier", "reviewer",
+                "--reviewer-effort", "medium").tierSettings();
+        assertEquals(s.jevBaseUrl, "https://api.aimlapi.com");
+        assertEquals(s.jevModel, "typesafe/jev-1.14");
+        assertEquals(s.jevConfidenceThreshold, 0.55, 1e-9);
+        assertTrue(s.waitForModel);
+        assertEquals(s.timeout(forge.llm.tier.Tier.STRATEGIST), null);
+        assertEquals(s.firstTier.get(forge.llm.agent.DecisionKind.ATTACK), forge.llm.tier.Tier.REVIEWER);
+        assertEquals(s.firstTier.get(forge.llm.agent.DecisionKind.BLOCK), forge.llm.tier.Tier.STRATEGIST);
+        assertEquals(s.firstTier.get(forge.llm.agent.DecisionKind.PRIORITY), forge.llm.tier.Tier.DECIDER);
+        assertEquals(s.opponentStackTier, forge.llm.tier.Tier.REVIEWER);
+        assertEquals(s.reviewerEffort, "medium");
+        assertEquals(s.strategistModel, "claude-opus-5-5");
+        assertEquals(parse("--wait-for-model").playerConfig().decisionTimeoutSeconds, 0);
+        assertFalse(parse("--jev", "off").tierSettings().jevEnabled);
+    }
 }

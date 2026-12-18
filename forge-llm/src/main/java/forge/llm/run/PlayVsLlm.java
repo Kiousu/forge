@@ -33,11 +33,12 @@ import forge.util.MyRandom;
  * <pre>
  * Usage: PlayVsLlm [--format commander|constructed] [--seats human,llm,ai,ai]
  *          [--deck1 &lt;file|library name|random&gt; ... --deckN ...]   (deck1 is yours; unnamed seats get a random shipped deck)
- *          [--agent heuristic|pass] [--seed S] [--transcript &lt;dir&gt;]
+ *          [--agent tiered|heuristic|pass] [--seed S] [--transcript &lt;dir&gt;]
  *          plus the agent options listed in {@link RunOptions}
  *        PlayVsLlm --list-decks [--format commander]    lists the decks in your Forge deck library
  * </pre>
- * Defaults: Commander, seats {@code human,llm,ai,ai}, the LLM driven by the heuristic stub until a model agent is configured. Exactly one seat
+ * Defaults: Commander, seats {@code human,llm,ai,ai}, the LLM seat played by the tiered agent (Jev, Haiku and Opus;
+ * see {@link RunOptions} for its keys and options). Exactly one seat
  * must be {@code human}. Run it from a directory next to forge-gui (e.g. forge-llm/).
  */
 public final class PlayVsLlm {
@@ -47,7 +48,7 @@ public final class PlayVsLlm {
     }
 
     public static void main(String[] args) {
-        final RunOptions options = RunOptions.parse(args);
+        final RunOptions options = RunOptions.parse(args).withDefault("agent", "tiered");
         final Format format = options.has("format") ? options.format() : Format.COMMANDER;
 
         GuiBase.setInterface(new GuiDesktop());

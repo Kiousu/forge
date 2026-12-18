@@ -39,6 +39,7 @@ import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
 import forge.llm.agent.ContextOverflowException;
 import forge.llm.agent.DecisionAgent;
+import forge.llm.agent.DecisionContext;
 import forge.llm.agent.DecisionKind;
 import forge.llm.bridge.AiBridge;
 import forge.llm.context.ContextManager;
@@ -569,13 +570,15 @@ public class PlayerControllerLlm extends PlayerControllerAi {
 
         consultationsThisTurn++;
         stats.consultations.incrementAndGet();
+        final DecisionContext context = decisionContext(kind, set, headline, ph, ownTurn);
 
         int invalid = 0;
         boolean sessionStarted = false;
         while (invalid <= cfg.maxRetries) {
             final AgentChoice choice;
             try {
-                choice = agent.decide(new AgentRequest(session.key(), !sessionStarted && fresh, kind, prompt, set.actions(), minPicks, maxPicks));
+                choice = agent.decide(new AgentRequest(session.key(), !sessionStarted && fresh, kind, prompt, set.actions(),
+                        minPicks, maxPicks, context.retry(invalid)));
             } catch (ContextOverflowException e) {
                 if (compact) {
                     Logger.warn("LLM player {}: even a compact prompt does not fit the model's context ({})", player.getName(), e.getMessage());
@@ -614,6 +617,15 @@ public class PlayerControllerLlm extends PlayerControllerAi {
             prompt = prompts.retry(problem, set);
         }
         return null;
+    }
+
+    private DecisionContext decisionContext(DecisionKind kind, ActionSet set, String headline, PhaseHandler ph, boolean ownTurn) {
+        final Game game = getGame();
+        final boolean opponentOnStack = !game.getStack().isEmpty()
+                && !player.equals(game.getStack().peekAbility().getActivatingPlayer());
+        final boolean main = ownTurn && ph.getPhase() != null && ph.getPhase().isMain();
+        return new DecisionContext(0, ph.getTurn(), ownTurn, main, opponentOnStack, headline,
+                () -> prompts.snapshot(player, kind, set, ctx.memory(), headline));
     }
 
     private void record(boolean ownTurn, PhaseHandler ph, String what, String reasoning) {

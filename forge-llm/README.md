@@ -6,8 +6,8 @@ handed to a `DecisionAgent`. The other prompts the engine can raise (mulligans, 
 still the built-in AI's; moving them to the model is in progress.
 
 Originally written by Tim Boode (timboode's `llm-player-opencode` branch); see `CREDITS.md`. This branch drops the
-opencode, OpenAI-compatible and MCP card-server transports in favour of a tiered agent (Claude and Jev) that is
-being built. Until it lands, the stub agents (no model needed) drive the tests and the launchers.
+opencode, OpenAI-compatible and MCP card-server transports in favour of a tiered agent (`forge.llm.tier`, below).
+The stub agents (no model needed) drive the tests.
 
 ## Keeping this mergeable with upstream Forge
 
@@ -30,6 +30,7 @@ being built. Until it lands, the stub agents (no model needed) drive the tests a
 | `context` | `ContextManager`: the memory lifecycle (below). Pure strings + `DecisionAgent`, no game types. |
 | `control` | `PlayerControllerLlm` / `LobbyPlayerLlm` (the integration point), `PriorityGate` (when is the model worth waking), `LlmPlayerConfig`, `LlmStats`. |
 | `bridge`  | `AiBridge` - the only coupling to forge-ai internals. |
+| `tier`    | `TieredAgent`: routes each decision between Jev (`JevClient`, `JevDecider`), Haiku and Opus (`ClaudeTier`), with `TierSettings` and `TierStats`. |
 | `run`     | `PlayVsLlm` (**play in the Forge GUI** against LLM opponents), `LlmMatchRunner` (headless games, modelled on `forge sim`), plus the shared `RunOptions`, `MatchSetup`, `DeckSource`, `Format`, `Seat`, `GameLauncher`. |
 
 ## How a decision flows
@@ -65,6 +66,27 @@ being built. Until it lands, the stub agents (no model needed) drive the tests a
   summaries go into the first prompt of the new turn (and the instant summary is folded into the turn
   summary when that turn ends).
 
+## The tiered agent
+
+Three models play one seat:
+
+| Tier | Model | Gets |
+|------|-------|------|
+| Decider | TypeSafe Jev (`jev-latest`, or `typesafe/jev-1.14` through AI/ML API) | every decision first, as typed questions over a self-contained snapshot of the game |
+| Reviewer | `claude-haiku-5-5`, low effort | what Jev is unsure of (below the confidence threshold, default 0.7), cannot express, or misses its 3 s deadline on |
+| Strategist | `claude-opus-5-5`, high effort | priority with an opponent's spell or ability on the stack, whatever Haiku passes up or fails on (20 s deadline), and re-asks of rejected answers |
+
+If Opus fails or misses its 120 s deadline, Forge's own AI makes that decision. `--wait-for-model` removes every
+deadline. Haiku and Opus each keep one conversation per session; decisions another tier answered are replayed to
+them, with what was chosen, ahead of their next prompt. Opus requests opt in to the API's server-side refusal
+fallback (`fallbacks: "default"`), so a declined request is retried on another model by the API. Haiku also writes
+the end-of-turn summaries.
+
+Keys come from the environment: `ANTHROPIC_API_KEY`, and `JEV_API_KEY` (or `TYPESAFE_API_KEY`). Without a Jev key,
+or with `--jev off`, Haiku takes Jev's place. Options: `--jev-provider typesafe|aiml`, `--jev-threshold`,
+`--strategist-model/-effort`, `--reviewer-model/-effort`, `--first-tier priority=decider,attack=reviewer,...`,
+`--stack-tier`, `--wait-for-model`.
+
 ## Running it
 
 Needs JDK 17+ (`JAVA_HOME` is used when set) and the Forge build. Build once from the repository root, then use the
@@ -82,7 +104,7 @@ mvn -pl forge-llm -am test                          # unit + integration tests
 
 Options are shared by both (`forge.llm.run.RunOptions` documents them): `--format constructed|commander`,
 `--seats human,llm,ai,ai`, `--deck1 .. --deckN` (a .dck file, a name from your Forge deck library, or `random`),
-`--agent heuristic|pass`, `--seed`, `--transcript <dir>` (every prompt the model saw and every answer). Seats without a deck get a random deck that ships with Forge
+`--agent tiered|heuristic|pass`, `--seed`, `--transcript <dir>` (every prompt the model saw and every answer). Seats without a deck get a random deck that ships with Forge
 (the 180 commander precons for Commander).
 
 ## Playing a game against the LLM yourself (Commander or Constructed)
@@ -94,7 +116,7 @@ llm play --seats human,llm,llm,ai --deck1 "<your deck>"
 ```
 
 This opens the normal Forge window and starts a match straight away with you in your seat; the other seats are LLM-
-or AI-driven. Defaults: Commander, seats `human,llm,ai,ai`, the heuristic stub agent.
+or AI-driven. Defaults: Commander, seats `human,llm,ai,ai`, the tiered agent (`llm run` defaults to the heuristic stub).
 Exactly one seat must be `human`. `--format constructed` plays a normal 1v1 (`--seats human,llm`).
 
 Things to expect: the opponent's turns look like the built-in AI's but with pauses while the model thinks.
