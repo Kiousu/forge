@@ -1,11 +1,14 @@
 package forge.adventure.scene;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
+import com.badlogic.gdx.scenes.scene2d.ui.Dialog;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
+import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.Window;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
@@ -33,6 +36,7 @@ import forge.adventure.world.WorldSave;
 import forge.deck.Deck;
 import forge.deck.DeckSection;
 import forge.gui.FThreads;
+import forge.model.CardBlock;
 import forge.screens.TransitionScreen;
 import forge.sound.SoundEffectType;
 import forge.sound.SoundSystem;
@@ -41,7 +45,10 @@ import forge.util.MyRandom;
 import forge.util.ScreenUtil;
 
 import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static forge.adventure.util.AdventureEventController.EventStatus.*;
 
@@ -191,7 +198,7 @@ public class EventScene extends MenuScene implements IAfterMatch {
 
         editDeck = ui.findActor("editDeck");
 
-        ui.onButtonPress("reroll", EventScene.this::reroll);
+        ui.onButtonPress("reroll", EventScene.this::rerollOrChoose);
         reroll = ui.findActor("reroll");
         if (reroll != null) {
             rerollLift = reroll.getY() - back.getY();
@@ -354,10 +361,15 @@ public class EventScene extends MenuScene implements IAfterMatch {
 
         if (reroll != null) {
             int price = Config.instance().getConfigData().eventRerollPrice;
-            reroll.setVisible(canReroll());
-            layoutForReroll(canReroll());
-            reroll.setText("[+Refresh][+shards]" + price);
-            reroll.setDisabled(Current.player().getShards() < price);
+            reroll.setVisible(canReroll() || canChoose());
+            layoutForReroll(canReroll() || canChoose());
+            if (canChoose()) {
+                reroll.setText(Forge.getLocalizer().getMessageorUseDefault("advChangeEvent", "Change event"));
+                reroll.setDisabled(false);
+            } else {
+                reroll.setText("[+Refresh][+shards]" + price);
+                reroll.setDisabled(Current.player().getShards() < price);
+            }
         }
 
         //todo: add translations
@@ -482,6 +494,18 @@ public class EventScene extends MenuScene implements IAfterMatch {
         return reroll != null && Config.instance().getConfigData().eventRerollPrice > 0 && currentEvent.eventStatus == Available;
     }
 
+    // Where the realm sells no reroll, the reroll button lets the player choose the event instead.
+    private boolean canChoose() {
+        return reroll != null && Config.instance().getConfigData().eventRerollPrice <= 0 && currentEvent.eventStatus == Available;
+    }
+
+    private void rerollOrChoose() {
+        if (canReroll())
+            reroll();
+        else if (canChoose())
+            chooseEvent();
+    }
+
     // Puts Back beside the reroll button with a full width Join Event below, and shortens the info panel above.
     private void layoutForReroll(boolean show) {
         if (show == rerollLayout)
@@ -514,9 +538,91 @@ public class EventScene extends MenuScene implements IAfterMatch {
 
         Current.player().takeShards(Config.instance().getConfigData().eventRerollPrice);
         SoundSystem.instance.play(SoundEffectType.Shuffle, false);
+        replaceEvent(rerolled);
+    }
+
+    private void replaceEvent(AdventureEventData replacement) {
         Current.player().removeEvent(currentEvent);
-        AdventureEventController.instance().initializeEvent(rerolled, currentEvent.sourceID, currentEvent.eventOrigin, changes);
-        Forge.switchScene(EventScene.instance(lastGameScene, rerolled, changes));
+        AdventureEventController.instance().initializeEvent(replacement, currentEvent.sourceID, currentEvent.eventOrigin, changes);
+        Forge.switchScene(EventScene.instance(lastGameScene, replacement, changes));
+    }
+
+    // A format list and a set list: every format that has a set to hold it in this realm, and that format's sets.
+    private void chooseEvent() {
+        Localizer localizer = Forge.getLocalizer();
+        Map<String, AdventureEventController.EventFormat> formats = new LinkedHashMap<>();
+        Map<AdventureEventController.EventFormat, List<CardBlock>> blocks = new EnumMap<>(AdventureEventController.EventFormat.class);
+        for (AdventureEventController.EventFormat format : new AdventureEventController.EventFormat[]{
+                AdventureEventController.EventFormat.Jumpstart, AdventureEventController.EventFormat.Draft, AdventureEventController.EventFormat.Sealed}) {
+            List<CardBlock> choosable = AdventureEventData.choosableBlocks(format);
+            if (choosable.isEmpty())
+                continue;
+            formats.put(format.toString(), format);
+            blocks.put(format, choosable);
+        }
+        if (formats.isEmpty()) {
+            showEventUnavailable();
+            return;
+        }
+
+        SelectBox<String> blockBox = Controls.newComboBox();
+        String currentFormat = formats.containsKey(currentEvent.format.toString()) ? currentEvent.format.toString() : formats.keySet().iterator().next();
+        SelectBox<String> formatBox = Controls.newComboBox(formats.keySet().toArray(new String[0]), currentFormat, o -> {
+            //The set list always holds the sets of the format shown, and one of them is selected.
+            Array<String> names = new Array<>();
+            for (CardBlock block : blocks.get(formats.get((String) o)))
+                names.add(block.getName());
+            blockBox.setItems(names);
+            if (names.contains(currentEvent.cardBlockName, false))
+                blockBox.setSelected(currentEvent.cardBlockName);
+            else
+                blockBox.setSelectedIndex(0);
+            return null;
+        });
+        blockBox.setAlignment(Align.right);
+        blockBox.getList().setAlignment(Align.center);
+
+        Dialog dialog = createGenericDialog("", localizer.getMessageorUseDefault("advChooseEvent", "Choose the event"),
+                localizer.getMessage("lblOK"), localizer.getMessage("lblCancel"), () -> {
+                    AdventureEventController.EventFormat format = formats.get(formatBox.getSelected());
+                    CardBlock block = blocks.get(format).get(blockBox.getSelectedIndex());
+                    removeDialog();
+                    holdEvent(format, block);
+                }, this::removeDialog);
+        float width = stage.getWidth() * 0.7f;
+        dialog.getContentTable().row();
+        dialog.getContentTable().add(formatBox).width(width).pad(2);
+        dialog.getContentTable().row();
+        dialog.getContentTable().add(blockBox).width(width).pad(2);
+        showDialog(dialog);
+    }
+
+    private void holdEvent(AdventureEventController.EventFormat format, CardBlock block) {
+        advance.setDisabled(true);
+        reroll.setDisabled(true);
+        reroll.setText(Forge.getLocalizer().getMessageorUseDefault("advEventLoading", "Loading..."));
+        //Making an event (boosters, opponents) is slow. Posted twice so a frame with the loading text is drawn first.
+        Gdx.app.postRunnable(() -> Gdx.app.postRunnable(() -> {
+            advance.setDisabled(false);
+            if (Forge.getCurrentScene() != this || !canChoose()) {
+                refresh();
+                return;
+            }
+            AdventureEventData chosen = AdventureEventController.instance().createEvent(format, block, Current.world().getRandom().nextLong());
+            if (chosen == null) {
+                refresh(); //the event shown stays as it is
+                showEventUnavailable();
+                return;
+            }
+            SoundSystem.instance.play(SoundEffectType.Shuffle, false);
+            replaceEvent(chosen);
+        }));
+    }
+
+    private void showEventUnavailable() {
+        Localizer localizer = Forge.getLocalizer();
+        showDialog(createGenericDialog("", localizer.getMessageorUseDefault("advEventUnavailable", "That event cannot be held here."),
+                localizer.getMessage("lblOK"), null, this::removeDialog, null));
     }
 
     public void advance() {
