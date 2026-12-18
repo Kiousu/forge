@@ -258,7 +258,8 @@ public final class PriorityActionEnumerator {
         return c.getName() + " (#" + c.getId() + ")";
     }
 
-    private static String subject(SpellAbility sa) {
+    /** How the prompt names an ability: the card, and for an activated ability its text. */
+    public static String subject(SpellAbility sa) {
         final Card host = sa.getHostCard();
         if (sa.isSpell() || sa.isLandAbility()) {
             return cardLabel(host);
@@ -266,7 +267,8 @@ public final class PriorityActionEnumerator {
         return cardLabel(host) + " ability: " + abbreviate(sa.getDescription());
     }
 
-    private static String targetLabel(Player viewer, GameObject target) {
+    /** How the prompt names a target, as {@code viewer} may see it. */
+    public static String targetLabel(Player viewer, GameObject target) {
         if (target instanceof Card c) {
             if (!c.getView().canBeShownTo(viewer.getView())) {
                 return "a hidden card";
@@ -282,7 +284,7 @@ public final class PriorityActionEnumerator {
         return target.toString();
     }
 
-    private static String targetKey(GameObject target) {
+    public static String targetKey(GameObject target) {
         if (target instanceof Card c) {
             return "c" + c.getId();
         }
@@ -295,7 +297,7 @@ public final class PriorityActionEnumerator {
         return target.toString();
     }
 
-    private static GameAction.TargetKind targetKind(Player me, GameObject target) {
+    public static GameAction.TargetKind targetKind(Player me, GameObject target) {
         Player owner = null;
         if (target instanceof Card c) {
             owner = c.getController();

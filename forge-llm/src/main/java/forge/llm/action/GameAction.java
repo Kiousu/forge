@@ -7,7 +7,7 @@ package forge.llm.action;
  */
 public abstract class GameAction {
 
-    public enum Type { PASS, PLAY_LAND, CAST_SPELL, ACTIVATE_ABILITY, ATTACK, BLOCK }
+    public enum Type { PASS, PLAY_LAND, CAST_SPELL, ACTIVATE_ABILITY, ATTACK, BLOCK, CHOICE }
 
     /** Who a targeted action points at; lets simple (stub) agents avoid hurting themselves. */
     public enum TargetKind { NONE, OWN, OPPONENT, NEUTRAL }

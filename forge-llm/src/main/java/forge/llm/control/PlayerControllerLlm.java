@@ -15,6 +15,7 @@ import com.google.common.eventbus.Subscribe;
 import forge.LobbyPlayer;
 import forge.ai.PlayerControllerAi;
 import forge.game.Game;
+import forge.game.GameObject;
 import forge.game.card.Card;
 import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
@@ -28,6 +29,7 @@ import forge.llm.action.ActionExecutor;
 import forge.llm.action.ActionSet;
 import forge.llm.action.AttackAction;
 import forge.llm.action.BlockAction;
+import forge.llm.action.ChoiceOption;
 import forge.llm.action.CombatActionEnumerator;
 import forge.llm.action.GameAction;
 import forge.llm.action.PassAction;
@@ -85,7 +87,7 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         this.cfg = cfg;
         this.stats = stats;
         this.ctx = new ContextManager(p.getName(), agent);
-        this.prompts = new PromptBuilder(cfg.maxLogLines, cfg.rules != null);
+        this.prompts = new PromptBuilder(cfg.maxLogLines);
         this.executor = new ActionExecutor(p, getAi());
         game.subscribeToEvents(new TurnLifecycle());
     }
@@ -195,7 +197,7 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         }
 
         final PriorityAction chosen = (PriorityAction) action;
-        final List<SpellAbility> prepared = executor.prepare(chosen);
+        final List<SpellAbility> prepared = executor.prepare(chosen, this::pickTargets);
         if (prepared == null) {
             Logger.warn("LLM player {}: could not set up '{}' (targets or X could not be resolved)", player.getName(), chosen.describe());
             markFailed(chosen);
@@ -461,15 +463,83 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         return what.length() == 0 ? "none" : what.toString();
     }
 
+    // ---- choices ----------------------------------------------------------------------------------------
+
+    /**
+     * Asks the agent for the targets of one part of an ability, used when the built-in AI's setup left that
+     * part without valid targets (the AI would not have played it this way, but the agent chose to).
+     *
+     * @return whether the part now holds a valid set of targets
+     */
+    private boolean pickTargets(SpellAbility part) {
+        final List<GameObject> candidates = AiBridge.targetCandidates(part);
+        final int min = Math.max(part.getMinTargets(), 1);
+        final int max = Math.min(part.getMaxTargets(), candidates.size());
+        if (candidates.isEmpty() || min > max) {
+            return false;
+        }
+        final List<ChoiceOption<GameObject>> options = new ArrayList<>();
+        for (GameObject target : candidates) {
+            options.add(new ChoiceOption<>(target, PriorityActionEnumerator.targetLabel(player, target),
+                    PriorityActionEnumerator.targetKey(target), PriorityActionEnumerator.targetKind(player, target)));
+        }
+        final ActionSet set = new ActionSet(options, List.of());
+        final String count = min == max ? String.valueOf(min) : min + " to " + max;
+        final String headline = "Choose the targets for " + PriorityActionEnumerator.subject(part.getRootAbility())
+                + (part == part.getRootAbility() ? "" : " (the part: " + part.getDescription() + ")")
+                + ". Pick " + count + " (ACTION id, or ACTIONS id, id).";
+        final AgentChoice choice = consult(DecisionKind.CHOICE, set, headline, min, max,
+                c -> applyTargets(part, set, c, min, max));
+        if (choice == null) {
+            part.resetTargets();
+            return false;
+        }
+        return true;
+    }
+
+    private static String applyTargets(SpellAbility part, ActionSet set, AgentChoice choice, int min, int max) {
+        final String problem = validatePicks(set, choice, min, max);
+        if (problem != null) {
+            return problem;
+        }
+        part.resetTargets();
+        for (int id : choice.actionIds()) {
+            final GameObject target = ((ChoiceOption<?>) set.byId(id)).payload() instanceof GameObject g ? g : null;
+            if (target == null || !AiBridge.canTarget(part, target)) {
+                part.resetTargets();
+                return "[" + id + "] cannot be targeted together with the others you picked.";
+            }
+            part.getTargets().add(target);
+        }
+        if (!part.isTargetNumberValid()) {
+            part.resetTargets();
+            return "That set of targets is not valid for this ability.";
+        }
+        return null;
+    }
+
+    /** Null if the answer picks between {@code min} and {@code max} distinct listed ids, else the problem. */
+    private static String validatePicks(ActionSet set, AgentChoice choice, int min, int max) {
+        final List<Integer> ids = choice.actionIds();
+        if (ids.size() < min || ids.size() > max) {
+            return "Pick " + (min == max ? "exactly " + min : "between " + min + " and " + max) + " of the listed ids; you picked " + ids.size() + ".";
+        }
+        if (new HashSet<>(ids).size() != ids.size()) {
+            return "Do not pick the same id twice.";
+        }
+        for (int id : ids) {
+            if (set.byId(id) == null) {
+                return "There is no option [" + id + "].";
+            }
+        }
+        return null;
+    }
+
     // ---- consulting the agent ---------------------------------------------------------------------------
 
     /**
      * Builds the prompt for this decision, asks the agent and validates the answer, re-asking up to
      * {@code maxRetries} times with the problem spelled out.
-     *
-     * A "Query MTG rules" answer is served without consuming a retry: the lookup result is handed back in the
-     * same conversation (the game state has not changed) and the model may look up to
-     * {@code maxRulesQueriesPerDecision} times before it must choose an action.
      *
      * If the agent reports that its context window overflowed, the conversation is thrown away and the decision
      * is put to a fresh session with a compact full prompt (once; if even that does not fit, the AI decides).
@@ -478,6 +548,12 @@ public class PlayerControllerLlm extends PlayerControllerAi {
      * @return the accepted choice, or null if the agent failed or never produced an acceptable answer
      */
     private AgentChoice consult(DecisionKind kind, ActionSet set, String headline,
+                                Function<AgentChoice, String> validator) {
+        final boolean single = kind == DecisionKind.PRIORITY;
+        return consult(kind, set, headline, single ? 1 : 0, single ? 1 : set.actions().size(), validator);
+    }
+
+    private AgentChoice consult(DecisionKind kind, ActionSet set, String headline, int minPicks, int maxPicks,
                                 Function<AgentChoice, String> validator) {
         final PhaseHandler ph = getGame().getPhaseHandler();
         final boolean ownTurn = ph.isPlayerTurn(player);
@@ -494,15 +570,12 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         consultationsThisTurn++;
         stats.consultations.incrementAndGet();
 
-        final int queryId = set.queryOptionId();
-        final boolean canLookUp = cfg.rules != null;
-        int queries = 0;
         int invalid = 0;
         boolean sessionStarted = false;
         while (invalid <= cfg.maxRetries) {
             final AgentChoice choice;
             try {
-                choice = agent.decide(new AgentRequest(session.key(), !sessionStarted && fresh, kind, prompt, set.actions()));
+                choice = agent.decide(new AgentRequest(session.key(), !sessionStarted && fresh, kind, prompt, set.actions(), minPicks, maxPicks));
             } catch (ContextOverflowException e) {
                 if (compact) {
                     Logger.warn("LLM player {}: even a compact prompt does not fit the model's context ({})", player.getName(), e.getMessage());
@@ -530,24 +603,6 @@ public class PlayerControllerLlm extends PlayerControllerAi {
                 invalid++;
                 prompt = prompts.retry("No answer was given.", set);
                 stats.invalidAnswers.incrementAndGet();
-                continue;
-            }
-            if (canLookUp && choice.isRulesQuery(queryId)) {
-                if (queries >= cfg.maxRulesQueriesPerDecision) {
-                    invalid++;
-                    prompt = prompts.retry("You have already used your " + cfg.maxRulesQueriesPerDecision
-                            + " rules lookups for this decision. Choose an action from the list now.", set);
-                    stats.invalidAnswers.incrementAndGet();
-                    continue;
-                }
-                queries++;
-                consultationsThisTurn++;
-                stats.consultations.incrementAndGet();
-                stats.rulesQueries.incrementAndGet();
-                final String result = cfg.rules.search(choice.searchTerms(), cfg.maxRulesResultLines);
-                Logger.info("LLM player {}: rules lookup {} -> {} characters", player.getName(),
-                        choice.searchTerms(), result.length());
-                prompt = prompts.rulesResult(choice.searchTerms(), result, set);
                 continue;
             }
             final String problem = validator.apply(choice);

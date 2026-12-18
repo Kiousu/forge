@@ -33,11 +33,11 @@ import forge.util.MyRandom;
  * <pre>
  * Usage: PlayVsLlm [--format commander|constructed] [--seats human,llm,ai,ai]
  *          [--deck1 &lt;file|library name|random&gt; ... --deckN ...]   (deck1 is yours; unnamed seats get a random shipped deck)
- *          [--agent opencode|heuristic|pass] [--seed S] [--transcript &lt;dir&gt;]
- *          plus the agent and opencode options listed in {@link RunOptions}
+ *          [--agent heuristic|pass] [--seed S] [--transcript &lt;dir&gt;]
+ *          plus the agent options listed in {@link RunOptions}
  *        PlayVsLlm --list-decks [--format commander]    lists the decks in your Forge deck library
  * </pre>
- * Defaults: Commander, seats {@code human,llm,ai,ai}, the LLM driven by the opencode agent. Exactly one seat
+ * Defaults: Commander, seats {@code human,llm,ai,ai}, the LLM driven by the heuristic stub until a model agent is configured. Exactly one seat
  * must be {@code human}. Run it from a directory next to forge-gui (e.g. forge-llm/).
  */
 public final class PlayVsLlm {
@@ -47,8 +47,7 @@ public final class PlayVsLlm {
     }
 
     public static void main(String[] args) {
-        // The launcher is for real models: unlike the headless runner it defaults to the opencode agent.
-        final RunOptions options = RunOptions.parse(args).withDefault("agent", "opencode");
+        final RunOptions options = RunOptions.parse(args);
         final Format format = options.has("format") ? options.format() : Format.COMMANDER;
 
         GuiBase.setInterface(new GuiDesktop());
@@ -68,7 +67,7 @@ public final class PlayVsLlm {
             System.exit(2);
         }
 
-        // Start the model first: a wrong opencode or model setting should fail here on the console, not in a window.
+        // Start the model first: a wrong model setting should fail here on the console, not in a window.
         final DecisionAgent baseAgent;
         try {
             baseAgent = options.createAgent();

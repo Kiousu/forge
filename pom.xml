@@ -69,6 +69,7 @@
         <module>forge-gui-mobile</module>
         <module>forge-gui-mobile-dev</module>
         <module>forge-gui-desktop</module>
+        <module>forge-llm</module>
         <module>forge-lda</module>
         <module>adventure-editor</module>
         <module>forge-gui-android</module>
@@ -388,13 +389,6 @@
             <id>ios</id>
             <modules>
                 <module>forge-gui-ios</module>
-            </modules>
-        </profile>
-        <!-- Opt-in LLM-controlled player integration (self-contained, see forge-llm/README.md): mvn -Pllm ... -->
-        <profile>
-            <id>llm</id>
-            <modules>
-                <module>forge-llm</module>
             </modules>
         </profile>
     </profiles>

@@ -53,6 +53,16 @@ final class ChaosAgent implements DecisionAgent {
                 }
                 return AgentChoice.of(ids, "chaos: random attackers");
             }
+            case CHOICE: {
+                List<GameAction> shuffled = new ArrayList<>(options);
+                java.util.Collections.shuffle(shuffled, random);
+                int picks = request.minPicks() + random.nextInt(request.maxPicks() - request.minPicks() + 1);
+                List<Integer> ids = new ArrayList<>();
+                for (GameAction a : shuffled.subList(0, picks)) {
+                    ids.add(a.id());
+                }
+                return AgentChoice.of(ids, "chaos: random picks");
+            }
             default: {
                 Set<Integer> blockers = new HashSet<>();
                 List<Integer> ids = new ArrayList<>();

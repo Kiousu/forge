@@ -22,8 +22,8 @@ import forge.util.MyRandom;
  * <pre>
  * Usage: LlmMatchRunner [--format constructed|commander] [--seats llm,ai,ai,ai] [--deck1 &lt;file|name|random&gt; ... --deckN ...]
  *          [--games N] [--seed S] [--timeout &lt;seconds per game&gt;] [--transcript &lt;dir&gt;] [--log]
- *          [--agent heuristic|pass|opencode] [--opponent llm]   (the latter is shorthand for --seats llm,llm)
- *          plus the agent and opencode options listed in {@link RunOptions}
+ *          [--agent heuristic|pass] [--opponent llm]   (the latter is shorthand for --seats llm,llm)
+ *          plus the agent options listed in {@link RunOptions}
  * </pre>
  * Seats without a deck get a random deck that ships with Forge (commander precons for Commander). Run from a
  * directory next to forge-gui (e.g. forge-llm/) so that Forge finds its resource files.
@@ -88,7 +88,7 @@ public final class LlmMatchRunner {
             }
         } finally {
             if (baseAgent instanceof AutoCloseable closeable) {
-                closeable.close(); // stops the opencode server
+                closeable.close();
             }
             System.out.flush();
         }

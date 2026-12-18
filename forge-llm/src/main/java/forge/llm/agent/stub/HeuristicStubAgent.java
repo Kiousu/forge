@@ -31,7 +31,23 @@ public final class HeuristicStubAgent implements DecisionAgent {
             case PRIORITY -> priority(request.options());
             case ATTACK -> attack(request.options());
             case BLOCK -> block(request.options());
+            case CHOICE -> choose(request);
         };
+    }
+
+    /** Picks as few options as allowed (at least one), preferring the opponent's things over neutral ones and its own. */
+    private AgentChoice choose(AgentRequest request) {
+        final int picks = Math.max(request.minPicks(), Math.min(1, request.maxPicks()));
+        final List<Integer> ids = request.options().stream()
+                .sorted(Comparator.comparingInt(a -> switch (a.targetKind()) {
+                    case OPPONENT -> 0;
+                    case NONE, NEUTRAL -> 1;
+                    case OWN -> 2;
+                }))
+                .limit(picks)
+                .map(GameAction::id)
+                .toList();
+        return AgentChoice.of(ids, "stub: opponent's things first");
     }
 
     private AgentChoice priority(List<GameAction> options) {
