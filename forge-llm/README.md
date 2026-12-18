@@ -11,13 +11,16 @@ The stub agents (no model needed) drive the tests.
 
 ## Keeping this mergeable with upstream Forge
 
-* The module is **additive**: no existing source file is modified. The only change outside `forge-llm/` is
-  its line in the root `pom.xml` module list.
+* The module is **almost additive**. Outside `forge-llm/` there is its line in the root `pom.xml` module list and
+  a small lobby hook in forge-gui and forge-gui-desktop: `LobbySlotType.LLM`, the `LlmPlayerProvider` interface
+  (found through `ServiceLoader`), and an "LLM" radio button in the desktop `PlayerPanel` that shows only when a
+  provider is on the classpath. Forge built without this module behaves exactly as before.
 * It extends two public forge-ai types (`LobbyPlayerAi`, `PlayerControllerAi`) and calls public engine APIs.
 * Everything that reaches into forge-ai helpers written for the built-in AI (`ComputerUtilAbility`,
   `ComputerUtilMana`, `AiController.canPlaySa`...) goes through **one file**: `bridge/AiBridge.java`. If an
   upstream refactor breaks us, that is where to look first.
-* Nothing in Forge refers to this module; deleting `forge-llm/` and its module line removes the feature entirely.
+* Nothing in Forge refers to this module by name; deleting `forge-llm/` and its module line removes the feature (the
+  lobby hook then finds no provider and offers no LLM seat).
 
 ## Layout (`forge.llm.*`)
 
@@ -31,6 +34,7 @@ The stub agents (no model needed) drive the tests.
 | `control` | `PlayerControllerLlm` / `LobbyPlayerLlm` (the integration point), `PriorityGate` (when is the model worth waking), `LlmPlayerConfig`, `LlmStats`. |
 | `bridge`  | `AiBridge` - the only coupling to forge-ai internals. |
 | `tier`    | `TieredAgent`: routes each decision between Jev (`JevClient`, `JevDecider`), Haiku and Opus (`ClaudeTier`), with `TierSettings` and `TierStats`. |
+| `lobby`   | `LlmSeatProvider`: the LLM seat in Forge's own lobby, set up from `llm.properties`. |
 | `run`     | `PlayVsLlm` (**play in the Forge GUI** against LLM opponents), `LlmMatchRunner` (headless games, modelled on `forge sim`), plus the shared `RunOptions`, `MatchSetup`, `DeckSource`, `Format`, `Seat`, `GameLauncher`. |
 
 ## How a decision flows
@@ -98,6 +102,7 @@ mvn -pl forge-llm -am compile                       # also writes forge-llm/targ
 
 llm play  [options]               # play in the Forge window against LLM opponents (below)
 llm run   [options]               # headless games: results, statistics, --transcript <dir>
+llm forge                         # Forge itself, with an LLM seat in the lobby (below)
 
 mvn -pl forge-llm -am test                          # unit + integration tests
 ```
@@ -123,6 +128,28 @@ Things to expect: the opponent's turns look like the built-in AI's but with paus
 Add `--transcript out/` to read afterwards what each LLM seat was shown and what it answered. It does not
 touch Forge's own lobby or any Forge source: it starts the desktop application the way `forge.view.Main` does and hands
 a ready-made table to Forge's `HostedMatch`.
+
+## The LLM seat in Forge's lobby
+
+`llm forge` starts Forge as usual, with this module on the classpath. Each seat in the Constructed lobby then has an
+**LLM** option beside Human and AI, for any format or variant the lobby offers. The seat plays like an AI seat whose
+decisions go to the model; Forge AI takes over any decision the model fails to make.
+
+The seat's settings are the options above, without the leading dashes, in `llm.properties` in Forge's user
+directory (the folder with your decks and preferences). With no file, the seat is the tiered agent with its defaults.
+The keys come from `ANTHROPIC_API_KEY` and `JEV_API_KEY`, or from the file:
+
+```
+# <Forge user directory>/llm.properties
+anthropic-api-key = ...
+jev-api-key = ...
+# jev = off
+# strategist-effort = max
+# first-tier = attack=reviewer,block=reviewer
+# wait-for-model = true
+```
+
+If the seat cannot start (no Anthropic key, a bad setting), Forge says why and the built-in AI plays that seat.
 
 ## Commander and multiplayer
 

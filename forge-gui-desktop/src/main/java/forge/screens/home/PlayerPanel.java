@@ -27,6 +27,7 @@ import forge.deck.DeckProxy;
 import forge.deck.DeckSection;
 import forge.game.GameType;
 import forge.gamemodes.match.LobbySlot;
+import forge.gamemodes.match.LlmPlayerProvider;
 import forge.gamemodes.match.LobbySlotType;
 import forge.gui.UiCommand;
 import forge.gui.framework.FScreen;
@@ -79,6 +80,8 @@ public class PlayerPanel extends FPanel {
     private FRadioButton radioAi;
     private JPopupMenu radioAiUseSimulation;
     private FRadioButton radioOpen;
+    /** Offered only when an LLM player provider (the forge-llm module) is on the classpath. */
+    private FRadioButton radioLlm;
     private FCheckBox chkReady;
 
     // AI picker
@@ -156,7 +159,12 @@ public class PlayerPanel extends FPanel {
 
         createPlayerTypeOptions();
         this.add(radioHuman, "gapright 5px");
-        this.add(radioAi, "wrap");
+        if (radioLlm != null) {
+            this.add(radioAi, "gapright 5px");
+            this.add(radioLlm, "wrap");
+        } else {
+            this.add(radioAi, "wrap");
+        }
 
         int cellY = 1;
         if (prefs.getPrefBoolean(FPref.UI_ENABLE_AI_PICKER)) {
@@ -272,15 +280,24 @@ public class PlayerPanel extends FPanel {
             radioHuman.setEnabled(mayControl);
             radioAi.setEnabled(mayControl);
             radioOpen.setEnabled(mayControl);
+            if (radioLlm != null) {
+                radioLlm.setEnabled(mayControl);
+            }
         } else {
             radioHuman.setVisible(mayControl);
             radioAi.setVisible(mayControl);
             radioOpen.setVisible(mayControl);
+            if (radioLlm != null) {
+                radioLlm.setVisible(mayControl);
+            }
         }
 
         radioHuman.setSelected(type == LobbySlotType.LOCAL);
         radioAi.setSelected(type == LobbySlotType.AI);
         radioOpen.setSelected(type == LobbySlotType.OPEN);
+        if (radioLlm != null) {
+            radioLlm.setSelected(type == LobbySlotType.LLM);
+        }
 
         updateVariantControlsVisibility();
     }
@@ -376,7 +393,7 @@ public class PlayerPanel extends FPanel {
 
         // The commander can be picked for local humans and AI players alike
         final boolean isCommanderPickable = mayEdit && lobby.hasVariant(GameType.Commander)
-                && (type == LobbySlotType.LOCAL || type == LobbySlotType.AI) && hasCommanderChoices;
+                && (type == LobbySlotType.LOCAL || type.isComputer()) && hasCommanderChoices;
         cmdPickBtn.setVisible(isCommanderPickable);
         cmdPickLabel.setVisible(isCommanderPickable);
 
@@ -413,7 +430,7 @@ public class PlayerPanel extends FPanel {
     }
 
     public boolean isAi() {
-        return type == LobbySlotType.AI;
+        return type.isComputer();
     }
 
     public Set<AIOption> getAiOptions() {
@@ -455,6 +472,11 @@ public class PlayerPanel extends FPanel {
         case OPEN:
             radioOpen.setSelected(true);
             break;
+        case LLM:
+            if (radioLlm != null) {
+                radioLlm.setSelected(true);
+            }
+            break;
         case REMOTE:
             break;
         }
@@ -467,6 +489,9 @@ public class PlayerPanel extends FPanel {
             radioHuman.setSelected(false);
             radioAi.setSelected(false);
             radioOpen.setSelected(false);
+            if (radioLlm != null) {
+                radioLlm.setSelected(false);
+            }
         } else {
             setType(LobbySlotType.OPEN);
         }
@@ -610,6 +635,10 @@ public class PlayerPanel extends FPanel {
         radioHuman = new FRadioButton(localizer.getMessage("lblHuman"));
         radioAi = new FRadioButton(localizer.getMessage("lblAI"));
         radioOpen = new FRadioButton(localizer.getMessage("lblOpen"));
+        if (LlmPlayerProvider.isAvailable()) {
+            radioLlm = new FRadioButton("LLM");
+            radioLlm.setToolTipText("A language model plays this seat (Forge AI takes over if the model fails)");
+        }
 
         final ButtonGroup group = new ButtonGroup();
         radioAiUseSimulation = new JPopupMenu();
@@ -630,11 +659,17 @@ public class PlayerPanel extends FPanel {
         radioHuman.addMouseListener(radioMouseAdapter(radioHuman, LobbySlotType.LOCAL));
         radioAi.addMouseListener   (radioMouseAdapter(radioAi,    LobbySlotType.AI));
         radioOpen.addMouseListener (radioMouseAdapter(radioOpen,  LobbySlotType.OPEN));
+        if (radioLlm != null) {
+            radioLlm.addMouseListener(radioMouseAdapter(radioLlm, LobbySlotType.LLM));
+        }
 
         final ButtonGroup tempBtnGroup = new ButtonGroup();
         tempBtnGroup.add(radioHuman);
         tempBtnGroup.add(radioAi);
         tempBtnGroup.add(radioOpen);
+        if (radioLlm != null) {
+            tempBtnGroup.add(radioLlm);
+        }
     }
 
     private void createReadyButton() {

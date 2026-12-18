@@ -256,7 +256,7 @@ public final class ServerGameLobby extends GameLobby implements IHasForgeLog {
             if (slot.getType() == LobbySlotType.OPEN) {
                 continue;
             }
-            EventParticipant.Type pType = (slot.getType() == LobbySlotType.AI)
+            EventParticipant.Type pType = (slot.getType().isComputer())
                     ? EventParticipant.Type.AI : EventParticipant.Type.HUMAN;
             event.addParticipant(new EventParticipant(slot.getName(), pType, seatIndex, i));
             seatIndex++;

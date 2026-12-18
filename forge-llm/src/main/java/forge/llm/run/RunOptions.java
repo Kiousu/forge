@@ -59,6 +59,11 @@ public final class RunOptions {
         return new RunOptions(m);
     }
 
+    /** Options from a map of the same keys as the command line, without the leading dashes (as in llm.properties). */
+    public static RunOptions of(Map<String, String> options) {
+        return new RunOptions(new HashMap<>(options));
+    }
+
     /** These options with {@code key} set to {@code value} unless it was given explicitly. */
     public RunOptions withDefault(String key, String value) {
         final Map<String, String> copy = new HashMap<>(opts);
@@ -131,6 +136,13 @@ public final class RunOptions {
     /** The tiered agent's settings: the defaults, the keys from the environment, and any options given. */
     public TierSettings tierSettings() {
         final TierSettings s = TierSettings.fromEnvironment();
+        // Keys may also come from llm.properties (the lobby seat); the environment wins when both are set.
+        if (s.anthropicApiKey == null || s.anthropicApiKey.isBlank()) {
+            s.anthropicApiKey = opts.get("anthropic-api-key");
+        }
+        if (s.jevApiKey == null || s.jevApiKey.isBlank()) {
+            s.jevApiKey = opts.get("jev-api-key");
+        }
         if (opts.containsKey("jev-provider")) {
             s.useJevProvider(TierSettings.JevProvider.parse(opts.get("jev-provider")));
         }

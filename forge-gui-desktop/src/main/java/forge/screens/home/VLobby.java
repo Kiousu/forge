@@ -348,7 +348,7 @@ public class VLobby implements ILobbyView {
 
     private void updateImpl(final int slot, final LobbySlotType type) {
         final FDeckChooser deckChooser = getDeckChooser(slot);
-        deckChooser.setIsAi(type==LobbySlotType.AI);
+        deckChooser.setIsAi(type.isComputer());
         DeckType selectedDeckType = deckChooser.getSelectedDeckType();
         switch (selectedDeckType){
             case STANDARD_CARDGEN_DECK:
@@ -441,7 +441,7 @@ public class VLobby implements ILobbyView {
                 panel.setAiProfile(slot.getAiProfile());
                 panel.update();
 
-                final boolean isSlotAI = slot.getType() == LobbySlotType.AI;
+                final boolean isSlotAI = slot.getType().isComputer();
                 if (isNewPanel || fullUpdate) {
                     final FDeckChooser deckChooser = createDeckChooser(lobby.getGameType(), i, isSlotAI);
                     deckChooser.populate();

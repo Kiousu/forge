@@ -8,9 +8,18 @@ import static org.testng.Assert.assertTrue;
 
 import java.util.List;
 
+import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
+import forge.util.Localizer;
+
 public class RunOptionsTest {
+
+    // PhaseType carries localized display names, so the Localizer must be loaded before the player config is made
+    @BeforeClass
+    public void loadLocalizer() {
+        Localizer.getInstance().initialize("en-US", "../forge-gui/res/languages/");
+    }
 
     private static RunOptions parse(String... args) {
         return RunOptions.parse(args);

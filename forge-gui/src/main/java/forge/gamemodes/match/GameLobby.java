@@ -639,7 +639,9 @@ public abstract class GameLobby implements IHasGameType {
 
             final boolean isAI = slot.getType() == LobbySlotType.AI;
             final LobbyPlayer lobbyPlayer;
-            if (isAI) {
+            if (slot.getType() == LobbySlotType.LLM && LlmPlayerProvider.isAvailable()) {
+                lobbyPlayer = LlmPlayerProvider.find().createPlayer(name, avatar, sleeve);
+            } else if (isAI || slot.getType() == LobbySlotType.LLM) {
                 String aiProfileOverride = slot.getAiProfile();
                 lobbyPlayer = GamePlayerUtil.createAiPlayer(name, avatar, sleeve, aiOptions, aiProfileOverride);
             } else {

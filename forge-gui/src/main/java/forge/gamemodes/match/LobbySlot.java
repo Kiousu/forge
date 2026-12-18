@@ -135,7 +135,7 @@ public final class LobbySlot implements Serializable {
     }
 
     public boolean isReady() {
-        return type == LobbySlotType.AI || isReady;
+        return type.isComputer() || isReady;
     }
     public void setIsReady(final boolean isReady) {
         this.isReady = isReady;

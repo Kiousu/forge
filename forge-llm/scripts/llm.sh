@@ -3,6 +3,7 @@
 #
 #   scripts/llm.sh play  [options]   play a real game in the Forge window against LLM opponents
 #   scripts/llm.sh run   [options]   headless games (statistics, transcripts)
+#   scripts/llm.sh forge             Forge itself, with an LLM seat in the lobby (settings: llm.properties)
 #
 # Build first (from the repository root):  mvn -pl forge-llm -am compile
 # Needs a Java 17+ runtime: JAVA_HOME is used when set, otherwise "java" from the PATH.
@@ -19,7 +20,8 @@ fi
 case "${1:-}" in
     play)  MAIN=forge.llm.run.PlayVsLlm ;;
     run)   MAIN=forge.llm.run.LlmMatchRunner ;;
-    *) echo "Usage: $0 <play|run> [options]" >&2; exit 2 ;;
+    forge) MAIN=forge.view.Main ;;
+    *) echo "Usage: $0 <play|run|forge> [options]" >&2; exit 2 ;;
 esac
 shift
 
