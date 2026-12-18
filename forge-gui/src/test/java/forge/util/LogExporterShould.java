@@ -34,7 +34,7 @@ public class LogExporterShould {
         file(duelLogs, "notes.md");
         file(userDir, "decklist.txt");
 
-        assertThat(LogExporter.collectLogFiles(userDir, new File(tmp, "no-network-logs"), duelLogs))
+        assertThat(LogExporter.collectLogFiles(userDir, duelLogs))
                 .containsExactlyInAnyOrder(forgeLog, duelLog);
     }
 
@@ -43,7 +43,7 @@ public class LogExporterShould {
         final File userDir = folder("user");
         final File forgeLog = file(userDir, "forge.log");
 
-        assertThat(LogExporter.collectLogFiles(userDir, new File(tmp, "no-network-logs"), new File(tmp, "no-duel-logs")))
+        assertThat(LogExporter.collectLogFiles(userDir, new File(tmp, "no-duel-logs")))
                 .containsExactly(forgeLog);
     }
 

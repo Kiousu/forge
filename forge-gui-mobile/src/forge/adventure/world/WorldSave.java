@@ -131,7 +131,7 @@ public class WorldSave {
                         return false;
                 }
                 try {
-                    // a quest issued before its place was in the world (see World.addMissingPlaces) looks for it again
+                    // a quest issued before its place was in the world (see World.placeMissingPointsOfInterest) looks for it again
                     for (AdventureQuestData quest : currentSave.player.getQuests())
                         quest.findMissingTargets();
                 } catch (Exception e) {
