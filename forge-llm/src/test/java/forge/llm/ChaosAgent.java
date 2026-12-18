@@ -54,6 +54,16 @@ final class ChaosAgent implements DecisionAgent {
                 return AgentChoice.of(ids, "chaos: random attackers");
             }
             case CHOICE: {
+                // Mana sources: the suggested ones (they pay) plus any others at random, so the choice varies but pays.
+                List<Integer> suggested = new ArrayList<>();
+                for (GameAction a : options) {
+                    if (a.weight() > 0 || (!suggested.isEmpty() || options.stream().anyMatch(o -> o.weight() > 0)) && random.nextInt(3) == 0) {
+                        suggested.add(a.id());
+                    }
+                }
+                if (options.stream().anyMatch(o -> o.weight() > 0) && suggested.size() <= request.maxPicks()) {
+                    return AgentChoice.of(suggested, "chaos: the suggested sources and some more");
+                }
                 List<GameAction> shuffled = new ArrayList<>(options);
                 java.util.Collections.shuffle(shuffled, random);
                 int picks = request.minPicks() + random.nextInt(request.maxPicks() - request.minPicks() + 1);

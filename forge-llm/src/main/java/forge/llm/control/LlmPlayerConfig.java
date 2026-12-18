@@ -45,6 +45,15 @@ public final class LlmPlayerConfig {
      */
     public boolean plans = true;
 
+    /**
+     * Put the engine's other questions to the agent too: modes, X, mulligans, choices of cards, players and numbers,
+     * sacrifices, discards, scry and surveil, and "you may" decisions. Off leaves them to the built-in AI.
+     */
+    public boolean choices = true;
+
+    /** Let the agent choose which mana sources pay each cost (the built-in AI then taps them). Off leaves it to the AI. */
+    public boolean manaPayment = true;
+
     /** Longest match log (in lines) shown in a full prompt; 0 = unlimited. */
     public int maxLogLines = 0;
 

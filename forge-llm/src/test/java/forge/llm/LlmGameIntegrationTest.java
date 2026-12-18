@@ -153,9 +153,10 @@ public class LlmGameIntegrationTest {
         for (String snapshot : agent.snapshots) {
             assertTrue(snapshot.contains("# YOUR DECK") && snapshot.contains("# CURRENT STATE") && snapshot.contains("# DECISION"),
                     "a snapshot stands on its own: " + snapshot);
-            assertTrue(snapshot.contains("[0] "), "a snapshot lists the options");
+            assertTrue(snapshot.contains("[0] ") || snapshot.contains("[1] "), "a snapshot lists the options");
         }
-        assertTrue(agent.requests.stream().allMatch(r -> r.context().turn() > 0), "requests carry the turn");
+        assertTrue(agent.requests.stream().allMatch(r -> r.context().turn() > 0 || r.kind() == DecisionKind.CHOICE),
+                "requests carry the turn (only mulligans come before turn 1)");
         assertTrue(agent.requests.stream().anyMatch(r -> !r.newSession()), "expected follow-up requests inside a session");
         // Whether the seat gets an instant-speed window on the opponent's turn depends on the draw, so a few
         // more seeds are tried before concluding that response sessions are never opened.
@@ -387,5 +388,41 @@ public class LlmGameIntegrationTest {
         int turns = p.game().getPhaseHandler().getTurn();
         assertTrue(p.stats().consultations.get() <= 2 * turns, p.stats() + " over " + turns + " turns");
         assertTrue(p.stats().autoPassedByGate.get() > 0, "the budget should have gated some windows: " + p.stats());
+    }
+
+    /**
+     * The opening hand, mana payment and the engine's other questions go to the agent: the mulligan is asked before
+     * turn 1, every mana question offers one way that pays and the stub's pick of it is accepted first time, and with
+     * both switched off none of these questions is asked.
+     */
+    @Test
+    public void mulligansManaAndOtherChoicesGoToTheAgentUnlessSwitchedOff() {
+        AuditingAgent agent = new AuditingAgent();
+        Played p = play(agent, new LlmPlayerConfig(), DECK_PAIRS[0], 5);
+        String ctx = p.stats().toString();
+        assertTrue(agent.requests.stream().anyMatch(r -> r.kind() == DecisionKind.CHOICE && r.context().turn() == 0
+                && r.prompt().contains("Keep")), "the opening hand is put to the agent - " + ctx);
+        List<AgentRequest> mana = agent.requests.stream()
+                .filter(r -> r.kind() == DecisionKind.CHOICE && r.prompt().contains("choose the mana sources to tap")).toList();
+        assertFalse(mana.isEmpty(), "some spell left a choice of mana sources - " + ctx);
+        for (AgentRequest r : mana) {
+            assertTrue(r.prompt().contains("One way that pays: "), "the AI's way of paying is offered");
+            assertTrue(r.minPicks() == 1 && r.maxPicks() == r.options().size(), "any number of sources may be picked");
+        }
+        assertTrue(p.stats().manaPayments.get() > 0, ctx);
+        assertTrue(p.stats().choices.get() > 0, ctx);
+        assertEquals(p.stats().invalidAnswers.get(), 0, ctx);
+        assertEquals(p.stats().fallbacksToAi.get(), 0, ctx);
+
+        LlmPlayerConfig off = new LlmPlayerConfig();
+        off.choices = false;
+        off.manaPayment = false;
+        AuditingAgent quiet = new AuditingAgent();
+        Played q = play(quiet, off, DECK_PAIRS[0], 5);
+        assertEquals(q.stats().choices.get(), 0, q.stats().toString());
+        assertEquals(q.stats().manaPayments.get(), 0, q.stats().toString());
+        assertTrue(quiet.requests.stream().noneMatch(r -> r.context().turn() == 0), "no mulligan question when switched off");
+        assertTrue(quiet.requests.stream().noneMatch(r -> r.prompt().contains("choose the mana sources to tap")),
+                "no mana question when switched off");
     }
 }

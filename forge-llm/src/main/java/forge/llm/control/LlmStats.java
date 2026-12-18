@@ -13,6 +13,10 @@ public final class LlmStats {
     public final AtomicInteger summaries = new AtomicInteger();
     public final AtomicInteger contextRestarts = new AtomicInteger();
     public final AtomicInteger plans = new AtomicInteger();
+    /** Decisions other than priority, attacks and blocks that the agent answered. */
+    public final AtomicInteger choices = new AtomicInteger();
+    /** Mana payments whose sources the agent chose. */
+    public final AtomicInteger manaPayments = new AtomicInteger();
 
     @Override
     public String toString() {
@@ -20,6 +24,7 @@ public final class LlmStats {
                 + ", autoPassedByGate=" + autoPassedByGate + ", invalidAnswers=" + invalidAnswers
                 + ", fallbacksToAi=" + fallbacksToAi + ", failedExecutions=" + failedExecutions
                 + ", summaries=" + summaries
-                + ", contextRestarts=" + contextRestarts + ", plans=" + plans;
+                + ", contextRestarts=" + contextRestarts + ", plans=" + plans
+                + ", choices=" + choices + ", manaPayments=" + manaPayments;
     }
 }

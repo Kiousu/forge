@@ -33,12 +33,15 @@ public final class GameStateRenderer {
         final Map<String, Card> mentioned = new LinkedHashMap<>();
         final StringBuilder sb = new StringBuilder();
 
-        sb.append("Turn ").append(ph.getTurn()).append(" - ").append(ph.getPlayerTurn().getName()).append("'s turn - ")
-                .append(ph.getPhase().nameForUi).append(" - priority: ").append(ph.getPriorityPlayer().getName()).append('\n');
-        if (ph.isPlayerTurn(me)) {
-            sb.append("It is YOUR turn.\n");
+        if (ph.getPlayerTurn() == null || ph.getPhase() == null) {
+            sb.append("The game has not started: opening hands and mulligans.\n");
         } else {
-            sb.append("It is an OPPONENT's turn - you can only act at instant speed.\n");
+            sb.append("Turn ").append(ph.getTurn()).append(" - ").append(ph.getPlayerTurn().getName()).append("'s turn - ")
+                    .append(ph.getPhase().nameForUi).append(" - priority: ")
+                    .append(ph.getPriorityPlayer() == null ? "nobody" : ph.getPriorityPlayer().getName()).append('\n');
+        }
+        if (ph.getPlayerTurn() != null) {
+            sb.append(ph.isPlayerTurn(me) ? "It is YOUR turn.\n" : "It is an OPPONENT's turn - you can only act at instant speed.\n");
         }
         sb.append("Your available mana: ").append(ManaSummary.describe(me)).append('\n');
         sb.append("Lands played this turn: ").append(me.getLandsPlayedThisTurn()).append(" of ")

@@ -1,9 +1,9 @@
 # forge-llm - LLM-controlled players for Forge
 
 An LLM agent can pilot a Forge seat. The seat is a normal AI player whose decisions - what to do with priority,
-which creatures attack, how to block, and the targets of an ability the built-in AI would not have played - are
-handed to a `DecisionAgent`. The other prompts the engine can raise (mulligans, discards, scry, X values...) are
-still the built-in AI's; moving them to the model is in progress.
+which creatures attack, how to block, targets, modes, X, mulligans, the engine's other questions and which mana
+sources pay - are handed to a `DecisionAgent`. What is still left to the built-in AI is listed under the
+limitations below.
 
 Originally written by Tim Boode (timboode's `llm-player-opencode` branch); see `CREDITS.md`. This branch drops the
 opencode, OpenAI-compatible and MCP card-server transports in favour of a tiered agent (`forge.llm.tier`, below).
@@ -138,6 +138,26 @@ Both go into every later prompt and into the state Jev reads, and the reviewer i
 board has changed. That costs one Opus call per game plus one per own turn. `--plans off` (or `plans = off` in
 `llm.properties`) turns them off. A plan that fails is skipped, and play goes on without it.
 
+## The engine's other questions, and mana
+
+Besides priority, attacks and blocks, the agent answers the questions the engine raises along the way, each as a
+CHOICE decision with numbered options:
+
+* keep or mulligan, and which cards go to the bottom;
+* the modes of a modal spell and the value of X for a spell or ability the agent chose to play (when the X it picks
+  invalidates the built-in AI's targets, it picks them again);
+* targets left invalid, and the targets of a spell whose targets another player chooses;
+* numbers, colors and yes-or-no questions ("pay this?", optional triggers);
+* cards and players for an effect, sacrifices, discards (also to hand size), scry and surveil.
+
+Mana: when more sources are available than the built-in AI would tap, the agent is shown every source with what it
+makes and one way that pays, and picks which to tap. The AI then taps exactly those (choosing the mana abilities and
+colors) while every other source is held back. A pick that cannot pay is refused with the reason and asked again.
+
+These questions are put to the agent only on the game thread of a real game, never from the built-in AI's lookahead
+or simulations. Each falls back to the built-in AI if the agent fails. `--choices off` and `--mana off` (or
+`choices = off` / `mana = off` in `llm.properties`) give them back to the built-in AI.
+
 ## The LLM seat in Forge's lobby
 
 `llm forge` starts Forge as usual, with this module on the classpath. Each seat in the Constructed lobby then has an
@@ -183,18 +203,21 @@ games; with a 16k local model the compact-prompt restart will fire often.
 ## Tests
 
 * `ChoiceParserTest`, `PriorityGateTest`, `ContextManagerTest` - pure unit tests.
-* `RunOptionsTest` - command-line parsing, seats, defaults.
+* `RunOptionsTest` - command-line parsing, seats, defaults, the plan/choice/mana switches.
 * `LlmGameIntegrationTest` - complete games on the real engine: every offered action executes, the agent is
   never asked when only passing is possible, prompts/sessions/memory have the designed shape, and a throwing
-  or garbage-answering agent degrades to the built-in AI without wedging the game.
+  or garbage-answering agent degrades to the built-in AI without wedging the game; mulligans, mana and other
+  choices reach the agent and stop when switched off.
 
 ## MVP limitations (by design, listed so they are not surprises)
 
 * Targets: abilities with exactly one target get one action per legal target, chosen by the agent. Other targets
   are set by the built-in AI helper; where it leaves an ability without valid targets, the agent is asked to pick
-  them. Modes of modal spells, X values, kicker and similar are still decided by the built-in AI helper.
-* Mana is paid automatically (the agent sees available mana, not individual lands).
-* Mulligans, discards, scry, trigger targets and other mid-resolution choices are the built-in AI's.
+  them. Kicker, buyback and other optional costs, and damage divided as you choose, are still the built-in AI's.
+* Mana: the agent picks the sources, the built-in AI picks which mana ability and color each one uses. Convoke,
+  delve, improvise and similar ways of paying are the built-in AI's.
+* Not every engine question goes to the agent: ordering triggers and blockers, choosing a card name or a creature
+  type, piles, votes and a few rarer ones are the built-in AI's. Questions with more than 21 numbers are too.
 * Only Constructed and Commander are set up by the runner/launcher (Oathbreaker, Brawl, Planechase, ... are not). Teams are not supported.
 * A game with an LLM seat in the GUI has no "thinking" indicator beyond Forge's normal priority highlight.
 * Card text in prompts comes from the card scripts (Oracle text).

@@ -126,9 +126,13 @@ public final class PromptBuilder {
         sb.append("# GAME\n");
         sb.append("You are ").append(me.getName()).append(". Format: ").append(CommanderSummary.formatName(game)).append(". ");
         sb.append("Opponents: ").append(String.join(", ", me.getOpponents().stream().map(Player::getName).toList())).append(".\n");
-        sb.append("Turn ").append(game.getPhaseHandler().getTurn()).append(", ")
-                .append(game.getPhaseHandler().isPlayerTurn(me) ? "your turn" : game.getPhaseHandler().getPlayerTurn().getName() + "'s turn")
-                .append(".\n");
+        final Player active = game.getPhaseHandler().getPlayerTurn();
+        if (active == null) {
+            sb.append("The game has not started: opening hands and mulligans.\n");
+        } else {
+            sb.append("Turn ").append(game.getPhaseHandler().getTurn()).append(", ")
+                    .append(active.equals(me) ? "your turn" : active.getName() + "'s turn").append(".\n");
+        }
         if (CommanderSummary.isCommanderGame(game)) {
             sb.append(CommanderSummary.rulesReminder(game)).append('\n');
         }

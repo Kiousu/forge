@@ -100,4 +100,15 @@ public class RunOptionsTest {
         assertEquals(parse("--wait-for-model").playerConfig().decisionTimeoutSeconds, 0);
         assertFalse(parse("--jev", "off").tierSettings().jevEnabled);
     }
+
+    @Test
+    public void choicesAndManaPaymentAreOnUnlessTurnedOff() {
+        forge.llm.control.LlmPlayerConfig on = parse().playerConfig();
+        assertTrue(on.choices);
+        assertTrue(on.manaPayment);
+        forge.llm.control.LlmPlayerConfig off = parse("--choices", "off", "--mana", "false").playerConfig();
+        assertFalse(off.choices);
+        assertFalse(off.manaPayment);
+        assertTrue(parse("--mana", "on").playerConfig().manaPayment);
+    }
 }

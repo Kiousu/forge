@@ -11,8 +11,15 @@ public final class ChoiceOption<T> extends GameAction {
     private final String description;
     private final String key;
     private final TargetKind targetKind;
+    private final int weight;
 
     public ChoiceOption(T payload, String description, String key, TargetKind targetKind) {
+        this(payload, description, key, targetKind, 0);
+    }
+
+    /** @param weight a hint for stub agents (for example, 1 marks the options the built-in AI would pick) */
+    public ChoiceOption(T payload, String description, String key, TargetKind targetKind, int weight) {
+        this.weight = weight;
         this.payload = payload;
         this.description = description;
         this.key = key;
@@ -36,6 +43,11 @@ public final class ChoiceOption<T> extends GameAction {
     @Override
     public String key() {
         return key;
+    }
+
+    @Override
+    public int weight() {
+        return weight;
     }
 
     @Override

@@ -36,6 +36,6 @@ public final class SystemPrompt {
               ACTION <id>              choose one option
               ACTIONS <id>, <id>, ...  choose several options (attacks, blocks, and choices that allow several)
               PASS                     pass priority
-              NONE                     declare no attackers / no blockers
+              NONE                     pick nothing: no attackers, no blockers, or none of a choice's options where that is allowed
             """;
 }

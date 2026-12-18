@@ -35,8 +35,16 @@ public final class HeuristicStubAgent implements DecisionAgent {
         };
     }
 
-    /** Picks as few options as allowed (at least one), preferring the opponent's things over neutral ones and its own. */
+    /**
+     * Takes the options marked as the built-in AI's pick when there is such a mark and it fits the count (mana
+     * sources); otherwise picks as few options as allowed (at least one), preferring the opponent's things over
+     * neutral ones and its own.
+     */
     private AgentChoice choose(AgentRequest request) {
+        final List<Integer> marked = request.options().stream().filter(a -> a.weight() > 0).map(GameAction::id).toList();
+        if (!marked.isEmpty() && marked.size() >= request.minPicks() && marked.size() <= request.maxPicks()) {
+            return AgentChoice.of(marked, "stub: the suggested options");
+        }
         final int picks = Math.max(request.minPicks(), Math.min(1, request.maxPicks()));
         final List<Integer> ids = request.options().stream()
                 .sorted(Comparator.comparingInt(a -> switch (a.targetKind()) {

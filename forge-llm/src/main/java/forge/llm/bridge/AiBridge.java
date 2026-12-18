@@ -1,6 +1,7 @@
 package forge.llm.bridge;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -17,12 +18,15 @@ import forge.ai.AiPlayDecision;
 import forge.ai.ComputerUtilAbility;
 import forge.ai.ComputerUtilCard;
 import forge.ai.ComputerUtilMana;
+import forge.card.mana.ManaCost;
 import forge.game.Game;
 import forge.game.GameEntity;
 import forge.game.GameObject;
+import forge.game.ability.AbilityUtils;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.cost.CostPayment;
+import forge.game.mana.ManaCostBeingPaid;
 import forge.game.player.Player;
 import forge.game.spellability.Spell;
 import forge.game.spellability.SpellAbility;
@@ -166,6 +170,94 @@ public final class AiBridge {
             return sa.canTargetSpellAbility(spell);
         }
         return false;
+    }
+
+    // ---- mana -------------------------------------------------------------------------------------------
+
+    /**
+     * The largest X the player can pay for right now, as the built-in AI works it out (from its untapped sources,
+     * ignoring other limits of the card). The X already set on the ability is put back afterwards.
+     */
+    public static int maxX(SpellAbility root, Player player) {
+        final Integer x = root.getXManaCostPaid();
+        try {
+            root.setXManaCostPaid(null);
+            return ComputerUtilMana.determineLeftoverMana(root, player, false);
+        } finally {
+            root.setXManaCostPaid(x);
+        }
+    }
+
+    /** The cards whose mana abilities the player could use right now. */
+    public static CardCollection manaSources(Player player) {
+        return ComputerUtilMana.getAvailableManaSources(player, true);
+    }
+
+    /** The sources the built-in AI would tap for this cost (empty if the mana pool covers it), or null if it cannot pay. */
+    public static CardCollection aiManaPlan(ManaCost cost, SpellAbility sa, Player player, boolean effect) {
+        return ComputerUtilMana.getManaSourcesToPayCost(beingPaid(cost, sa), sa, player, effect);
+    }
+
+    /**
+     * The cost as the built-in AI will pay it, with X filled in from the announced value the way
+     * {@code ComputerUtilMana.calculateManaCost} does it. Cost reductions it applies on top are left out, so this is
+     * at most what will be paid.
+     */
+    private static ManaCostBeingPaid beingPaid(ManaCost cost, SpellAbility sa) {
+        final ManaCostBeingPaid m = new ManaCostBeingPaid(cost);
+        final int xCounter = m.getXcounter();
+        if (xCounter > 0 && sa != null) {
+            final int x = Math.max(0, AbilityUtils.calculateAmount(sa.getHostCard(), sa.getParamOrDefault("XAlternative", "X"), sa));
+            String xColor = sa.getXColor();
+            if (xColor == null) {
+                xColor = "1";
+            }
+            if (sa.getHostCard().hasKeyword("Spend only colored mana on X. No more than one mana of each color may be spent this way.")) {
+                xColor = "WUBRGX";
+            }
+            m.setXManaCostPaid(x, xColor);
+        }
+        return m;
+    }
+
+    /** What a mana source makes, from its mana abilities' texts. */
+    public static String manaText(Card source) {
+        final StringBuilder sb = new StringBuilder();
+        for (SpellAbility ma : ComputerUtilMana.getAIPlayableMana(source)) {
+            final String d = ma.getDescription();
+            if (d == null || d.isBlank() || sb.indexOf(d) >= 0) {
+                continue;
+            }
+            sb.append(sb.length() == 0 ? "" : " / ").append(d.replace('\n', ' ').trim());
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Runs {@code payment} with every available source outside {@code use} held back, so the built-in AI taps only
+     * the chosen sources (it never taps a source held for the next spell). The hold is lifted afterwards.
+     */
+    public static <T> T withOnlySources(AiController ai, Player player, Collection<Card> use, Supplier<T> payment) {
+        final List<Card> held = new ArrayList<>();
+        for (Card c : manaSources(player)) {
+            if (!use.contains(c) && !AiCardMemory.isRememberedCard(ai, c, AiCardMemory.MemorySet.HELD_MANA_SOURCES_FOR_NEXT_SPELL)) {
+                AiCardMemory.rememberCard(ai, c, AiCardMemory.MemorySet.HELD_MANA_SOURCES_FOR_NEXT_SPELL);
+                held.add(c);
+            }
+        }
+        try {
+            return payment.get();
+        } finally {
+            for (Card c : held) {
+                AiCardMemory.forgetCard(ai, c, AiCardMemory.MemorySet.HELD_MANA_SOURCES_FOR_NEXT_SPELL);
+            }
+        }
+    }
+
+    /** Whether the AI could pay the cost with only {@code use} (and the mana pool). */
+    public static boolean canPayWith(AiController ai, Player player, Collection<Card> use, ManaCost cost, SpellAbility sa, boolean effect) {
+        return withOnlySources(ai, player, use,
+                () -> ComputerUtilMana.canPayManaCost(beingPaid(cost, sa), sa, player, effect));
     }
 
     // ---- borrowing the built-in AI's setup work ---------------------------------------------------------
