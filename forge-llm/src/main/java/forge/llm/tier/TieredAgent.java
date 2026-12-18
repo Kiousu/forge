@@ -142,6 +142,10 @@ public final class TieredAgent implements ModelAgent {
         this.ownedClient = ownsClient ? client : null;
     }
 
+    public TierSettings settings() {
+        return settings;
+    }
+
     public TierStats stats() {
         return stats;
     }
@@ -320,6 +324,7 @@ public final class TieredAgent implements ModelAgent {
         stats.inputTokens.get(tier).addAndGet(u.input());
         stats.outputTokens.get(tier).addAndGet(u.output());
         stats.cacheReadTokens.get(tier).addAndGet(u.cacheRead());
+        stats.cacheWriteTokens.get(tier).addAndGet(u.cacheWrite());
     }
 
     @Override

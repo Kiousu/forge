@@ -103,6 +103,7 @@ mvn -pl forge-llm -am compile                       # also writes forge-llm/targ
 llm play  [options]               # play in the Forge window against LLM opponents (below)
 llm run   [options]               # headless games: results, statistics, --transcript <dir>
 llm forge                         # Forge itself, with an LLM seat in the lobby (below)
+llm compare [options]             # the same games under several agent settings, side by side (below)
 
 mvn -pl forge-llm -am test                          # unit + integration tests
 ```
@@ -158,6 +159,34 @@ These questions are put to the agent only on the game thread of a real game, nev
 or simulations. Each falls back to the built-in AI if the agent fails. `--choices off` and `--mana off` (or
 `choices = off` / `mana = off` in `llm.properties`) give them back to the built-in AI.
 
+## Shadow mode
+
+`--shadow on` (or `shadow = on` in `llm.properties`) lets the built-in AI play the LLM seat while the agent is still
+asked every priority, attack and block decision. Its answers are logged next to what the AI did and counted, and the
+statistics line ends with the agreement rate ("shadow agreement: priority 41/63, attacks 7/9, blocks 4/5"). The
+engine's other questions and mana stay with the AI. Use it to read the model's decisions against a known baseline with
+`--transcript`, without the model's mistakes changing the game. Model calls are made and billed as usual.
+
+## Comparing settings: `llm compare`
+
+`llm compare` plays the same games under several settings of the LLM seat and prints one line per setting: games,
+LLM wins, draws, fallback rate (decisions the built-in AI had to make) and estimated cost per game. Every setting gets
+the same seats, decks and random seeds, so the difference is the agent's.
+
+```
+llm compare --deck1 mydeck --deck2 random --games 10 --seed 7
+llm compare --variants "jev-first:agent=tiered;haiku-only:agent=tiered,jev=off;opus-max:strategist-effort=max"
+```
+
+The default compares `jev-first` (the tiered agent as configured) with `haiku-only` (`jev=off`). A variant is
+`name:key=value,...` with the same keys as the options above; variants are separated by `;`. `--games` defaults to 2,
+`--timeout` (seconds per game) to 900. A setting that cannot start (a missing key) is listed as "not run" with the
+reason. The cost is estimated from the token counts and the prices in `forge.llm.tier.Pricing`; it reads "unknown"
+when a model in use has no price there.
+
+**Every game of a comparison makes real, billed model calls for each variant.** Ten games, two variants, is twenty
+games.
+
 ## The LLM seat in Forge's lobby
 
 `llm forge` starts Forge as usual, with this module on the classpath. Each seat in the Constructed lobby then has an
@@ -204,10 +233,12 @@ games; with a 16k local model the compact-prompt restart will fire often.
 
 * `ChoiceParserTest`, `PriorityGateTest`, `ContextManagerTest` - pure unit tests.
 * `RunOptionsTest` - command-line parsing, seats, defaults, the plan/choice/mana switches.
+* `LlmCompareTest`, `PricingTest` - the variant syntax, the comparison table, prices and the cost of a game.
 * `LlmGameIntegrationTest` - complete games on the real engine: every offered action executes, the agent is
   never asked when only passing is possible, prompts/sessions/memory have the designed shape, and a throwing
   or garbage-answering agent degrades to the built-in AI without wedging the game; mulligans, mana and other
-  choices reach the agent and stop when switched off.
+  choices reach the agent and stop when switched off; in shadow mode the built-in AI plays and only the answers are
+  compared; a comparison plays every variant on the same games and reports a variant that cannot start.
 
 ## MVP limitations (by design, listed so they are not surprises)
 

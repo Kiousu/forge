@@ -3,6 +3,7 @@
 #   llm play  [options]   play a real game in the Forge window against LLM opponents
 #   llm run   [options]   headless games (statistics, transcripts)
 #   llm forge             Forge itself, with an LLM seat in the lobby (settings: llm.properties)
+#   llm compare [options] the same games under several agent setups (billed with the tiered agent)
 #
 # Build first (from the repository root):  mvn -pl forge-llm -am compile
 # Needs a Java 17+ runtime: JAVA_HOME is used when set, otherwise "java" from the PATH.
@@ -20,7 +21,8 @@ $main = switch ($Mode) {
     'play'  { 'forge.llm.run.PlayVsLlm' }
     'run'   { 'forge.llm.run.LlmMatchRunner' }
     'forge' { 'forge.view.Main' }
-    default { Write-Host 'Usage: llm <play|run|forge> [options]'; exit 2 }
+    'compare' { 'forge.llm.run.LlmCompare' }
+    default { Write-Host 'Usage: llm <play|run|forge|compare> [options]'; exit 2 }
 }
 
 if (-not (Test-Path 'target/classpath.txt')) {

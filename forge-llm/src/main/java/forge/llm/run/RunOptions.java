@@ -71,6 +71,13 @@ public final class RunOptions {
         return new RunOptions(copy);
     }
 
+    /** These options with {@code overrides} on top. */
+    public RunOptions with(Map<String, String> overrides) {
+        final Map<String, String> copy = new HashMap<>(opts);
+        copy.putAll(overrides);
+        return new RunOptions(copy);
+    }
+
     public boolean has(String key) {
         return opts.containsKey(key);
     }
@@ -205,6 +212,9 @@ public final class RunOptions {
         }
         if (opts.containsKey("mana")) {
             config.manaPayment = isOn(opts.get("mana"));
+        }
+        if (opts.containsKey("shadow")) {
+            config.shadow = isOn(opts.get("shadow"));
         }
         if (opts.containsKey("wait-for-model") && !"false".equalsIgnoreCase(opts.get("wait-for-model"))) {
             config.decisionTimeoutSeconds = 0; // the models set no deadlines, so neither does the controller

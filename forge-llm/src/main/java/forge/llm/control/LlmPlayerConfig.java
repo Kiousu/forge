@@ -54,6 +54,13 @@ public final class LlmPlayerConfig {
     /** Let the agent choose which mana sources pay each cost (the built-in AI then taps them). Off leaves it to the AI. */
     public boolean manaPayment = true;
 
+    /**
+     * Shadow mode: the built-in AI plays every decision. The agent is still asked what it would do with priority,
+     * in attacks and in blocks, and its answer is compared with the AI's and counted, but never played. Choices
+     * and mana payment stay with the AI.
+     */
+    public boolean shadow = false;
+
     /** Longest match log (in lines) shown in a full prompt; 0 = unlimited. */
     public int maxLogLines = 0;
 

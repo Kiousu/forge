@@ -185,7 +185,7 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         final PhaseHandler ph = game.getPhaseHandler();
         lastChosen = null;
         if (turnClosed) {
-            return null; // a repeated cleanup step: the turn has already been written up
+            return cfg.shadow ? super.chooseSpellAbilityToPlay() : null; // a repeated cleanup step: the turn is written up
         }
         final boolean ownTurn = ph.isPlayerTurn(player);
         refreshFailureWindow(game);
@@ -195,7 +195,7 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         final ActionSet set = priorityEnum.enumerate(player, excludedKeys());
         if (set.isEmpty()) {
             stats.autoPassedNoActions.incrementAndGet();
-            return null;
+            return cfg.shadow ? super.chooseSpellAbilityToPlay() : null;
         }
 
         final boolean stackEmpty = game.getStack().isEmpty();
@@ -204,7 +204,7 @@ public class PlayerControllerLlm extends PlayerControllerAi {
                 new PriorityGate.Situation(ownTurn, ph.getPhase(), stackEmpty, topMine, consultationsThisTurn), cfg);
         if (!verdict.consult()) {
             stats.autoPassedByGate.incrementAndGet();
-            return null;
+            return cfg.shadow ? super.chooseSpellAbilityToPlay() : null;
         }
 
         final String headline = ownTurn
@@ -217,6 +217,9 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         }
 
         final GameAction action = set.byId(choice.actionIds().get(0));
+        if (cfg.shadow) {
+            return shadowPriority(action, ownTurn, ph, choice.reasoning());
+        }
         if (action instanceof PassAction) {
             record(ownTurn, ph, null, choice.reasoning());
             return null;
@@ -235,6 +238,32 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         record(ownTurn, ph, chosen.describe(), choice.reasoning());
         lastChosen = chosen;
         return prepared;
+    }
+
+    /** Shadow mode: the built-in AI decides; the agent's pick is compared with it and recorded beside it. */
+    private List<SpellAbility> shadowPriority(GameAction agentPick, boolean ownTurn, PhaseHandler ph, String reasoning) {
+        final List<SpellAbility> ai = super.chooseSpellAbilityToPlay();
+        final SpellAbility aiFirst = ai == null || ai.isEmpty() ? null : ai.get(0);
+        final SpellAbility mine = agentPick instanceof PriorityAction pa ? pa.spellAbility() : null;
+        final boolean agreed = aiFirst == null ? mine == null : mine != null && sameAbility(aiFirst, mine);
+        stats.shadowPriority.incrementAndGet();
+        if (agreed) {
+            stats.shadowPriorityAgreed.incrementAndGet();
+        }
+        final String played = aiFirst == null ? "passed" : "played " + aiFirst.getHostCard().getName() + " (#" + aiFirst.getHostCard().getId() + ")";
+        final String suggested = mine == null ? "passing" : agentPick.describe();
+        record(ownTurn, ph, "the built-in AI " + played + (agreed ? "" : "; you suggested " + suggested), reasoning);
+        return ai;
+    }
+
+    private static boolean sameAbility(SpellAbility a, SpellAbility b) {
+        if (a == b) {
+            return true;
+        }
+        final Card ha = a.getHostCard();
+        final Card hb = b.getHostCard();
+        return ha != null && hb != null && ha.getId() == hb.getId() && a.isLandAbility() == b.isLandAbility()
+                && a.isSpell() == b.isSpell() && java.util.Objects.equals(a.getDescription(), b.getDescription());
     }
 
     /**
@@ -373,8 +402,44 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         if (choice == null) {
             return false;
         }
+        if (cfg.shadow) {
+            shadowAttacks(set, choice, combat);
+            return true;
+        }
         record(true, getGame().getPhaseHandler(), "Declared attackers: " + describeAll(set, choice), choice.reasoning());
         return true;
+    }
+
+    /** Shadow mode: the agent's (already applied) attack is replaced by the built-in AI's, and the two are compared. */
+    private void shadowAttacks(ActionSet set, AgentChoice choice, Combat combat) {
+        final Map<Card, GameEntity> mine = new HashMap<>();
+        for (Card c : combat.getAttackers()) {
+            mine.put(c, combat.getDefenderByAttacker(c));
+        }
+        combat.clearAttackers();
+        super.declareAttackers(player, combat);
+        final Map<Card, GameEntity> ai = new HashMap<>();
+        for (Card c : combat.getAttackers()) {
+            ai.put(c, combat.getDefenderByAttacker(c));
+        }
+        stats.shadowAttacks.incrementAndGet();
+        final boolean agreed = mine.equals(ai);
+        if (agreed) {
+            stats.shadowAttacksAgreed.incrementAndGet();
+        }
+        record(true, getGame().getPhaseHandler(), "the built-in AI attacked with " + names(ai.keySet())
+                + (agreed ? "" : "; you suggested: " + describeAll(set, choice)), choice.reasoning());
+    }
+
+    private static String names(java.util.Collection<Card> cards) {
+        if (cards.isEmpty()) {
+            return "nothing";
+        }
+        final List<String> out = new ArrayList<>();
+        for (Card c : cards) {
+            out.add(c.getName() + " (#" + c.getId() + ")");
+        }
+        return String.join(", ", out);
     }
 
     /** Applies the chosen attacks to the combat; returns a problem description if they are not acceptable. */
@@ -437,8 +502,40 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         if (choice == null) {
             return false;
         }
+        if (cfg.shadow) {
+            shadowBlocks(set, choice, combat);
+            return true;
+        }
         record(false, getGame().getPhaseHandler(), "Declared blockers: " + describeAll(set, choice), choice.reasoning());
         return true;
+    }
+
+    /** Shadow mode: the agent's (already applied) blocks are replaced by the built-in AI's, and the two are compared. */
+    private void shadowBlocks(ActionSet set, AgentChoice choice, Combat combat) {
+        final Map<Card, Card> mine = blocksOf(combat);
+        undoAllBlocks(combat);
+        super.declareBlockers(player, combat);
+        final Map<Card, Card> ai = blocksOf(combat);
+        stats.shadowBlocks.incrementAndGet();
+        final boolean agreed = mine.equals(ai);
+        if (agreed) {
+            stats.shadowBlocksAgreed.incrementAndGet();
+        }
+        record(false, getGame().getPhaseHandler(), "the built-in AI blocked with " + names(ai.keySet())
+                + (agreed ? "" : "; you suggested: " + describeAll(set, choice)), choice.reasoning());
+    }
+
+    /** Each of this player's blockers and the attacker it blocks. */
+    private Map<Card, Card> blocksOf(Combat combat) {
+        final Map<Card, Card> out = new HashMap<>();
+        for (Card attacker : combat.getAttackers()) {
+            for (Card blocker : combat.getBlockers(attacker)) {
+                if (blocker.getController().equals(player)) {
+                    out.put(blocker, attacker);
+                }
+            }
+        }
+        return out;
     }
 
     private String applyBlocks(ActionSet set, AgentChoice choice, Combat combat) {
@@ -602,7 +699,7 @@ public class PlayerControllerLlm extends PlayerControllerAi {
     }
 
     private boolean mayAsk() {
-        return cfg.choices && onGameThread();
+        return cfg.choices && !cfg.shadow && onGameThread();
     }
 
     /** Puts the question to the agent if it may be asked, and answers with the built-in AI if not or if it fails. */
@@ -1040,7 +1137,7 @@ public class PlayerControllerLlm extends PlayerControllerAi {
     @Override
     public boolean payManaCost(ManaCost toPay, CostPartMana costPartMana, SpellAbility sa, String prompt,
                                ManaConversionMatrix matrix, boolean effect) {
-        if (!cfg.manaPayment || !onGameThread() || toPay == null || toPay.isNoCost() || toPay.isZero()) {
+        if (!cfg.manaPayment || cfg.shadow || !onGameThread() || toPay == null || toPay.isNoCost() || toPay.isZero()) {
             return super.payManaCost(toPay, costPartMana, sa, prompt, matrix, effect);
         }
         List<Card> use = null;

@@ -3,6 +3,7 @@ package forge.llm;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
+import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
 import java.io.File;
@@ -424,5 +425,55 @@ public class LlmGameIntegrationTest {
         assertTrue(quiet.requests.stream().noneMatch(r -> r.context().turn() == 0), "no mulligan question when switched off");
         assertTrue(quiet.requests.stream().noneMatch(r -> r.prompt().contains("choose the mana sources to tap")),
                 "no mana question when switched off");
+    }
+
+    /**
+     * Shadow mode: the built-in AI plays every decision, the agent is still asked about priority, attacks and blocks,
+     * and its answers are compared, never played. The engine's other questions and mana stay with the AI.
+     */
+    @Test
+    public void inShadowModeTheBuiltInAiPlaysAndTheAgentsAnswersAreOnlyCompared() {
+        LlmPlayerConfig cfg = new LlmPlayerConfig();
+        cfg.shadow = true;
+        AuditingAgent agent = new AuditingAgent();
+        Played p = play(agent, cfg, DECK_PAIRS[0], 9);
+        LlmStats s = p.stats();
+        assertTrue(s.shadowPriority.get() > 0, s.toString());
+        assertTrue(s.shadowPriorityAgreed.get() <= s.shadowPriority.get(), s.toString());
+        assertTrue(s.shadowAttacksAgreed.get() <= s.shadowAttacks.get(), s.toString());
+        assertTrue(s.shadowBlocksAgreed.get() <= s.shadowBlocks.get(), s.toString());
+        assertEquals(s.choices.get(), 0, "choices stay with the AI in shadow mode - " + s);
+        assertEquals(s.manaPayments.get(), 0, "mana stays with the AI in shadow mode - " + s);
+        assertEquals(s.failedExecutions.get(), 0, s.toString());
+        assertEquals(s.fallbacksToAi.get(), 0, s.toString());
+        assertTrue(agent.requests.stream().noneMatch(r -> r.kind() == DecisionKind.CHOICE), "no CHOICE questions in shadow mode");
+        assertTrue(s.toString().contains("shadow agreement"), s.toString());
+    }
+
+    /** The comparison plays the same games for every variant and reports each one's totals. */
+    @Test
+    public void theComparisonPlaysEachVariantOnTheSameGames() {
+        java.util.Map<String, String> opts = new java.util.HashMap<>();
+        opts.put("variants", "stub:agent=heuristic;passer:agent=pass;broken:agent=nonsense");
+        opts.put("games", "1");
+        opts.put("seed", "4");
+        opts.put("deck1", PRECONS + DECK_PAIRS[0][0]);
+        opts.put("deck2", PRECONS + DECK_PAIRS[0][1]);
+        opts.put("timeout", String.valueOf(TIMEOUT_SECONDS));
+        List<forge.llm.run.LlmCompare.Result> results = forge.llm.run.LlmCompare.compare(forge.llm.run.RunOptions.of(opts));
+        assertEquals(results.size(), 3);
+        assertEquals(results.get(0).name(), "stub");
+        assertEquals(results.get(1).name(), "passer");
+        for (forge.llm.run.LlmCompare.Result r : results.subList(0, 2)) {
+            assertNull(r.error(), r.toString());
+            assertEquals(r.games(), 1);
+            assertTrue(r.llmWins() + r.draws() <= 1, r.toString());
+            assertEquals(r.costPerGame(), 0.0, "stub agents cost nothing");
+        }
+        assertTrue(results.get(0).consultations() > 0, results.get(0).toString());
+        assertNotNull(results.get(2).error(), "an agent that cannot be made is reported, not thrown");
+        String table = forge.llm.run.LlmCompare.table(results);
+        assertTrue(table.contains("stub") && table.contains("passer") && table.contains("broken"), table);
+        assertTrue(table.contains("not run"), table);
     }
 }
