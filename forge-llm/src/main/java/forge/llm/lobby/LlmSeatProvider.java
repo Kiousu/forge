@@ -16,7 +16,6 @@ import forge.llm.agent.DecisionAgent;
 import forge.llm.control.LobbyPlayerLlm;
 import forge.llm.run.RunOptions;
 import forge.localinstance.properties.ForgeConstants;
-import forge.player.GamePlayerUtil;
 
 /**
  * Puts an LLM seat in Forge's lobby. Registered through {@code META-INF/services}, so the lobby offers the seat
@@ -26,8 +25,8 @@ import forge.player.GamePlayerUtil;
  * Forge's user directory (keys without the leading dashes), with the tiered agent as the default. The API keys
  * come from the environment, or from {@code anthropic-api-key} and {@code jev-api-key} in that file.
  *
- * <p>If the agent cannot be made (no key, a bad setting), Forge AI plays the seat and the player is told why, so a
- * game never fails to start because of the seat.
+ * <p>If the agent cannot be made (no key, a bad setting), the player is told why and the match does not start: Forge's
+ * AI never takes the seat over.
  */
 public final class LlmSeatProvider implements LlmPlayerProvider {
     /** The settings file, in Forge's user directory. */
@@ -40,9 +39,9 @@ public final class LlmSeatProvider implements LlmPlayerProvider {
         } catch (RuntimeException | IOException e) {
             System.err.println("[llm] cannot set up the LLM seat for " + name + ": " + e);
             SOptionPane.showErrorDialog("The LLM seat for " + name + " could not start: " + e.getMessage()
-                    + "\n\nForge AI plays this seat instead. Set ANTHROPIC_API_KEY (and JEV_API_KEY), or put the keys in "
+                    + "\n\nThe match is not started. Set ANTHROPIC_API_KEY (and JEV_API_KEY), or put the keys in "
                     + Path.of(ForgeConstants.USER_DIR, SETTINGS_FILE) + ".", "LLM seat");
-            return GamePlayerUtil.createAiPlayer(name, avatarIndex, sleeveIndex);
+            return null;
         }
     }
 

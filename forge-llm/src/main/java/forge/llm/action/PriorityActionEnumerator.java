@@ -17,7 +17,7 @@ import forge.game.phase.PhaseHandler;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
-import forge.llm.bridge.AiBridge;
+import forge.llm.bridge.Rules;
 import forge.llm.state.CommanderSummary;
 import forge.llm.state.ManaSummary;
 
@@ -41,7 +41,7 @@ public final class PriorityActionEnumerator {
         final List<GameAction> actions = new ArrayList<>();
         final Map<String, String> unavailable = new LinkedHashMap<>();
 
-        for (SpellAbility sa : AiBridge.candidateAbilities(player)) {
+        for (SpellAbility sa : Rules.candidateAbilities(player)) {
             try {
                 consider(player, sa, excludedKeys, actions, unavailable);
             } catch (RuntimeException e) {
@@ -78,7 +78,7 @@ public final class PriorityActionEnumerator {
             return; // mana is paid automatically while paying costs
         }
         sa.setActivatingPlayer(player);
-        AiBridge.resetChoices(sa);
+        Rules.resetChoices(sa);
         final Card host = sa.getHostCard();
 
         final String reason = unplayableReason(player, sa);
@@ -113,7 +113,7 @@ public final class PriorityActionEnumerator {
 
     /** @return null if the ability can be put forward right now, otherwise a short human-readable reason */
     static String unplayableReason(Player player, SpellAbility sa) {
-        if (!AiBridge.canPlayNow(sa)) {
+        if (!Rules.canPlayNow(sa)) {
             return explainTiming(player, sa);
         }
         if (sa.isLandAbility()) {
@@ -121,15 +121,15 @@ public final class PriorityActionEnumerator {
         }
         // targets: every targeting ability in the chain needs at least one legal target
         for (SpellAbility part = sa; part != null; part = part.getSubAbility()) {
-            if (part.usesTargeting() && part.getMinTargets() > 0 && !AiBridge.hasAnyTarget(part)) {
+            if (part.usesTargeting() && part.getMinTargets() > 0 && !Rules.hasAnyTarget(part)) {
                 return "no legal target";
             }
         }
-        final Boolean mana = AiBridge.withCastContext(sa, () -> AiBridge.canPayMana(sa, player));
+        final Boolean mana = Rules.withCastContext(sa, () -> Rules.canPayMana(sa, player));
         if (mana == null || !mana) {
             return "cannot pay the mana cost " + sa.getPayCosts().getTotalMana() + " (" + ManaSummary.describe(player) + ")";
         }
-        final Boolean other = AiBridge.withCastContext(sa, () -> AiBridge.canPayAdditionalCosts(sa, player));
+        final Boolean other = Rules.withCastContext(sa, () -> Rules.canPayAdditionalCosts(sa, player));
         if (other == null || !other) {
             return "cannot pay the costs (" + sa.getPayCosts().toSimpleString() + ")";
         }
@@ -193,13 +193,13 @@ public final class PriorityActionEnumerator {
     /**
      * @return the legal single targets if the ability targets exactly one thing and the number of candidates
      *         is manageable (each becomes its own action); null if the ability does not target, targets
-     *         several things, or has too many candidates - targeting is then left to the AI helper.
+     *         several things, or has too many candidates - the targets are then asked when the ability is played.
      */
     private static List<GameObject> singleTargetCandidates(Player player, SpellAbility sa) {
         if (!sa.usesTargeting() || sa.getMaxTargets() != 1 || sa.getMinTargets() > 1) {
             return null;
         }
-        final List<GameObject> out = AiBridge.targetCandidates(sa);
+        final List<GameObject> out = Rules.targetCandidates(sa);
         if (out.isEmpty() || out.size() > MAX_TARGET_VARIANTS) {
             return null;
         }

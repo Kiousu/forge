@@ -85,7 +85,7 @@ public class LlmGameIntegrationTest {
             assertTrue(p.stats().consultations.get() > 0, ctx);
             assertEquals(p.stats().failedExecutions.get(), 0, "an offered action failed to execute - " + ctx);
             assertEquals(p.stats().invalidAnswers.get(), 0, ctx);
-            assertEquals(p.stats().fallbacksToAi.get(), 0, ctx);
+            assertEquals(p.stats().defaults.get(), 0, ctx);
         }
     }
 
@@ -103,7 +103,7 @@ public class LlmGameIntegrationTest {
                 assertTrue(p.stats().consultations.get() > 0, ctx);
                 assertEquals(p.stats().failedExecutions.get(), 0, "an offered action could not be played - " + ctx);
                 assertEquals(p.stats().invalidAnswers.get(), 0, ctx);
-                assertEquals(p.stats().fallbacksToAi.get(), 0, ctx);
+                assertEquals(p.stats().defaults.get(), 0, ctx);
             }
         }
     }
@@ -204,7 +204,7 @@ public class LlmGameIntegrationTest {
         };
         Played p = play(broken, new LlmPlayerConfig(), DECK_PAIRS[0], 5);
         assertTrue(calls.get() > 0);
-        assertTrue(p.stats().fallbacksToAi.get() > 0, p.stats().toString());
+        assertTrue(p.stats().defaults.get() > 0, p.stats().toString());
     }
 
     @Test
@@ -224,7 +224,7 @@ public class LlmGameIntegrationTest {
         cfg.maxRetries = 2;
         Played p = play(garbage, cfg, DECK_PAIRS[0], 5);
         assertTrue(p.stats().invalidAnswers.get() >= 3, p.stats().toString());
-        assertTrue(p.stats().fallbacksToAi.get() > 0, p.stats().toString());
+        assertTrue(p.stats().defaults.get() > 0, p.stats().toString());
     }
 
     /**
@@ -280,7 +280,7 @@ public class LlmGameIntegrationTest {
         Played p = play(overflowing, new LlmPlayerConfig(), DECK_PAIRS[0], 17);
 
         assertTrue(p.stats().contextRestarts.get() > 0, p.stats().toString());
-        assertEquals(p.stats().fallbacksToAi.get(), 0, "restarting is not a failure: " + p.stats());
+        assertEquals(p.stats().defaults.get(), 0, "restarting is not a failure: " + p.stats());
         assertEquals(p.stats().failedExecutions.get(), 0, p.stats().toString());
         boolean sawCompact = false;
         for (AgentRequest r : inner.requests) {
@@ -319,7 +319,7 @@ public class LlmGameIntegrationTest {
             assertTrue(stats.consultations.get() > 0, llm.getName() + " " + stats);
             assertEquals(stats.failedExecutions.get(), 0, "an offered action failed - " + llm.getName() + " " + stats);
             assertEquals(stats.invalidAnswers.get(), 0, llm.getName() + " " + stats);
-            assertEquals(stats.fallbacksToAi.get(), 0, llm.getName() + " " + stats);
+            assertEquals(stats.defaults.get(), 0, llm.getName() + " " + stats);
         }
 
         AgentRequest opening = first.requests.stream().filter(AgentRequest::newSession).findFirst().orElseThrow();
@@ -393,61 +393,23 @@ public class LlmGameIntegrationTest {
 
     /**
      * The opening hand, mana payment and the engine's other questions go to the agent: the mulligan is asked before
-     * turn 1, every mana question offers one way that pays and the stub's pick of it is accepted first time, and with
-     * both switched off none of these questions is asked.
+     * turn 1, mana is paid source by source with one way that pays marked, and the stub's answers are accepted.
      */
     @Test
-    public void mulligansManaAndOtherChoicesGoToTheAgentUnlessSwitchedOff() {
+    public void mulligansManaAndOtherChoicesGoToTheAgent() {
         AuditingAgent agent = new AuditingAgent();
         Played p = play(agent, new LlmPlayerConfig(), DECK_PAIRS[0], 5);
         String ctx = p.stats().toString();
         assertTrue(agent.requests.stream().anyMatch(r -> r.kind() == DecisionKind.CHOICE && r.context().turn() == 0
                 && r.prompt().contains("Keep")), "the opening hand is put to the agent - " + ctx);
         List<AgentRequest> mana = agent.requests.stream()
-                .filter(r -> r.kind() == DecisionKind.CHOICE && r.prompt().contains("choose the mana sources to tap")).toList();
-        assertFalse(mana.isEmpty(), "some spell left a choice of mana sources - " + ctx);
-        for (AgentRequest r : mana) {
-            assertTrue(r.prompt().contains("One way that pays: "), "the AI's way of paying is offered");
-            assertTrue(r.minPicks() == 1 && r.maxPicks() == r.options().size(), "any number of sources may be picked");
-        }
+                .filter(r -> r.kind() == DecisionKind.CHOICE && r.prompt().contains("choose the mana to use")).toList();
+        assertFalse(mana.isEmpty(), "spells were paid for by the agent - " + ctx);
+        assertTrue(mana.stream().anyMatch(r -> r.prompt().contains("One way that pays")), "a way to pay is marked");
         assertTrue(p.stats().manaPayments.get() > 0, ctx);
         assertTrue(p.stats().choices.get() > 0, ctx);
         assertEquals(p.stats().invalidAnswers.get(), 0, ctx);
-        assertEquals(p.stats().fallbacksToAi.get(), 0, ctx);
-
-        LlmPlayerConfig off = new LlmPlayerConfig();
-        off.choices = false;
-        off.manaPayment = false;
-        AuditingAgent quiet = new AuditingAgent();
-        Played q = play(quiet, off, DECK_PAIRS[0], 5);
-        assertEquals(q.stats().choices.get(), 0, q.stats().toString());
-        assertEquals(q.stats().manaPayments.get(), 0, q.stats().toString());
-        assertTrue(quiet.requests.stream().noneMatch(r -> r.context().turn() == 0), "no mulligan question when switched off");
-        assertTrue(quiet.requests.stream().noneMatch(r -> r.prompt().contains("choose the mana sources to tap")),
-                "no mana question when switched off");
-    }
-
-    /**
-     * Shadow mode: the built-in AI plays every decision, the agent is still asked about priority, attacks and blocks,
-     * and its answers are compared, never played. The engine's other questions and mana stay with the AI.
-     */
-    @Test
-    public void inShadowModeTheBuiltInAiPlaysAndTheAgentsAnswersAreOnlyCompared() {
-        LlmPlayerConfig cfg = new LlmPlayerConfig();
-        cfg.shadow = true;
-        AuditingAgent agent = new AuditingAgent();
-        Played p = play(agent, cfg, DECK_PAIRS[0], 9);
-        LlmStats s = p.stats();
-        assertTrue(s.shadowPriority.get() > 0, s.toString());
-        assertTrue(s.shadowPriorityAgreed.get() <= s.shadowPriority.get(), s.toString());
-        assertTrue(s.shadowAttacksAgreed.get() <= s.shadowAttacks.get(), s.toString());
-        assertTrue(s.shadowBlocksAgreed.get() <= s.shadowBlocks.get(), s.toString());
-        assertEquals(s.choices.get(), 0, "choices stay with the AI in shadow mode - " + s);
-        assertEquals(s.manaPayments.get(), 0, "mana stays with the AI in shadow mode - " + s);
-        assertEquals(s.failedExecutions.get(), 0, s.toString());
-        assertEquals(s.fallbacksToAi.get(), 0, s.toString());
-        assertTrue(agent.requests.stream().noneMatch(r -> r.kind() == DecisionKind.CHOICE), "no CHOICE questions in shadow mode");
-        assertTrue(s.toString().contains("shadow agreement"), s.toString());
+        assertEquals(p.stats().defaults.get(), 0, ctx);
     }
 
     /** The comparison plays the same games for every variant and reports each one's totals. */

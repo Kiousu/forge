@@ -12,6 +12,7 @@ import forge.LobbyPlayer;
  */
 public interface LlmPlayerProvider {
 
+    /** @return the seat's lobby player, or null if it cannot start (the provider has told the user why) */
     LobbyPlayer createPlayer(String name, int avatarIndex, int sleeveIndex);
 
     /** The registered provider, or null if none is on the classpath. */

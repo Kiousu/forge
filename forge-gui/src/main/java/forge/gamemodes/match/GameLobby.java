@@ -639,9 +639,16 @@ public abstract class GameLobby implements IHasGameType {
 
             final boolean isAI = slot.getType() == LobbySlotType.AI;
             final LobbyPlayer lobbyPlayer;
-            if (slot.getType() == LobbySlotType.LLM && LlmPlayerProvider.isAvailable()) {
-                lobbyPlayer = LlmPlayerProvider.find().createPlayer(name, avatar, sleeve);
-            } else if (isAI || slot.getType() == LobbySlotType.LLM) {
+            if (slot.getType() == LobbySlotType.LLM) {
+                // an LLM seat is never quietly replaced by Forge's AI: if it cannot start, the match does not either
+                lobbyPlayer = LlmPlayerProvider.isAvailable() ? LlmPlayerProvider.find().createPlayer(name, avatar, sleeve) : null;
+                if (lobbyPlayer == null) {
+                    if (!LlmPlayerProvider.isAvailable()) {
+                        SOptionPane.showMessageDialog("The LLM seat for " + name + " needs the forge-llm module, which is not installed.");
+                    }
+                    return null;
+                }
+            } else if (isAI) {
                 String aiProfileOverride = slot.getAiProfile();
                 lobbyPlayer = GamePlayerUtil.createAiPlayer(name, avatar, sleeve, aiOptions, aiProfileOverride);
             } else {

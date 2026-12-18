@@ -13,7 +13,7 @@ import forge.llm.action.PriorityActionEnumerator;
  * How the options of a choice are written in the prompt. A card is named with its cost, type and text, because
  * the cards of a choice (a library search, a revealed hand) are often nowhere else in the prompt.
  */
-final class ChoiceLabels {
+public final class ChoiceLabels {
     private static final int MAX_TEXT = 220;
 
     private ChoiceLabels() {
@@ -23,11 +23,11 @@ final class ChoiceLabels {
      * A card option. {@code seen} says the chooser is being shown the card for this choice (a search, a reveal), so
      * its face is written even where the card would otherwise be hidden from them.
      */
-    static ChoiceOption<Card> card(Player me, Card c, boolean seen) {
+    public static ChoiceOption<Card> card(Player me, Card c, boolean seen) {
         return new ChoiceOption<>(c, cardText(me, c, seen), "c" + c.getId(), PriorityActionEnumerator.targetKind(me, c));
     }
 
-    static <T extends GameEntity> ChoiceOption<T> entity(Player me, T e, boolean seen) {
+    public static <T extends GameEntity> ChoiceOption<T> entity(Player me, T e, boolean seen) {
         if (e instanceof Card c) {
             return new ChoiceOption<>(e, cardText(me, c, seen), "c" + c.getId(), PriorityActionEnumerator.targetKind(me, c));
         }
@@ -35,7 +35,7 @@ final class ChoiceLabels {
                 PriorityActionEnumerator.targetKind(me, e));
     }
 
-    static String cardText(Player me, Card c, boolean seen) {
+    public static String cardText(Player me, Card c, boolean seen) {
         if (!seen && !c.getView().canBeShownTo(me.getView())) {
             return "a hidden card (#" + c.getId() + ")" + where(me, c);
         }
@@ -76,12 +76,12 @@ final class ChoiceLabels {
     }
 
     /** A mode of a modal spell or ability, or the text of an ability. */
-    static String mode(SpellAbility mode) {
+    public static String mode(SpellAbility mode) {
         final String d = mode.getDescription();
         return d == null || d.isBlank() ? mode.toString() : d.replace('\n', ' ').trim();
     }
 
-    static <T> ChoiceOption<T> plain(T payload, String label, String key) {
+    public static <T> ChoiceOption<T> plain(T payload, String label, String key) {
         return new ChoiceOption<>(payload, label, key, GameAction.TargetKind.NONE);
     }
 }

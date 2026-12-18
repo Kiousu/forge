@@ -7,19 +7,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
-
-import org.apache.commons.lang3.tuple.ImmutablePair;
-import org.tinylog.Logger;
 
 import com.google.common.eventbus.Subscribe;
 
 import forge.LobbyPlayer;
-import forge.ai.ComputerUtilCost;
-import forge.ai.PlayerControllerAi;
 import forge.card.ColorSet;
 import forge.card.MagicColor;
+import forge.card.mana.ManaAtom;
 import forge.card.mana.ManaCost;
+import forge.card.mana.ManaCostShard;
+import forge.deck.Deck;
+import forge.deck.DeckSection;
 import forge.game.Game;
 import forge.game.GameEntity;
 import forge.game.GameObject;
@@ -28,25 +28,40 @@ import forge.game.card.CardCollection;
 import forge.game.card.CardCollectionView;
 import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
+import forge.game.cost.Cost;
+import forge.game.cost.CostDecisionMakerBase;
+import forge.game.cost.CostPart;
 import forge.game.cost.CostPartMana;
+import forge.game.cost.CostPartWithList;
 import forge.game.event.GameEventTurnBegan;
 import forge.game.event.GameEventTurnEnded;
+import forge.game.keyword.Keyword;
+import forge.game.keyword.KeywordInterface;
+import forge.game.mana.Mana;
 import forge.game.mana.ManaConversionMatrix;
+import forge.game.mana.ManaCostBeingPaid;
+import forge.game.mana.ManaPool;
 import forge.game.phase.PhaseHandler;
 import forge.game.phase.PhaseType;
 import forge.game.player.DelayedReveal;
+import forge.game.player.PlaySpellAbility;
 import forge.game.player.Player;
 import forge.game.player.PlayerActionConfirmMode;
+import forge.game.spellability.AbilityManaPart;
 import forge.game.spellability.AbilitySub;
+import forge.game.spellability.OptionalCostValue;
 import forge.game.spellability.SpellAbility;
+import forge.game.spellability.SpellAbilityStackInstance;
+import forge.game.spellability.TargetChoices;
 import forge.game.trigger.WrappedAbility;
 import forge.game.zone.ZoneType;
-import forge.llm.action.ActionExecutor;
+import forge.item.PaperCard;
 import forge.llm.action.ActionSet;
 import forge.llm.action.AttackAction;
 import forge.llm.action.BlockAction;
 import forge.llm.action.ChoiceOption;
 import forge.llm.action.CombatActionEnumerator;
+import forge.llm.action.GameAction.TargetKind;
 import forge.llm.action.GameAction;
 import forge.llm.action.PassAction;
 import forge.llm.action.PriorityAction;
@@ -57,23 +72,31 @@ import forge.llm.agent.ContextOverflowException;
 import forge.llm.agent.DecisionAgent;
 import forge.llm.agent.DecisionContext;
 import forge.llm.agent.DecisionKind;
-import forge.llm.bridge.AiBridge;
+import forge.llm.bridge.ManaPlanner.ManaOption;
+import forge.llm.bridge.ManaPlanner;
+import forge.llm.bridge.Rules;
 import forge.llm.context.ContextManager;
 import forge.llm.context.SessionState;
 import forge.llm.prompt.PromptBuilder;
+import forge.util.ITriggerEvent;
+import forge.util.MyRandom;
 import forge.util.collect.FCollectionView;
 
+import org.apache.commons.lang3.tuple.ImmutablePair;
+import org.apache.commons.lang3.tuple.Pair;
+import org.tinylog.Logger;
+
 /**
- * A player controller that hands what to do with priority, whom to attack with and how to block to a
- * {@link DecisionAgent}, and with them the engine's other questions on the game thread: mulligans, modes, X,
- * targets left invalid, numbers, colors, yes-or-no questions, cards for effects, sacrifices, discards, scry and
- * surveil, and which mana sources pay. Everything else, and every question the built-in AI's lookahead or
- * simulations raise, is answered by the built-in AI it extends.
+ * A player controller that hands every decision to a {@link DecisionAgent}: priority, attacks, blocks, combat damage,
+ * and every question the engine asks while a spell or ability is played (through the engine's own
+ * {@link PlaySpellAbility}, as for a human) or resolves. Forge's built-in AI decides nothing: the controller extends
+ * the AI's controller only because other parts of Forge expect a computer seat to be one, and overrides every
+ * decision method.
  *
- * Any trouble (agent exception or timeout, repeated invalid answers, an action that cannot be executed)
- * degrades to the built-in AI's own decision, so a misbehaving model can slow a game down but never wedge it.
+ * Any trouble (agent exception or timeout, repeated invalid answers) gives a fixed rules-legal default, so a
+ * misbehaving model can slow a game down but never wedge it.
  */
-public class PlayerControllerLlm extends PlayerControllerAi {
+public class PlayerControllerLlm extends AnsweringController {
     private static final int MAX_REPLANS = 5;
     /** An action that fails this often in one turn is not offered again that turn. */
     private static final int MAX_FAILURES_PER_TURN = 2;
@@ -85,7 +108,6 @@ public class PlayerControllerLlm extends PlayerControllerAi {
     private final PromptBuilder prompts;
     private final PriorityActionEnumerator priorityEnum = new PriorityActionEnumerator();
     private final CombatActionEnumerator combatEnum = new CombatActionEnumerator();
-    private final ActionExecutor executor;
 
     /** Actions that failed to execute in the current window; not offered again until the window changes. */
     private final Set<String> failedKeys = new HashSet<>();
@@ -113,7 +135,6 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         this.stats = stats;
         this.ctx = new ContextManager(p.getName(), agent);
         this.prompts = new PromptBuilder(cfg.maxLogLines);
-        this.executor = new ActionExecutor(p, getAi());
         game.subscribeToEvents(new TurnLifecycle());
     }
 
@@ -174,9 +195,9 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         try {
             return choosePriorityAction(0);
         } catch (RuntimeException | StackOverflowError e) {
-            Logger.warn(e, "LLM player {}: priority decision failed, using the built-in AI", player.getName());
-            stats.fallbacksToAi.incrementAndGet();
-            return super.chooseSpellAbilityToPlay();
+            Logger.warn(e, "LLM player {}: the priority decision failed; passing", player.getName());
+            stats.defaults.incrementAndGet();
+            return null;
         }
     }
 
@@ -185,17 +206,16 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         final PhaseHandler ph = game.getPhaseHandler();
         lastChosen = null;
         if (turnClosed) {
-            return cfg.shadow ? super.chooseSpellAbilityToPlay() : null; // a repeated cleanup step: the turn is written up
+            return null; // a repeated cleanup step: the turn is written up
         }
         final boolean ownTurn = ph.isPlayerTurn(player);
         refreshFailureWindow(game);
-        AiBridge.beginDecision(getAi(), player);
 
         // Hard logic first: if the engine says there is nothing legal to do, nobody needs to be asked.
         final ActionSet set = priorityEnum.enumerate(player, excludedKeys());
         if (set.isEmpty()) {
             stats.autoPassedNoActions.incrementAndGet();
-            return cfg.shadow ? super.chooseSpellAbilityToPlay() : null;
+            return null;
         }
 
         final boolean stackEmpty = game.getStack().isEmpty();
@@ -204,7 +224,7 @@ public class PlayerControllerLlm extends PlayerControllerAi {
                 new PriorityGate.Situation(ownTurn, ph.getPhase(), stackEmpty, topMine, consultationsThisTurn), cfg);
         if (!verdict.consult()) {
             stats.autoPassedByGate.incrementAndGet();
-            return cfg.shadow ? super.chooseSpellAbilityToPlay() : null;
+            return null;
         }
 
         final String headline = ownTurn
@@ -212,83 +232,53 @@ public class PlayerControllerLlm extends PlayerControllerAi {
                 : "An opponent's turn: you have priority and could respond. Choose ONE action (id 0 passes).";
         final AgentChoice choice = consult(DecisionKind.PRIORITY, set, headline, c -> validateSingle(set, c));
         if (choice == null) {
-            stats.fallbacksToAi.incrementAndGet();
-            return super.chooseSpellAbilityToPlay();
+            stats.defaults.incrementAndGet();
+            record(ownTurn, ph, "passed (no answer from the model)", "");
+            return null;
         }
 
         final GameAction action = set.byId(choice.actionIds().get(0));
-        if (cfg.shadow) {
-            return shadowPriority(action, ownTurn, ph, choice.reasoning());
-        }
         if (action instanceof PassAction) {
             record(ownTurn, ph, null, choice.reasoning());
             return null;
         }
 
         final PriorityAction chosen = (PriorityAction) action;
-        List<SpellAbility> prepared = executor.prepare(chosen, this::pickTargets);
-        if (prepared != null && !chooseX(chosen.spellAbility())) {
-            prepared = null;
-        }
-        if (prepared == null) {
-            Logger.warn("LLM player {}: could not set up '{}' (targets or X could not be resolved)", player.getName(), chosen.describe());
+        final SpellAbility sa = chosen.spellAbility();
+        sa.setActivatingPlayer(player);
+        Rules.resetChoices(sa); // targets/X may be left over from an earlier look at this long-lived object
+        if (chosen.target() != null && !(sa.usesTargeting() && Rules.canTarget(sa, chosen.target()))) {
+            Logger.warn("LLM player {}: '{}' can no longer target what was chosen", player.getName(), chosen.describe());
             markFailed(chosen);
             return replans < MAX_REPLANS ? choosePriorityAction(replans + 1) : null;
         }
         record(ownTurn, ph, chosen.describe(), choice.reasoning());
         lastChosen = chosen;
-        return prepared;
-    }
-
-    /** Shadow mode: the built-in AI decides; the agent's pick is compared with it and recorded beside it. */
-    private List<SpellAbility> shadowPriority(GameAction agentPick, boolean ownTurn, PhaseHandler ph, String reasoning) {
-        final List<SpellAbility> ai = super.chooseSpellAbilityToPlay();
-        final SpellAbility aiFirst = ai == null || ai.isEmpty() ? null : ai.get(0);
-        final SpellAbility mine = agentPick instanceof PriorityAction pa ? pa.spellAbility() : null;
-        final boolean agreed = aiFirst == null ? mine == null : mine != null && sameAbility(aiFirst, mine);
-        stats.shadowPriority.incrementAndGet();
-        if (agreed) {
-            stats.shadowPriorityAgreed.incrementAndGet();
-        }
-        final String played = aiFirst == null ? "passed" : "played " + aiFirst.getHostCard().getName() + " (#" + aiFirst.getHostCard().getId() + ")";
-        final String suggested = mine == null ? "passing" : agentPick.describe();
-        record(ownTurn, ph, "the built-in AI " + played + (agreed ? "" : "; you suggested " + suggested), reasoning);
-        return ai;
-    }
-
-    private static boolean sameAbility(SpellAbility a, SpellAbility b) {
-        if (a == b) {
-            return true;
-        }
-        final Card ha = a.getHostCard();
-        final Card hb = b.getHostCard();
-        return ha != null && hb != null && ha.getId() == hb.getId() && a.isLandAbility() == b.isLandAbility()
-                && a.isSpell() == b.isSpell() && java.util.Objects.equals(a.getDescription(), b.getDescription());
+        return List.of(sa);
     }
 
     /**
-     * The built-in AI's {@code playChosenSpellAbility} always reports success, even when paying the costs
-     * failed and the ability was put back, so success is judged by whether anything actually happened.
+     * Plays the chosen ability the way the engine plays a human's: {@link PlaySpellAbility} asks this controller for
+     * the alternative and optional costs, modes, X, targets, the other costs and the mana, and each question goes to
+     * the model. Success is judged by whether anything actually happened.
      */
     @Override
     public boolean playChosenSpellAbility(SpellAbility sa) {
         final PriorityAction chosen = lastChosen;
         lastChosen = null;
         if (chosen == null) {
-            return super.playChosenSpellAbility(sa); // not one of ours (built-in AI fallback)
+            return PlaySpellAbility.playSpellAbility(this, player, sa);
         }
         final long before = signature(chosen.host());
         final int stackBefore = getGame().getStack().size();
         final int landsBefore = player.getLandsPlayedThisTurn();
-        if (sa.isLandAbility()) {
-            super.playChosenSpellAbility(sa);
-        } else {
-            playing = sa;
-            try {
-                playWithRollback(sa, this::completeTargets);
-            } finally {
-                playing = null;
-            }
+        playing = sa;
+        chosenTarget = chosen.target();
+        try {
+            PlaySpellAbility.playSpellAbility(this, player, sa);
+        } finally {
+            playing = null;
+            chosenTarget = null;
         }
         if (wasPlayed(sa, chosen, before, stackBefore, landsBefore)) {
             return true;
@@ -298,6 +288,67 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         markFailed(chosen);
         return false;
     }
+
+    // triggered abilities and abilities that effects play
+
+    @Override
+    public boolean playTrigger(Card host, WrappedAbility wrapperAbility, boolean isMandatory) {
+        return PlaySpellAbility.playSpellAbilityNoStack(this, player, wrapperAbility, false);
+    }
+
+    @Override
+    public boolean playSaFromPlayEffect(SpellAbility tgtSA) {
+        return PlaySpellAbility.playSpellAbility(this, player, tgtSA);
+    }
+
+    @Override
+    public void playSpellAbilityNoStack(SpellAbility effectSA, boolean canSetupTargets) {
+        PlaySpellAbility.playSpellAbilityNoStack(this, player, effectSA, !canSetupTargets);
+    }
+
+    @Override
+    public List<SpellAbility> orderSimultaneousSa(List<SpellAbility> activePlayerSAs) {
+        if (activePlayerSAs == null || activePlayerSAs.size() < 2) {
+            return activePlayerSAs;
+        }
+        return ask("the order of triggered abilities", () -> {
+            final List<ChoiceOption<SpellAbility>> options = new ArrayList<>();
+            for (int i = 0; i < activePlayerSAs.size(); i++) {
+                final SpellAbility sa = activePlayerSAs.get(i);
+                options.add(ChoiceLabels.plain(sa, PriorityActionEnumerator.subject(sa) + ": " + ChoiceLabels.mode(sa), "t" + i));
+            }
+            return pick("Order of your triggered abilities",
+                    "Several of your abilities go on the stack at once. List all of them in the order they go on the stack:"
+                            + " the first id resolves first (it is put on the stack last).", options, options.size(), options.size());
+        }, () -> activePlayerSAs);
+    }
+
+    /** As the engine does for a human: order the abilities, then put them on the stack so the first listed resolves first. */
+    @Override
+    public void orderAndPlaySimultaneousSa(List<SpellAbility> activePlayerSAs) {
+        final List<SpellAbility> ordered = orderSimultaneousSa(activePlayerSAs);
+        for (int i = ordered.size() - 1; i >= 0; i--) {
+            final SpellAbility next = ordered.get(i);
+            if (next.isTrigger() && !next.isCopied()) {
+                PlaySpellAbility.playSpellAbility(this, player, next);
+            } else {
+                if (next.isCopied()) {
+                    if (next.isSpell()) {
+                        if (!next.getHostCard().isInZone(ZoneType.Stack)) {
+                            next.setHostCard(player.getGame().getAction().moveToStack(next.getHostCard(), next));
+                        } else {
+                            player.getGame().getStackZone().add(next.getHostCard());
+                        }
+                    }
+                    if (next.isMayChooseNewTargets()) {
+                        next.setupNewTargets(player);
+                    }
+                }
+                player.getGame().getStack().add(next);
+            }
+        }
+    }
+
 
     /**
      * Lands count when the land drop was used; spells and activated abilities only when they reached the stack
@@ -371,20 +422,39 @@ public class PlayerControllerLlm extends PlayerControllerAi {
     @Override
     public void declareAttackers(Player attacker, Combat combat) {
         noteGameThread();
-        if (!attacker.equals(player)) {
-            super.declareAttackers(attacker, combat);
+        if (attacker.equals(player)) {
+            try {
+                if (declareAttackersWithAgent(combat)) {
+                    return;
+                }
+            } catch (RuntimeException | StackOverflowError e) {
+                Logger.warn(e, "LLM player {}: the attack declaration failed; using the default", player.getName());
+            }
+            stats.defaults.incrementAndGet();
+        }
+        defaultAttacks(attacker, combat);
+    }
+
+    /**
+     * The fixed default when the model gave no attack (or declares for another player it controls): no attack, or,
+     * where some creature must attack, every creature that can attacks the first defender it can.
+     */
+    private static void defaultAttacks(Player attacker, Combat combat) {
+        combat.clearAttackers();
+        if (CombatUtil.validateAttackers(combat)) {
             return;
         }
-        try {
-            if (declareAttackersWithAgent(combat)) {
-                return;
+        for (Card c : attacker.getCreaturesInPlay()) {
+            for (GameEntity defender : combat.getDefenders()) {
+                if (CombatUtil.canAttack(c, defender)) {
+                    combat.addAttacker(c, defender);
+                    break;
+                }
             }
-        } catch (RuntimeException | StackOverflowError e) {
-            Logger.warn(e, "LLM player {}: attack declaration failed, using the built-in AI", player.getName());
         }
-        combat.clearAttackers();
-        stats.fallbacksToAi.incrementAndGet();
-        super.declareAttackers(attacker, combat);
+        if (!CombatUtil.validateAttackers(combat)) {
+            combat.clearAttackers();
+        }
     }
 
     private boolean declareAttackersWithAgent(Combat combat) {
@@ -402,44 +472,8 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         if (choice == null) {
             return false;
         }
-        if (cfg.shadow) {
-            shadowAttacks(set, choice, combat);
-            return true;
-        }
         record(true, getGame().getPhaseHandler(), "Declared attackers: " + describeAll(set, choice), choice.reasoning());
         return true;
-    }
-
-    /** Shadow mode: the agent's (already applied) attack is replaced by the built-in AI's, and the two are compared. */
-    private void shadowAttacks(ActionSet set, AgentChoice choice, Combat combat) {
-        final Map<Card, GameEntity> mine = new HashMap<>();
-        for (Card c : combat.getAttackers()) {
-            mine.put(c, combat.getDefenderByAttacker(c));
-        }
-        combat.clearAttackers();
-        super.declareAttackers(player, combat);
-        final Map<Card, GameEntity> ai = new HashMap<>();
-        for (Card c : combat.getAttackers()) {
-            ai.put(c, combat.getDefenderByAttacker(c));
-        }
-        stats.shadowAttacks.incrementAndGet();
-        final boolean agreed = mine.equals(ai);
-        if (agreed) {
-            stats.shadowAttacksAgreed.incrementAndGet();
-        }
-        record(true, getGame().getPhaseHandler(), "the built-in AI attacked with " + names(ai.keySet())
-                + (agreed ? "" : "; you suggested: " + describeAll(set, choice)), choice.reasoning());
-    }
-
-    private static String names(java.util.Collection<Card> cards) {
-        if (cards.isEmpty()) {
-            return "nothing";
-        }
-        final List<String> out = new ArrayList<>();
-        for (Card c : cards) {
-            out.add(c.getName() + " (#" + c.getId() + ")");
-        }
-        return String.join(", ", out);
     }
 
     /** Applies the chosen attacks to the combat; returns a problem description if they are not acceptable. */
@@ -471,20 +505,19 @@ public class PlayerControllerLlm extends PlayerControllerAi {
     @Override
     public void declareBlockers(Player defender, Combat combat) {
         noteGameThread();
-        if (!defender.equals(player)) {
-            super.declareBlockers(defender, combat);
-            return;
-        }
-        try {
-            if (declareBlockersWithAgent(combat)) {
-                return;
+        if (defender.equals(player)) {
+            try {
+                if (declareBlockersWithAgent(combat)) {
+                    return;
+                }
+            } catch (RuntimeException | StackOverflowError e) {
+                Logger.warn(e, "LLM player {}: the block declaration failed; not blocking", player.getName());
             }
-        } catch (RuntimeException | StackOverflowError e) {
-            Logger.warn(e, "LLM player {}: block declaration failed, using the built-in AI", player.getName());
-            undoAllBlocks(combat);
+            stats.defaults.incrementAndGet();
         }
-        stats.fallbacksToAi.incrementAndGet();
-        super.declareBlockers(defender, combat);
+        for (Card creature : defender.getCreaturesInPlay()) {
+            combat.undoBlockingAssignment(creature); // the fixed default: no blocks
+        }
     }
 
     private boolean declareBlockersWithAgent(Combat combat) {
@@ -500,42 +533,11 @@ public class PlayerControllerLlm extends PlayerControllerAi {
                         + "at most one attacker; several creatures may gang-block one attacker), or NONE to not block.",
                 c -> applyBlocks(set, c, combat));
         if (choice == null) {
+            undoAllBlocks(combat);
             return false;
-        }
-        if (cfg.shadow) {
-            shadowBlocks(set, choice, combat);
-            return true;
         }
         record(false, getGame().getPhaseHandler(), "Declared blockers: " + describeAll(set, choice), choice.reasoning());
         return true;
-    }
-
-    /** Shadow mode: the agent's (already applied) blocks are replaced by the built-in AI's, and the two are compared. */
-    private void shadowBlocks(ActionSet set, AgentChoice choice, Combat combat) {
-        final Map<Card, Card> mine = blocksOf(combat);
-        undoAllBlocks(combat);
-        super.declareBlockers(player, combat);
-        final Map<Card, Card> ai = blocksOf(combat);
-        stats.shadowBlocks.incrementAndGet();
-        final boolean agreed = mine.equals(ai);
-        if (agreed) {
-            stats.shadowBlocksAgreed.incrementAndGet();
-        }
-        record(false, getGame().getPhaseHandler(), "the built-in AI blocked with " + names(ai.keySet())
-                + (agreed ? "" : "; you suggested: " + describeAll(set, choice)), choice.reasoning());
-    }
-
-    /** Each of this player's blockers and the attacker it blocks. */
-    private Map<Card, Card> blocksOf(Combat combat) {
-        final Map<Card, Card> out = new HashMap<>();
-        for (Card attacker : combat.getAttackers()) {
-            for (Card blocker : combat.getBlockers(attacker)) {
-                if (blocker.getController().equals(player)) {
-                    out.put(blocker, attacker);
-                }
-            }
-        }
-        return out;
     }
 
     private String applyBlocks(ActionSet set, AgentChoice choice, Combat combat) {
@@ -600,59 +602,572 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         return what.length() == 0 ? "none" : what.toString();
     }
 
-    // ---- choices ----------------------------------------------------------------------------------------
+    // ---- targets, X, optional costs -------------------------------------------------------------------
+
+    /** The target the model named with its priority action; used for the first targeting part of that ability. */
+    private GameObject chosenTarget;
+
+    @Override
+    public boolean chooseTargetsFor(SpellAbility part) {
+        return chooseTargets(part, null, null, false);
+    }
+
+    @Override
+    public TargetChoices chooseNewTargetsFor(SpellAbility ability, Predicate<GameObject> filter, boolean optional) {
+        final SpellAbility sa = ability.isWrapper() ? ((WrappedAbility) ability).getWrappedAbility() : ability;
+        if (!sa.usesTargeting()) {
+            return null;
+        }
+        final TargetChoices old = sa.getTargets();
+        if (optional) {
+            final Boolean change = ask("new targets", () -> yesNo("New targets" + about(sa),
+                    "You may choose new targets for " + PriorityActionEnumerator.subject(sa) + " (now: " + old + ").",
+                    "Choose new targets", "Keep the targets"), () -> Boolean.FALSE);
+            if (!Boolean.TRUE.equals(change)) {
+                return null;
+            }
+        }
+        sa.clearTargets();
+        if (chooseTargets(sa, old.size(), filter, optional)) {
+            return sa.getTargets();
+        }
+        sa.setTargets(old);
+        return null;
+    }
+
+    @Override
+    public Pair<SpellAbilityStackInstance, GameObject> chooseTarget(SpellAbility sa,
+                                                                    List<Pair<SpellAbilityStackInstance, GameObject>> allTargets) {
+        if (allTargets == null || allTargets.size() < 2) {
+            return allTargets == null || allTargets.isEmpty() ? null : allTargets.get(0);
+        }
+        final List<Pair<SpellAbilityStackInstance, GameObject>> picked = ask("a target to change", () -> {
+            final List<ChoiceOption<Pair<SpellAbilityStackInstance, GameObject>>> options = new ArrayList<>();
+            for (int i = 0; i < allTargets.size(); i++) {
+                final Pair<SpellAbilityStackInstance, GameObject> p = allTargets.get(i);
+                options.add(ChoiceLabels.plain(p, p.getRight() + " - targeted by " + p.getLeft().getSpellAbility().getHostCard().getName(), "t" + i));
+            }
+            return pick("Target to change" + about(sa), "Choose which target to change" + about(sa) + ".", options, 1, 1);
+        }, () -> List.of(allTargets.get(0)));
+        return picked.get(0);
+    }
 
     /**
-     * Asks the agent for the targets of one part of an ability, used when the built-in AI's setup left that
-     * part without valid targets (the AI would not have played it this way, but the agent chose to).
+     * Chooses the targets of one targeting part. The model picks them, except that a target it already named with its
+     * priority action is used without asking again. With no answer from the model, the first legal targets are taken.
      *
-     * @return whether the part now holds a valid set of targets
+     * @param count an exact number of targets (new targets for a copy), or null for the ability's own range
      */
-    private boolean pickTargets(SpellAbility part) {
-        final List<GameObject> candidates = AiBridge.targetCandidates(part);
-        final int min = Math.max(part.getMinTargets(), 1);
-        final int max = Math.min(part.getMaxTargets(), candidates.size());
-        if (candidates.isEmpty() || min > max) {
+    private boolean chooseTargets(SpellAbility part, Integer count, Predicate<GameObject> filter, boolean optional) {
+        if (!part.usesTargeting()) {
+            return true;
+        }
+        final int min = count != null ? count : part.getMinTargets();
+        final int max = count != null ? count : part.getMaxTargets();
+        if (max == 0 && min == 0) {
+            return true;
+        }
+        if (chosenTarget != null && playing != null && part == playing) {
+            final GameObject named = chosenTarget;
+            chosenTarget = null;
+            if (Rules.canTarget(part, named) && (filter == null || filter.test(named))) {
+                part.getTargets().add(named);
+                if (part.getTargets().size() >= max) {
+                    divide(part);
+                    return part.isTargetNumberValid();
+                }
+            }
+        }
+        final List<GameObject> already = new ArrayList<>(part.getTargets());
+        final List<GameObject> candidates = new ArrayList<>();
+        for (GameObject t : Rules.targetCandidates(part)) {
+            if (!already.contains(t) && (filter == null || filter.test(t))) {
+                candidates.add(t);
+            }
+        }
+        if (candidates.size() + already.size() < min) {
             return false;
         }
-        final List<ChoiceOption<GameObject>> options = new ArrayList<>();
-        for (GameObject target : candidates) {
-            options.add(new ChoiceOption<>(target, PriorityActionEnumerator.targetLabel(player, target),
-                    PriorityActionEnumerator.targetKey(target), PriorityActionEnumerator.targetKind(player, target)));
+        if (candidates.isEmpty()) {
+            return part.isTargetNumberValid();
         }
-        final ActionSet set = new ActionSet(options, List.of());
-        final String count = min == max ? String.valueOf(min) : min + " to " + max;
-        final String headline = "Choose the targets for " + PriorityActionEnumerator.subject(part.getRootAbility())
-                + (part == part.getRootAbility() ? "" : " (the part: " + part.getDescription() + ")")
-                + ". Pick " + count + " (ACTION id, or ACTIONS id, id).";
-        final AgentChoice choice = consult(DecisionKind.CHOICE, set, headline, min, max,
-                c -> applyTargets(part, set, c, min, max));
-        if (choice == null) {
-            part.resetTargets();
+        if (part.getTargetRestrictions().isRandomTarget() && count == null) {
+            // the card picks at random, not the player
+            final int num = Math.max(1, Math.min(min, candidates.size()));
+            for (int i = 0; i < num; i++) {
+                part.getTargets().add(candidates.remove(MyRandom.getRandom().nextInt(candidates.size())));
+            }
+            return part.isTargetNumberValid();
+        }
+        final int lo = optional ? 0 : Math.max(0, min - already.size());
+        final int hi = Math.min(max - already.size(), candidates.size());
+        if (hi <= 0) {
+            return part.isTargetNumberValid();
+        }
+        final List<GameObject> picked = ask("targets", () -> {
+            final List<ChoiceOption<GameObject>> options = new ArrayList<>();
+            for (GameObject t : candidates) {
+                options.add(new ChoiceOption<>(t, PriorityActionEnumerator.targetLabel(player, t),
+                        PriorityActionEnumerator.targetKey(t), PriorityActionEnumerator.targetKind(player, t)));
+            }
+            final String divided = part.isDividedAsYouChoose() ? " You divide " + part.getDividedValue() + " among them next." : "";
+            return pick("Targets of " + PriorityActionEnumerator.subject(part.getRootAbility()),
+                    "Choose the targets for " + PriorityActionEnumerator.subject(part.getRootAbility())
+                            + (part == part.getRootAbility() ? "" : " (the part: " + part.getDescription() + ")") + "." + divided,
+                    options, lo, hi, ts -> trySetTargets(part, already, ts) ? null
+                            : "That set of targets is not legal together for this ability.");
+        }, () -> firstLegalTargets(part, already, candidates, lo));
+        if (picked == null || !trySetTargets(part, already, picked)) {
+            setTargets(part, already);
             return false;
         }
+        setTargets(part, already);
+        for (GameObject t : picked) {
+            part.getTargets().add(t);
+        }
+        divide(part);
+        return part.isTargetNumberValid() || optional && picked.isEmpty();
+    }
+
+    /** Whether {@code extra} can be added to {@code already} as targets of the part; the part is left as it was. */
+    private static boolean trySetTargets(SpellAbility part, List<GameObject> already, List<GameObject> extra) {
+        setTargets(part, already);
+        boolean ok = true;
+        for (GameObject t : extra) {
+            if (!Rules.canTarget(part, t)) {
+                ok = false;
+                break;
+            }
+            part.getTargets().add(t);
+        }
+        ok = ok && (part.isTargetNumberValid() || extra.isEmpty());
+        setTargets(part, already);
+        return ok;
+    }
+
+    private static void setTargets(SpellAbility part, List<GameObject> targets) {
+        part.resetTargets();
+        for (GameObject t : targets) {
+            part.getTargets().add(t);
+        }
+    }
+
+    private static List<GameObject> firstLegalTargets(SpellAbility part, List<GameObject> already, List<GameObject> candidates, int lo) {
+        final List<GameObject> out = new ArrayList<>();
+        setTargets(part, already);
+        for (GameObject t : candidates) {
+            if (out.size() >= Math.max(lo, 1)) {
+                break;
+            }
+            if (Rules.canTarget(part, t)) {
+                part.getTargets().add(t);
+                out.add(t);
+            }
+        }
+        setTargets(part, already);
+        return out.size() >= lo ? out : null;
+    }
+
+    /** "Divided as you choose": the model splits the amount among the targets, at least 1 each. */
+    private void divide(SpellAbility part) {
+        if (!part.isDividedAsYouChoose() || part.getDividedValue() == null) {
+            return;
+        }
+        final List<GameObject> targets = new ArrayList<>(part.getTargets());
+        if (targets.isEmpty()) {
+            return;
+        }
+        int left = part.getDividedValue();
+        for (int i = 0; i < targets.size(); i++) {
+            final GameObject t = targets.get(i);
+            final int othersAfter = targets.size() - i - 1;
+            final int amount;
+            if (othersAfter == 0) {
+                amount = left;
+            } else {
+                final int most = left - othersAfter;
+                final int remaining = left;
+                final boolean first = i == 0;
+                amount = ask("a division", () -> number("Divide " + PriorityActionEnumerator.subject(part.getRootAbility()),
+                        "Divide " + remaining + " among the targets of " + PriorityActionEnumerator.subject(part.getRootAbility())
+                                + ", at least 1 each. How much goes to " + PriorityActionEnumerator.targetLabel(player, t) + "?",
+                        1, most), () -> first ? most : 1);
+            }
+            part.addDividedAllocation(t, amount);
+            left -= amount;
+        }
+    }
+
+    @Override
+    public Integer announceRequirements(SpellAbility ability, int min, int max, String announce) {
+        final boolean manaX = "X".equalsIgnoreCase(announce) && ability.getPayCosts() != null && ability.getPayCosts().hasXInAnyCostPart();
+        final int hi = manaX ? Math.max(min, Math.min(max, ManaPlanner.maxX(ability, player))) : max;
+        if (hi <= min) {
+            return min;
+        }
+        final String subject = PriorityActionEnumerator.subject(ability.getRootAbility());
+        return ask("a value for " + announce, () -> number(announce + " for " + subject,
+                "Choose " + announce + " for " + subject + "." + (manaX ? " You look able to pay for up to " + hi + "." : ""),
+                min, hi), () -> min);
+    }
+
+    @Override
+    public SpellAbility getAbilityToPlay(Card hostCard, List<SpellAbility> abilities, ITriggerEvent triggerEvent) {
+        if (abilities == null || abilities.isEmpty()) {
+            return null;
+        }
+        if (abilities.size() == 1) {
+            return abilities.get(0);
+        }
+        if (playing != null && abilities.contains(playing)) {
+            return playing; // the model already chose this version of the spell
+        }
+        final List<SpellAbility> picked = ask("which ability to play", () -> {
+            final List<ChoiceOption<SpellAbility>> options = new ArrayList<>();
+            for (int i = 0; i < abilities.size(); i++) {
+                options.add(ChoiceLabels.plain(abilities.get(i), ChoiceLabels.mode(abilities.get(i)), "a" + i));
+            }
+            return pick("How to play " + hostCard.getName(), "Choose how to play " + hostCard.getName() + ".", options, 1, 1);
+        }, () -> List.of(abilities.get(0)));
+        return picked.get(0);
+    }
+
+    @Override
+    public List<OptionalCostValue> chooseOptionalCosts(SpellAbility chosen, List<OptionalCostValue> optionalCostValues) {
+        if (optionalCostValues == null || optionalCostValues.isEmpty()) {
+            return optionalCostValues;
+        }
+        return ask("optional costs", () -> {
+            final List<ChoiceOption<OptionalCostValue>> options = new ArrayList<>();
+            for (int i = 0; i < optionalCostValues.size(); i++) {
+                final OptionalCostValue v = optionalCostValues.get(i);
+                options.add(ChoiceLabels.plain(v, v.toString(), "o" + i));
+            }
+            return pick("Optional costs of " + PriorityActionEnumerator.subject(chosen),
+                    "You may pay optional costs for " + PriorityActionEnumerator.subject(chosen) + " (kicker and the like).",
+                    options, 0, options.size());
+        }, List::of);
+    }
+
+    @Override
+    public int chooseNumberForKeywordCost(SpellAbility sa, Cost cost, KeywordInterface keyword, String prompt, int max) {
+        if (max <= 0) {
+            return 0;
+        }
+        return ask("a keyword cost", () -> number("Keyword cost" + about(sa),
+                (prompt == null || prompt.isBlank() ? "How many times do you pay " + cost + "?" : prompt.trim()) + about(sa), 0, max), () -> 0);
+    }
+
+    @Override
+    public int chooseNumberForCostReduction(SpellAbility sa, int min, int max) {
+        if (max <= min) {
+            return max;
+        }
+        return ask("a cost reduction", () -> number("Cost reduction" + about(sa),
+                "Choose the amount of the cost reduction" + about(sa) + ".", min, max), () -> max);
+    }
+
+    // ---- paying costs -----------------------------------------------------------------------------------
+
+    @Override
+    public CostDecisionMakerBase getCostDecisionMaker(Player p, SpellAbility ability, boolean effect, String orString) {
+        return new LlmCostDecision(this, p, ability, effect, orString);
+    }
+
+    @Override
+    public boolean payCostToPreventEffect(Cost cost, SpellAbility sa, boolean alreadyPaid, FCollectionView<Player> allPayers) {
+        return PlaySpellAbility.payCostDuringAbilityResolve(this, player, cost, sa, null);
+    }
+
+    @Override
+    public boolean payCostDuringRoll(Cost cost, SpellAbility sa) {
+        return PlaySpellAbility.payCostDuringAbilityResolve(this, player, cost, sa, null);
+    }
+
+    @Override
+    public boolean payCombatCost(Card card, Cost cost, SpellAbility sa, String prompt) {
+        return PlaySpellAbility.payCostDuringAbilityResolve(this, player, cost, sa, prompt);
+    }
+
+    @Override
+    public boolean committedTo(SpellAbility sa) {
+        if (playing == null || sa == null || sa.getHostCard() == null || playing.getHostCard() == null) {
+            return false;
+        }
+        return sa.isManaAbility() || sa.getHostCard().getId() == playing.getHostCard().getId();
+    }
+
+    @Override
+    public boolean confirmPayment(CostPart costPart, String question, SpellAbility sa) {
+        if (committedTo(sa) && !sa.isTrigger()) {
+            return true;
+        }
+        return ask("a payment", () -> yesNo("Pay" + about(sa),
+                (question == null || question.isBlank() ? "Pay " + costPart + "?" : question.replace("{0}", String.valueOf(costPart)).trim())
+                        + about(sa), "Pay", "Don't pay"), () -> Boolean.FALSE);
+    }
+
+    @Override
+    public CardCollectionView chooseCardsForCost(CardCollectionView optionList, SpellAbility sa, CostPartWithList cpl, int amount,
+                                                 boolean isOptional, String prompt) {
+        if (optionList == null || optionList.size() < amount) {
+            return null;
+        }
+        return ask("cards for a cost", () -> {
+            final List<Card> picked = pick("Cost" + about(sa), (prompt == null || prompt.isBlank() ? "Choose the cards for the cost" : prompt.trim())
+                    + about(sa) + ".", cardOptions(optionList, false), isOptional ? 0 : amount, amount);
+            return picked == null ? null : picked.size() < amount ? new CardCollection() : new CardCollection(picked);
+        }, () -> isOptional ? new CardCollection() : new CardCollection(optionList.subList(0, amount)));
+    }
+
+    @Override
+    public List<CostPart> orderCosts(List<CostPart> costs) {
+        return costs; // the engine's order, as for a human who has not asked to order costs
+    }
+
+    @Override
+    public boolean helpPayForAssistSpell(ManaCostBeingPaid cost, SpellAbility sa, int max, int requested) {
+        final Integer amount = ask("help with an Assist spell", () -> number("Assist" + about(sa),
+                "Another player asks you to help pay for " + PriorityActionEnumerator.subject(sa) + " (Assist). How much generic mana"
+                        + " do you pay (they asked for " + requested + ")?", 0, max), () -> 0);
+        if (amount == null || amount <= 0) {
+            return true;
+        }
+        final ManaCostBeingPaid part = new ManaCostBeingPaid(ManaCost.get(amount));
+        if (!applyManaToCost(part, sa, null, null, false)) {
+            return false;
+        }
+        cost.decreaseGenericMana(amount);
         return true;
     }
 
-    private static String applyTargets(SpellAbility part, ActionSet set, AgentChoice choice, int min, int max) {
-        final String problem = validatePicks(set, choice, min, max);
-        if (problem != null) {
-            return problem;
-        }
-        part.resetTargets();
-        for (int id : choice.actionIds()) {
-            final GameObject target = ((ChoiceOption<?>) set.byId(id)).payload() instanceof GameObject g ? g : null;
-            if (target == null || !AiBridge.canTarget(part, target)) {
-                part.resetTargets();
-                return "[" + id + "] cannot be targeted together with the others you picked.";
+    @Override
+    public Player choosePlayerToAssistPayment(FCollectionView<Player> optionList, SpellAbility sa, String title, int max) {
+        return chooseSingleEntityForEffect(optionList, null, sa, title, true, null, null);
+    }
+
+    // ---- mana -------------------------------------------------------------------------------------------
+
+    @Override
+    public boolean payManaCost(ManaCost toPay, CostPartMana costPartMana, SpellAbility sa, String prompt,
+                               ManaConversionMatrix matrix, boolean effect) {
+        return PlaySpellAbility.payManaCost(this, toPay, costPartMana, sa, player, prompt, matrix, effect);
+    }
+
+    /** Most rounds of "choose mana" for one payment before giving up (each round taps at least one source or spends pool mana). */
+    private static final int MAX_MANA_ROUNDS = 12;
+
+    /**
+     * Pays a mana cost the way a human does, one mana ability at a time, with the model choosing which abilities to
+     * use and which color each makes. Mana in the pool is offered too. Choosing nothing cancels the payment.
+     */
+    @Override
+    public boolean applyManaToCost(ManaCostBeingPaid toPay, SpellAbility ability, String prompt, ManaConversionMatrix matrix,
+                                   boolean effect) {
+        for (int round = 0; round < MAX_MANA_ROUNDS && !toPay.isPaid(); round++) {
+            final List<ManaOption> options = ManaPlanner.options(player, ability, toPay);
+            if (options.isEmpty()) {
+                return toPay.isPaid();
             }
-            part.getTargets().add(target);
+            final List<ManaOption> plan = ManaPlanner.simplePlan(options, toPay);
+            final List<ManaOption> picked = ask("mana payment", () -> {
+                final List<ChoiceOption<ManaOption>> choices = new ArrayList<>();
+                for (ManaOption o : options) {
+                    choices.add(new ChoiceOption<>(o, o.describe(), o.key(), TargetKind.NONE, plan != null && plan.contains(o) ? 1 : 0));
+                }
+                final String hint = plan == null ? "" : " One way that pays: " + plan.size() + " options marked [1].";
+                return pick("Pay " + toPay + about(ability),
+                        "Pay " + toPay + " for" + about(ability).replace(" (", " ").replace(")", "")
+                                + ": choose the mana to use, in the order to use it (a source picked twice is used once). Picking nothing cancels"
+                                + " the payment." + hint, choices, 0, choices.size());
+            }, () -> plan == null ? List.of() : plan);
+            if (picked.isEmpty()) {
+                return false;
+            }
+            stats.manaPayments.incrementAndGet();
+            boolean progressed = false;
+            final Set<Card> used = new HashSet<>();
+            for (ManaOption o : picked) {
+                if (toPay.isPaid()) {
+                    break;
+                }
+                if (!o.fromPool() && !used.add(o.source())) {
+                    continue; // a second color of a source already used: each source makes its mana once
+                }
+                progressed |= useMana(o, toPay, ability);
+            }
+            if (!progressed) {
+                return false;
+            }
         }
-        if (!part.isTargetNumberValid()) {
-            part.resetTargets();
-            return "That set of targets is not valid for this ability.";
+        return toPay.isPaid();
+    }
+
+    /** Adds one option's mana to the payment, as the engine does when a human clicks a source; true if anything was paid. */
+    private boolean useMana(ManaOption o, ManaCostBeingPaid toPay, SpellAbility paidFor) {
+        final ManaPool pool = player.getManaPool();
+        if (o.fromPool()) {
+            return pool.tryPayCostWithColor(o.color(), paidFor, toPay, paidFor.getPayingMana());
         }
-        return null;
+        final SpellAbility ma = o.ability();
+        ma.setActivatingPlayer(player);
+        if (!ma.canPlay()) {
+            return false;
+        }
+        ma.setManaExpressChoice(ColorSet.fromMask(o.color() == (byte) ManaAtom.COLORLESS ? 0 : o.color()));
+        final String before = toPay.toString();
+        if (!PlaySpellAbility.playSpellAbility(this, player, ma)) {
+            return false;
+        }
+        boolean restrictionsMet = true;
+        for (AbilityManaPart part : ma.getAllManaParts()) {
+            if (!part.meetsManaRestrictions(paidFor)) {
+                restrictionsMet = false;
+                break;
+            }
+        }
+        if (restrictionsMet) {
+            pool.payManaFromAbility(paidFor, toPay, ma);
+        }
+        return !before.equals(toPay.toString()) || restrictionsMet;
+    }
+
+    @Override
+    public Mana chooseManaFromPool(List<Mana> manaChoices) {
+        if (manaChoices == null || manaChoices.size() < 2) {
+            return manaChoices == null || manaChoices.isEmpty() ? null : manaChoices.get(0);
+        }
+        final List<Mana> picked = ask("mana from the pool", () -> {
+            final List<ChoiceOption<Mana>> options = new ArrayList<>();
+            for (int i = 0; i < manaChoices.size(); i++) {
+                options.add(ChoiceLabels.plain(manaChoices.get(i), manaChoices.get(i).toString(), "p" + i));
+            }
+            return pick("Mana from your pool", "Choose which mana in your pool to spend.", options, 1, 1);
+        }, () -> List.of(manaChoices.get(0)));
+        return picked.get(0);
+    }
+
+    @Override
+    public Map<Byte, Integer> specifyManaCombo(SpellAbility sa, ColorSet colorSet, int manaAmount, boolean different) {
+        final Map<Byte, Integer> out = new HashMap<>();
+        final List<Byte> colors = new ArrayList<>();
+        for (MagicColor.Color c : colorSet) {
+            colors.add(c.getColorMask());
+        }
+        if (colors.isEmpty()) {
+            return out;
+        }
+        for (int i = 0; i < manaAmount; i++) {
+            final int nth = i + 1;
+            final List<ChoiceOption<Byte>> options = new ArrayList<>();
+            for (byte b : colors) {
+                if (!different || !out.containsKey(b)) {
+                    options.add(ChoiceLabels.plain(b, MagicColor.toLongString(b), "k" + b));
+                }
+            }
+            if (options.isEmpty()) {
+                break;
+            }
+            final List<Byte> picked = ask("a mana color", () -> pick("Mana" + about(sa), "Choose the color of mana " + nth + " of "
+                    + manaAmount + about(sa) + (different ? " (each a different color)." : "."), options, 1, 1),
+                    () -> List.of(options.get(0).payload()));
+            out.merge(picked.get(0), 1, Integer::sum);
+        }
+        return out;
+    }
+
+    @Override
+    public Map<Card, ManaCostShard> chooseCardsForConvokeOrImprovise(SpellAbility sa, ManaCost manaCost, CardCollectionView untappedCards,
+                                                                     boolean artifacts, boolean creatures, Integer maxReduction) {
+        final Map<Card, ManaCostShard> out = new HashMap<>();
+        if (untappedCards == null || untappedCards.isEmpty()) {
+            return out;
+        }
+        final String how = artifacts ? "Improvise" : "Convoke";
+        final int most = Math.min(untappedCards.size(), maxReduction == null ? manaCost.getCMC() : maxReduction);
+        final List<Card> picked = ask(how.toLowerCase(), () -> pick(how + about(sa), how + ": choose the "
+                + (artifacts ? "artifacts" : "creatures") + " to tap to help pay " + manaCost + about(sa) + " (each pays 1 generic"
+                + (creatures ? ", or one mana of its color" : "") + "). The rest is paid with mana.", cardOptions(untappedCards, false), 0, most),
+                List::of);
+        final ManaCostBeingPaid left = new ManaCostBeingPaid(manaCost);
+        for (Card c : picked) {
+            ManaCostShard shard = null;
+            if (creatures) {
+                for (MagicColor.Color color : c.getColor()) {
+                    if (left.needsColor(color.getColorMask(), player.getManaPool())) {
+                        shard = left.payManaViaConvoke(color.getColorMask());
+                        break;
+                    }
+                }
+            }
+            if (shard == null) {
+                if (left.getGenericManaAmount() <= 0) {
+                    continue;
+                }
+                left.decreaseGenericMana(1);
+                shard = ManaCostShard.GENERIC;
+            }
+            out.put(c, shard);
+        }
+        return out;
+    }
+
+    // ---- combat damage ----------------------------------------------------------------------------------
+
+    /**
+     * The model splits an attacker's combat damage among its blockers in order, and with trample how much goes on to
+     * the player or planeswalker. As the engine requires, a blocker gets lethal damage before the next one gets any.
+     */
+    @Override
+    public Map<Card, Integer> assignCombatDamage(Card attacker, CardCollectionView blockers, CardCollectionView remaining, int damageDealt,
+                                                 GameEntity defender, boolean overrideOrder) {
+        final Map<Card, Integer> out = new HashMap<>();
+        final List<Card> order = new ArrayList<>(blockers == null ? List.of() : blockers);
+        final boolean trample = defender != null && (attacker.hasKeyword(Keyword.TRAMPLE)
+                || attacker.hasKeyword("Trample:Planeswalker") && defender instanceof Card || order.isEmpty());
+        if (order.isEmpty()) {
+            if (defender != null) {
+                out.put(null, damageDealt);
+            }
+            return out;
+        }
+        if (order.size() == 1 && !trample) {
+            out.put(order.get(0), damageDealt);
+            return out;
+        }
+        final boolean deathtouch = attacker.hasKeyword(Keyword.DEATHTOUCH);
+        int left = damageDealt;
+        for (int i = 0; i < order.size() && left > 0; i++) {
+            final Card b = order.get(i);
+            final boolean lastBlocker = i == order.size() - 1;
+            final int lethal = deathtouch ? Math.min(1, b.getLethalDamage()) : b.getLethalDamage();
+            final int remainingNow = left;
+            final int amount;
+            if (lastBlocker && !trample) {
+                amount = left;
+            } else {
+                final int lo = Math.min(lethal, left);
+                amount = ask("combat damage", () -> number("Combat damage of " + attacker.getName(),
+                        attacker.getName() + " (#" + attacker.getId() + ") has " + remainingNow + " combat damage left to assign. How much goes to "
+                                + PriorityActionEnumerator.cardLabel(b) + "? It must get lethal damage (" + lethal + ") before "
+                                + (lastBlocker ? defender + " gets any." : "the next blocker gets any."), lo, remainingNow), () -> lo);
+            }
+            if (amount > 0) {
+                out.put(b, amount);
+            }
+            left -= amount;
+            if (amount < lethal) {
+                break; // nothing may go further down the order
+            }
+        }
+        if (left > 0) {
+            if (trample) {
+                out.put(null, left); // the engine's convention for damage to the defender
+            } else {
+                out.merge(order.get(order.size() - 1), left, Integer::sum);
+            }
+        }
+        return out;
     }
 
     /** Null if the answer picks between {@code min} and {@code max} distinct listed ids, else the problem. */
@@ -674,9 +1189,8 @@ public class PlayerControllerLlm extends PlayerControllerAi {
 
     // ---- the engine's other questions -------------------------------------------------------------------
 
-    private static final Set<String> AI_THREADS = Set.of("Game AI Eval", "LLM player AI setup");
-    /** Numbers are offered one option each, up to this many; wider ranges go to the built-in AI. */
-    private static final int MAX_NUMBER_OPTIONS = 21;
+    /** Threads on which another player's AI evaluates plays; questions from there are not decisions of this game. */
+    private static final Set<String> AI_THREADS = Set.of("Game AI Eval");
 
     private void noteGameThread() {
         if (gameThread == null) {
@@ -685,9 +1199,9 @@ public class PlayerControllerLlm extends PlayerControllerAi {
     }
 
     /**
-     * Whether a question may go to the agent: only real decisions of this game, made on the game's own thread. The
-     * built-in AI asks the controller questions of its own while it evaluates plays on helper threads and in
-     * simulated copies of the game; those get the AI's own answers.
+     * Whether a question is a real decision of this game, made on the game's own thread. Other players' AIs ask
+     * questions of their own while they look ahead on helper threads and in simulated copies of the game; those get the
+     * fixed default.
      */
     private boolean onGameThread() {
         final Game game = getGame();
@@ -698,35 +1212,34 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         return gameThread != null ? t == gameThread : !AI_THREADS.contains(t.getName());
     }
 
-    private boolean mayAsk() {
-        return cfg.choices && !cfg.shadow && onGameThread();
-    }
-
-    /** Puts the question to the agent if it may be asked, and answers with the built-in AI if not or if it fails. */
-    private <R> R askOr(String what, Supplier<R> agentAnswer, Supplier<R> aiAnswer) {
-        if (!mayAsk()) {
-            return aiAnswer.get();
+    @Override
+    public <R> R ask(String what, Supplier<R> modelAnswer, Supplier<R> defaultAnswer) {
+        if (!onGameThread()) {
+            stats.hypothetical.incrementAndGet();
+            return defaultAnswer.get();
         }
         try {
-            final R answer = agentAnswer.get();
+            final R answer = modelAnswer.get();
             if (answer != null) {
                 return answer;
             }
         } catch (RuntimeException | StackOverflowError e) {
-            Logger.warn(e, "LLM player {}: {} failed, using the built-in AI", player.getName(), what);
-            stats.fallbacksToAi.incrementAndGet();
+            Logger.warn(e, "LLM player {}: asking about {} failed", player.getName(), what);
         }
-        return aiAnswer.get();
+        stats.defaults.incrementAndGet();
+        Logger.info("LLM player {}: no answer about {}; the default was used", player.getName(), what);
+        return defaultAnswer.get();
     }
 
-    /**
-     * Asks the agent to pick between {@code min} and {@code max} of the options.
-     *
-     * @param subject a few words naming the decision, for the turn's record
-     * @return the picked payloads in the agent's order, or null if the agent gave no acceptable answer
-     */
+    @Override
+    public <T> List<T> pick(String subject, String question, List<ChoiceOption<T>> options, int min, int max) {
+        return pick(subject, question, options, min, max, null);
+    }
+
+    @Override
     @SuppressWarnings("unchecked")
-    private <T> List<T> pick(String subject, String question, List<ChoiceOption<T>> options, int min, int max) {
+    public <T> List<T> pick(String subject, String question, List<ChoiceOption<T>> options, int min, int max,
+                            Function<List<T>, String> check) {
         final int hi = Math.min(max, options.size());
         final int lo = Math.max(0, min);
         if (options.isEmpty() || lo > hi) {
@@ -739,9 +1252,18 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         final String count = lo == hi ? String.valueOf(lo) : lo + " to " + hi;
         final String headline = question + " Pick " + count + (hi == 1 ? " (ACTION id" : " (ACTION id, or ACTIONS id, id")
                 + (lo == 0 ? "; NONE picks nothing)." : ").");
-        final AgentChoice choice = consult(DecisionKind.CHOICE, set, headline, lo, hi, c -> validatePicks(set, c, lo, hi));
+        final AgentChoice choice = consult(DecisionKind.CHOICE, set, headline, lo, hi, c -> {
+            final String problem = validatePicks(set, c, lo, hi);
+            if (problem != null || check == null) {
+                return problem;
+            }
+            final List<T> picked = new ArrayList<>();
+            for (int id : c.actionIds()) {
+                picked.add(((ChoiceOption<T>) set.byId(id)).payload());
+            }
+            return check.apply(picked);
+        });
         if (choice == null) {
-            stats.fallbacksToAi.incrementAndGet();
             return null;
         }
         stats.choices.incrementAndGet();
@@ -750,17 +1272,57 @@ public class PlayerControllerLlm extends PlayerControllerAi {
             out.add(((ChoiceOption<T>) set.byId(id)).payload());
         }
         final PhaseHandler ph = getGame().getPhaseHandler();
-        record(ph.isPlayerTurn(player), ph, subject + ": " + describeAll(set, choice), choice.reasoning());
+        record(ph.getPlayerTurn() != null && ph.isPlayerTurn(player), ph, subject + ": " + describeAll(set, choice), choice.reasoning());
         return out;
     }
 
-    private Boolean yesNo(String subject, String question, String yes, String no) {
+    /** Numbers are listed one option each up to this many; a wider range is asked in two steps (tens, then the number). */
+    private static final int NUMBERS_IN_ONE_LIST = 41;
+
+    @Override
+    public Integer number(String subject, String question, int min, int max) {
+        if (min > max) {
+            return null;
+        }
+        if (min == max) {
+            return min;
+        }
+        int lo = min;
+        int hi = max;
+        if (hi - lo + 1 > NUMBERS_IN_ONE_LIST) {
+            final int step = (int) Math.ceil((hi - lo + 1) / (double) (NUMBERS_IN_ONE_LIST - 1));
+            final List<ChoiceOption<Integer>> ranges = new ArrayList<>();
+            for (int from = lo; from <= hi; from += step) {
+                final int to = Math.min(hi, from + step - 1);
+                ranges.add(ChoiceLabels.plain(from, from == to ? String.valueOf(from) : from + " to " + to, "r" + from));
+            }
+            final List<Integer> range = pick(subject, question + " First, which range is your number in?", ranges, 1, 1);
+            if (range == null) {
+                return null;
+            }
+            lo = range.get(0);
+            hi = Math.min(max, lo + step - 1);
+            if (lo == hi) {
+                return lo;
+            }
+        }
+        final List<ChoiceOption<Integer>> options = new ArrayList<>();
+        for (int n = lo; n <= hi; n++) {
+            options.add(ChoiceLabels.plain(n, String.valueOf(n), "n" + n));
+        }
+        final List<Integer> picked = pick(subject, question, options, 1, 1);
+        return picked == null ? null : picked.get(0);
+    }
+
+    @Override
+    public Boolean yesNo(String subject, String question, String yes, String no) {
         final List<Boolean> answer = pick(subject, question,
                 List.of(ChoiceLabels.plain(Boolean.TRUE, yes, "yes"), ChoiceLabels.plain(Boolean.FALSE, no, "no")), 1, 1);
         return answer == null ? null : answer.get(0);
     }
 
-    private List<ChoiceOption<Card>> cardOptions(Iterable<Card> cards, boolean seen) {
+    @Override
+    public List<ChoiceOption<Card>> cardOptions(Iterable<Card> cards, boolean seen) {
         final List<ChoiceOption<Card>> options = new ArrayList<>();
         for (Card c : cards) {
             options.add(ChoiceLabels.card(player, c, seen || shownForChoice(c)));
@@ -773,7 +1335,12 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         return c.isInZone(ZoneType.Library) || c.isInZone(ZoneType.Hand);
     }
 
-    private static String about(SpellAbility sa) {
+    @Override
+    public String about(SpellAbility sa) {
+        return aboutAbility(sa);
+    }
+
+    private static String aboutAbility(SpellAbility sa) {
         return sa == null || sa.getHostCard() == null ? "" : " (" + PriorityActionEnumerator.subject(sa.getRootAbility()) + ")";
     }
 
@@ -786,207 +1353,135 @@ public class PlayerControllerLlm extends PlayerControllerAi {
     @Override
     public boolean mulliganKeepHand(Player firstPlayer, int cardsToReturn) {
         noteGameThread();
-        return askOr("the mulligan decision", () -> {
+        return ask("the mulligan decision", () -> {
             final String who = firstPlayer == null ? "" : player.equals(firstPlayer) ? " You play first." : " " + firstPlayer.getName() + " plays first.";
             final String keep = cardsToReturn > 0
                     ? "Keep this hand, then put " + plural(cardsToReturn, "card") + " from it on the bottom of your library"
                     : "Keep this hand";
             return yesNo("Opening hand", "Your opening hand is the hand shown under YOU." + who
                     + " Keep it, or mulligan (shuffle it away and draw a new hand of seven)?", keep, "Mulligan");
-        }, () -> super.mulliganKeepHand(firstPlayer, cardsToReturn));
+        }, () -> Boolean.TRUE);
     }
 
     @Override
     public CardCollectionView tuckCardsViaMulligan(CardCollectionView hand, int cardsToReturn) {
-        return askOr("the mulligan bottom", () -> {
+        return ask("the mulligan bottom", () -> {
             final List<Card> bottom = pick("Put on the bottom after the mulligan",
                     "You kept the hand. Choose " + plural(cardsToReturn, "card") + " to put on the bottom of your library.",
                     cardOptions(hand, true), cardsToReturn, cardsToReturn);
             return bottom == null ? null : new CardCollection(bottom);
-        }, () -> super.tuckCardsViaMulligan(hand, cardsToReturn));
+        }, () -> new CardCollection(hand.subList(0, Math.min(cardsToReturn, hand.size()))));
     }
 
-    // modes and X
+    // modes
 
     @Override
     public List<AbilitySub> chooseModeForAbility(SpellAbility sa, List<AbilitySub> possible, int min, int num, boolean allowRepeat) {
-        final boolean ours = playing != null && sa != null && sa.getRootAbility() == playing.getRootAbility();
-        if (!ours || allowRepeat || possible == null || possible.size() <= 1 || min >= possible.size()) {
-            return super.chooseModeForAbility(sa, possible, min, num, allowRepeat);
+        if (possible == null || possible.isEmpty()) {
+            return new ArrayList<>();
         }
-        return askOr("the choice of modes", () -> {
-            final List<ChoiceOption<AbilitySub>> options = new ArrayList<>();
-            for (int i = 0; i < possible.size(); i++) {
-                options.add(ChoiceLabels.plain(possible.get(i), ChoiceLabels.mode(possible.get(i)), "m" + i));
+        final List<ChoiceOption<AbilitySub>> options = new ArrayList<>();
+        for (int i = 0; i < possible.size(); i++) {
+            options.add(ChoiceLabels.plain(possible.get(i), ChoiceLabels.mode(possible.get(i)), "m" + i));
+        }
+        final String subject = PriorityActionEnumerator.subject(sa);
+        if (!allowRepeat) {
+            if (min >= possible.size()) {
+                return new ArrayList<>(possible);
             }
-            final List<AbilitySub> modes = pick("Modes of " + PriorityActionEnumerator.subject(sa),
-                    "Choose the modes of " + PriorityActionEnumerator.subject(sa) + ".", options, Math.max(min, 1), num);
-            if (modes == null) {
-                return null;
-            }
-            // Targets come with the modes the built-in AI set up; a mode it did not pick may hold stale ones, so its
-            // targets are cleared and chosen once the modes are on the spell (completeTargets).
-            final List<AbilitySub> aiModes = sa.getChosenList();
-            for (AbilitySub mode : modes) {
-                if (aiModes == null || !aiModes.contains(mode)) {
-                    mode.resetTargets();
-                }
-            }
+            final List<AbilitySub> modes = ask("the choice of modes", () -> pick("Modes of " + subject,
+                    "Choose the modes of " + subject + ".", options, Math.max(min, 1), num),
+                    () -> new ArrayList<>(possible.subList(0, Math.min(Math.max(min, 1), possible.size()))));
             return new ArrayList<>(modes);
-        }, () -> super.chooseModeForAbility(sa, possible, min, num, allowRepeat));
-    }
-
-    /**
-     * Lets the agent choose X for the ability it is about to cast, once the built-in AI has set the ability up with
-     * its own X. Targets are chosen again where the new X leaves a part without a valid set.
-     *
-     * @return false if the ability could not be set up with the agent's X
-     */
-    private boolean chooseX(SpellAbility sa) {
-        final SpellAbility root = sa.getRootAbility();
-        if (!mayAsk() || !root.costHasManaX() || root.getXManaCostPaid() == null) {
-            return true;
         }
-        for (SpellAbility part = root; part != null; part = part.getSubAbility()) {
-            if (part.isDividedAsYouChoose()) {
-                return true; // the AI's division of damage or counters goes with its X
+        // a mode may be chosen more than once: one mode at a time
+        final List<AbilitySub> modes = new ArrayList<>();
+        for (int i = 0; i < num; i++) {
+            final int nth = i + 1;
+            final boolean mayStop = modes.size() >= Math.max(min, 1);
+            final List<AbilitySub> one = ask("a mode", () -> pick("Mode " + nth + " of " + subject, "Choose mode " + nth + " of up to "
+                    + num + " for " + subject + " (a mode may be chosen again)." + (mayStop ? " NONE stops here." : ""),
+                    options, mayStop ? 0 : 1, 1), () -> mayStop ? List.of() : List.of(possible.get(0)));
+            if (one.isEmpty()) {
+                break;
             }
+            modes.add(one.get(0));
         }
-        final int aiX = root.getXManaCostPaid();
-        final int max;
-        try {
-            max = Math.max(aiX, AiBridge.maxX(root, player));
-        } catch (RuntimeException e) {
-            Logger.warn(e, "LLM player {}: could not work out the largest X", player.getName());
-            return true;
-        }
-        if (max <= 0) {
-            return true;
-        }
-        final int hi = Math.max(aiX, Math.min(max, MAX_NUMBER_OPTIONS - 1));
-        final List<ChoiceOption<Integer>> options = new ArrayList<>();
-        for (int x = 0; x <= hi; x++) {
-            options.add(ChoiceLabels.plain(x, "X = " + x, "x" + x));
-        }
-        final Integer x = askOr("the choice of X", () -> {
-            final List<Integer> picked = pick("X for " + PriorityActionEnumerator.subject(root),
-                    "Choose X for " + PriorityActionEnumerator.subject(root) + ". You can pay for X up to " + max + ".",
-                    options, 1, 1);
-            return picked == null ? null : picked.get(0);
-        }, () -> aiX);
-        if (x == aiX) {
-            return true;
-        }
-        root.setXManaCostPaid(x);
-        for (SpellAbility part = root; part != null; part = part.getSubAbility()) {
-            if (part.usesTargeting() && !part.isTargetNumberValid()) {
-                part.resetTargets();
-                if (!pickTargets(part) || !part.isTargetNumberValid()) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Run once the modes are on the spell and before its costs are paid: a part left without valid targets (a mode the
-     * built-in AI did not set up) gets them from the agent, and a part whose targets another player chooses is handed
-     * to that player, as the built-in AI does. A part that still has no valid targets makes the engine refuse the
-     * spell, which the caller takes back.
-     */
-    private void completeTargets(SpellAbility root) {
-        for (SpellAbility part = root; part != null; part = part.getSubAbility()) {
-            if (part.hasParam("TargetingPlayer") && part.getTargetingPlayer() != null) {
-                part.clearTargets();
-                part.getTargetingPlayer().getController().chooseTargetsFor(part);
-                if (!ComputerUtilCost.canPayCost(root, player, false)) {
-                    part.resetTargets();
-                    root.setSkip(true);
-                    return;
-                }
-            } else if (part.usesTargeting() && !part.isTargetNumberValid()) {
-                part.resetTargets();
-                pickTargets(part);
-            }
-        }
+        return modes;
     }
 
     // numbers, colors, yes or no
 
     @Override
     public int chooseNumber(SpellAbility sa, String title, int min, int max) {
-        if (max - min + 1 > MAX_NUMBER_OPTIONS || max <= min) {
-            return super.chooseNumber(sa, title, min, max);
+        if (max <= min) {
+            return min;
         }
-        final List<Integer> numbers = new ArrayList<>();
-        for (int n = min; n <= max; n++) {
-            numbers.add(n);
-        }
-        return askOr("a number", () -> pickNumber(sa, title, numbers), () -> super.chooseNumber(sa, title, min, max));
+        return ask("a number", () -> number("Number" + about(sa), "Choose a number" + about(sa) + ": " + title, min, max), () -> min);
     }
 
     @Override
     public int chooseNumber(SpellAbility sa, String title, List<Integer> options, Player relatedPlayer) {
-        if (options == null || options.size() <= 1 || options.size() > MAX_NUMBER_OPTIONS) {
-            return super.chooseNumber(sa, title, options, relatedPlayer);
+        if (options == null || options.isEmpty()) {
+            return 0;
         }
-        return askOr("a number", () -> pickNumber(sa, title, options), () -> super.chooseNumber(sa, title, options, relatedPlayer));
-    }
-
-    private Integer pickNumber(SpellAbility sa, String title, List<Integer> numbers) {
-        final List<ChoiceOption<Integer>> options = new ArrayList<>();
-        for (int n : numbers) {
-            options.add(ChoiceLabels.plain(n, String.valueOf(n), "n" + n));
+        if (options.size() == 1) {
+            return options.get(0);
         }
-        final List<Integer> picked = pick("Number" + about(sa), "Choose a number" + about(sa) + ": " + title, options, 1, 1);
-        return picked == null ? null : picked.get(0);
+        return ask("a number", () -> {
+            final List<ChoiceOption<Integer>> choices = new ArrayList<>();
+            for (int n : options) {
+                choices.add(ChoiceLabels.plain(n, String.valueOf(n), "n" + n));
+            }
+            final List<Integer> picked = pick("Number" + about(sa), "Choose a number" + about(sa) + ": " + title, choices, 1, 1);
+            return picked == null ? null : picked.get(0);
+        }, () -> options.get(0));
     }
 
     @Override
     public byte chooseColor(String message, SpellAbility sa, ColorSet colors) {
-        if (colors == null || colors.countColors() < 2) {
-            return super.chooseColor(message, sa, colors);
-        }
-        return askOr("a color", () -> {
-            final List<ChoiceOption<Byte>> options = new ArrayList<>();
+        final List<Byte> masks = new ArrayList<>();
+        if (colors != null) {
             for (MagicColor.Color color : colors) {
-                options.add(ChoiceLabels.plain(color.getColorMask(), color.getName(), "k" + color.getShortName()));
+                masks.add(color.getColorMask());
+            }
+        }
+        if (masks.isEmpty()) {
+            return 0;
+        }
+        if (masks.size() == 1) {
+            return masks.get(0);
+        }
+        return ask("a color", () -> {
+            final List<ChoiceOption<Byte>> options = new ArrayList<>();
+            for (byte b : masks) {
+                options.add(ChoiceLabels.plain(b, MagicColor.toLongString(b), "k" + b));
             }
             final List<Byte> picked = pick("Color" + about(sa), "Choose a color" + about(sa) + ": " + message, options, 1, 1);
             return picked == null ? null : picked.get(0);
-        }, () -> super.chooseColor(message, sa, colors));
+        }, () -> masks.get(0));
     }
 
     @Override
     public boolean confirmAction(SpellAbility sa, PlayerActionConfirmMode mode, String message, List<String> options,
                                  Card cardToShow, Map<String, Object> params) {
-        return askOr("a yes-or-no question", () -> {
+        return ask("a yes-or-no question", () -> {
             final String yes = options != null && options.size() == 2 ? options.get(0) : "Yes";
             final String no = options != null && options.size() == 2 ? options.get(1) : "No";
             return yesNo("Question" + about(sa), (message == null || message.isBlank() ? "Do you want to do this?" : message.trim()) + about(sa), yes, no);
-        }, () -> super.confirmAction(sa, mode, message, options, cardToShow, params));
+        }, () -> Boolean.FALSE);
     }
 
-    /**
-     * Optional ("you may") triggers whose ability has no targets are the agent's to accept or decline. Those with
-     * targets stay with the built-in AI, which sets the targets up together with the decision.
-     */
+    /** Optional ("you may") triggers are the model's to accept or decline; their targets are asked when they go on the stack. */
     @Override
     public boolean confirmTrigger(WrappedAbility wrapper) {
         if (wrapper.isMandatory()) {
             return true;
         }
         final SpellAbility sa = wrapper.getWrappedAbility();
-        for (SpellAbility part = sa; part != null; part = part.getSubAbility()) {
-            if (part.usesTargeting()) {
-                return super.confirmTrigger(wrapper);
-            }
-        }
-        return askOr("an optional trigger", () -> yesNo("Optional trigger" + about(sa),
+        return ask("an optional trigger", () -> yesNo("Optional trigger" + about(sa),
                 "A triggered ability of " + PriorityActionEnumerator.cardLabel(sa.getHostCard()) + " is optional: "
-                        + ChoiceLabels.mode(sa) + " Use it?", "Yes, use it", "No"),
-                () -> super.confirmTrigger(wrapper));
+                        + ChoiceLabels.mode(sa) + " Use it?", "Yes, use it", "No"), () -> Boolean.FALSE);
     }
 
     // cards, players and other objects
@@ -995,33 +1490,39 @@ public class PlayerControllerLlm extends PlayerControllerAi {
     public CardCollectionView chooseCardsForEffect(CardCollectionView sourceList, SpellAbility sa, String title, int min,
                                                    int max, boolean isOptional, Map<String, Object> params) {
         final int lo = isOptional ? 0 : min;
-        if (sourceList == null || sourceList.isEmpty() || (lo >= sourceList.size() && max >= sourceList.size())) {
-            return super.chooseCardsForEffect(sourceList, sa, title, min, max, isOptional, params);
+        if (sourceList == null || sourceList.isEmpty()) {
+            return new CardCollection();
         }
-        return askOr("a choice of cards", () -> {
+        if (lo >= sourceList.size()) {
+            return new CardCollection(sourceList);
+        }
+        return ask("a choice of cards", () -> {
             final List<Card> picked = pick("Cards" + about(sa), choiceQuestion(title, sa), cardOptions(sourceList, false), lo, max);
             return picked == null ? null : new CardCollection(picked);
-        }, () -> super.chooseCardsForEffect(sourceList, sa, title, min, max, isOptional, params));
+        }, () -> new CardCollection(sourceList.subList(0, Math.min(lo, sourceList.size()))));
     }
 
     @Override
     public <T extends GameEntity> T chooseSingleEntityForEffect(FCollectionView<T> optionList, DelayedReveal delayedReveal,
                                                                 SpellAbility sa, String title, boolean isOptional,
                                                                 Player targetedPlayer, Map<String, Object> params) {
-        if (optionList == null || optionList.isEmpty() || (optionList.size() == 1 && !isOptional)) {
-            return super.chooseSingleEntityForEffect(optionList, delayedReveal, sa, title, isOptional, targetedPlayer, params);
+        if (optionList == null || optionList.isEmpty()) {
+            return null;
+        }
+        if (optionList.size() == 1 && !isOptional) {
+            if (delayedReveal != null) {
+                reveal(delayedReveal);
+            }
+            return optionList.get(0);
         }
         final boolean seen = delayedReveal != null;
-        final List<T> picked = askOr("a choice", () -> {
+        final List<T> picked = ask("a choice", () -> {
             final List<ChoiceOption<T>> options = new ArrayList<>();
             for (T e : optionList) {
                 options.add(ChoiceLabels.entity(player, e, seen || e instanceof Card c && shownForChoice(c)));
             }
             return pick("Choice" + about(sa), choiceQuestion(title, sa), options, isOptional ? 0 : 1, 1);
-        }, () -> null);
-        if (picked == null) {
-            return super.chooseSingleEntityForEffect(optionList, delayedReveal, sa, title, isOptional, targetedPlayer, params);
-        }
+        }, () -> isOptional ? List.of() : List.of(optionList.get(0)));
         if (delayedReveal != null) {
             reveal(delayedReveal);
         }
@@ -1032,90 +1533,98 @@ public class PlayerControllerLlm extends PlayerControllerAi {
     public <T extends GameEntity> List<T> chooseEntitiesForEffect(FCollectionView<T> optionList, int min, int max,
                                                                   DelayedReveal delayedReveal, SpellAbility sa, String title,
                                                                   Player targetedPlayer, Map<String, Object> params) {
-        if (optionList == null || optionList.isEmpty() || (min >= optionList.size() && max >= optionList.size())) {
-            return super.chooseEntitiesForEffect(optionList, min, max, delayedReveal, sa, title, targetedPlayer, params);
+        if (optionList == null || optionList.isEmpty()) {
+            return new ArrayList<>();
+        }
+        if (min >= optionList.size()) {
+            return new ArrayList<>(optionList);
         }
         final boolean seen = delayedReveal != null;
-        final List<T> picked = askOr("a choice", () -> {
+        final List<T> picked = ask("a choice", () -> {
             final List<ChoiceOption<T>> options = new ArrayList<>();
             for (T e : optionList) {
                 options.add(ChoiceLabels.entity(player, e, seen || e instanceof Card c && shownForChoice(c)));
             }
             return pick("Choice" + about(sa), choiceQuestion(title, sa), options, min, max);
-        }, () -> null);
-        if (picked == null) {
-            return super.chooseEntitiesForEffect(optionList, min, max, delayedReveal, sa, title, targetedPlayer, params);
-        }
+        }, () -> new ArrayList<>(optionList.subList(0, Math.max(0, min))));
         if (delayedReveal != null) {
             reveal(delayedReveal);
         }
-        return picked;
+        return new ArrayList<>(picked);
     }
 
     private static String choiceQuestion(String title, SpellAbility sa) {
-        return (title == null || title.isBlank() ? "Choose" : title.trim()) + about(sa) + ".";
+        return (title == null || title.isBlank() ? "Choose" : title.trim()) + aboutAbility(sa) + ".";
     }
 
     @Override
     public CardCollectionView choosePermanentsToSacrifice(SpellAbility sa, int min, int max, CardCollectionView validTargets,
                                                           String message) {
-        if (validTargets == null || validTargets.isEmpty() || (min >= validTargets.size() && max >= validTargets.size())) {
-            return super.choosePermanentsToSacrifice(sa, min, max, validTargets, message);
+        if (validTargets == null || validTargets.isEmpty()) {
+            return new CardCollection();
         }
-        return askOr("a sacrifice", () -> {
+        if (min >= validTargets.size()) {
+            return new CardCollection(validTargets);
+        }
+        return ask("a sacrifice", () -> {
             final List<Card> picked = pick("Sacrifice" + about(sa),
                     "Choose what to sacrifice" + about(sa) + (message == null || message.isBlank() ? "." : ": " + message.trim()),
                     cardOptions(validTargets, false), min, max);
             return picked == null ? null : new CardCollection(picked);
-        }, () -> super.choosePermanentsToSacrifice(sa, min, max, validTargets, message));
+        }, () -> new CardCollection(validTargets.subList(0, Math.max(0, min))));
     }
 
     @Override
     public CardCollection chooseCardsToDiscardFrom(Player p, SpellAbility sa, CardCollection validCards, int min, int max,
                                                    DelayedReveal delayedReveal) {
-        if (validCards == null || validCards.isEmpty() || (min >= validCards.size() && max >= validCards.size())) {
-            return super.chooseCardsToDiscardFrom(p, sa, validCards, min, max, delayedReveal);
+        if (validCards == null || validCards.isEmpty()) {
+            return new CardCollection();
         }
-        return askOr("a discard", () -> {
+        if (min >= validCards.size()) {
+            return new CardCollection(validCards);
+        }
+        return ask("a discard", () -> {
             final String whose = player.equals(p) ? "from your hand" : "from " + p.getName() + "'s hand";
             final List<Card> picked = pick("Discard" + about(sa), "Choose the cards to discard " + whose + about(sa) + ".",
                     cardOptions(validCards, true), min, max);
             return picked == null ? null : new CardCollection(picked);
-        }, () -> super.chooseCardsToDiscardFrom(p, sa, validCards, min, max, delayedReveal));
+        }, () -> new CardCollection(validCards.subList(0, Math.max(0, min))));
     }
 
     @Override
     public CardCollectionView chooseCardsToDiscardToMaximumHandSize(int numDiscard) {
         final CardCollectionView hand = player.getCardsIn(ZoneType.Hand);
-        if (numDiscard <= 0 || numDiscard >= hand.size()) {
-            return super.chooseCardsToDiscardToMaximumHandSize(numDiscard);
+        if (numDiscard <= 0) {
+            return new CardCollection();
         }
-        return askOr("the cleanup discard", () -> {
+        if (numDiscard >= hand.size()) {
+            return new CardCollection(hand);
+        }
+        return ask("the cleanup discard", () -> {
             final List<Card> picked = pick("Discard to hand size",
                     "Your hand is over its maximum size. Choose " + plural(numDiscard, "card") + " to discard.",
                     cardOptions(hand, true), numDiscard, numDiscard);
             return picked == null ? null : new CardCollection(picked);
-        }, () -> super.chooseCardsToDiscardToMaximumHandSize(numDiscard));
+        }, () -> new CardCollection(hand.subList(0, numDiscard)));
     }
 
     // the top of the library
 
     @Override
     public ImmutablePair<CardCollection, CardCollection> arrangeForScry(CardCollection topN) {
-        return arrange(topN, "Scry", "on the bottom of your library", () -> super.arrangeForScry(topN));
+        return arrange(topN, "Scry", "on the bottom of your library");
     }
 
     @Override
     public ImmutablePair<CardCollection, CardCollection> arrangeForSurveil(CardCollection topN) {
-        return arrange(topN, "Surveil", "into your graveyard", () -> super.arrangeForSurveil(topN));
+        return arrange(topN, "Surveil", "into your graveyard");
     }
 
-    private ImmutablePair<CardCollection, CardCollection> arrange(CardCollection topN, String what, String away,
-                                                                  Supplier<ImmutablePair<CardCollection, CardCollection>> ai) {
+    private ImmutablePair<CardCollection, CardCollection> arrange(CardCollection topN, String what, String away) {
         if (topN == null || topN.isEmpty()) {
-            return ai.get();
+            return ImmutablePair.of(new CardCollection(), new CardCollection());
         }
-        return askOr(what.toLowerCase(), () -> {
+        return ask(what.toLowerCase(), () -> {
             final List<Card> moved = pick(what, what + " " + topN.size() + ": choose the cards to put " + away
                     + "; the rest stay on top in the order listed.", cardOptions(topN, true), 0, topN.size());
             if (moved == null) {
@@ -1124,81 +1633,56 @@ public class PlayerControllerLlm extends PlayerControllerAi {
             final CardCollection top = new CardCollection(topN);
             top.removeAll(moved);
             return ImmutablePair.of(top, new CardCollection(moved));
-        }, ai);
+        }, () -> ImmutablePair.of(new CardCollection(topN), new CardCollection()));
     }
 
-    // mana
+    // ---- the rest of the controller: no decisions, nothing left to the built-in AI ----------------------
 
-    /**
-     * The agent chooses which of the available mana sources pay the cost; the built-in AI then taps them (picking the
-     * mana abilities and colors) with every other source held back. Where the AI would tap every source anyway, or
-     * the mana pool pays, there is nothing to choose and nobody is asked.
-     */
     @Override
-    public boolean payManaCost(ManaCost toPay, CostPartMana costPartMana, SpellAbility sa, String prompt,
-                               ManaConversionMatrix matrix, boolean effect) {
-        if (!cfg.manaPayment || cfg.shadow || !onGameThread() || toPay == null || toPay.isNoCost() || toPay.isZero()) {
-            return super.payManaCost(toPay, costPartMana, sa, prompt, matrix, effect);
-        }
-        List<Card> use = null;
-        try {
-            use = chooseManaSources(toPay, sa, effect);
-        } catch (RuntimeException | StackOverflowError e) {
-            Logger.warn(e, "LLM player {}: choosing mana sources failed, the built-in AI pays", player.getName());
-            stats.fallbacksToAi.incrementAndGet();
-        }
-        if (use == null) {
-            return super.payManaCost(toPay, costPartMana, sa, prompt, matrix, effect);
-        }
-        stats.manaPayments.incrementAndGet();
-        return AiBridge.withOnlySources(getAi(), player, use,
-                () -> super.payManaCost(toPay, costPartMana, sa, prompt, matrix, effect));
+    public int chooseNumber(SpellAbility sa, String string, int min, int max, Map<String, Object> params) {
+        return chooseNumber(sa, string, min, max);
     }
 
-    private List<Card> chooseManaSources(ManaCost toPay, SpellAbility sa, boolean effect) {
-        final CardCollection available = AiBridge.manaSources(player);
-        final CardCollection aiPlan = AiBridge.aiManaPlan(toPay, sa, player, effect);
-        if (available.isEmpty() || aiPlan == null || aiPlan.isEmpty() || new HashSet<>(aiPlan).size() >= available.size()) {
-            return null;
-        }
-        final Set<Card> aiTaps = new HashSet<>(aiPlan);
-        final List<ChoiceOption<Card>> options = new ArrayList<>();
-        for (Card c : available) {
-            final String makes = AiBridge.manaText(c);
-            options.add(new ChoiceOption<>(c, ChoiceLabels.cardText(player, c, true) + (makes.isEmpty() ? "" : " | makes: " + makes),
-                    "c" + c.getId(), PriorityActionEnumerator.targetKind(player, c), aiTaps.contains(c) ? 1 : 0));
-        }
-        final ActionSet set = new ActionSet(options, List.of());
-        final StringBuilder suggestion = new StringBuilder();
-        for (GameAction a : set.actions()) {
-            if (a.weight() > 0) {
-                suggestion.append(suggestion.length() == 0 ? "" : ", ").append(a.id());
-            }
-        }
-        final String question = "Pay " + toPay + about(sa) + ": choose the mana sources to tap; the others stay untapped."
-                + " One way that pays: " + suggestion + ". Pick 1 to " + options.size() + " (ACTIONS id, id).";
-        final AgentChoice choice = consult(DecisionKind.CHOICE, set, question, 1, options.size(), c -> {
-            final String problem = validatePicks(set, c, 1, options.size());
-            if (problem != null) {
-                return problem;
-            }
-            final List<Card> use = sources(set, c);
-            return AiBridge.canPayWith(getAi(), player, use, toPay, sa, effect) ? null
-                    : "Those sources cannot pay " + toPay + ". Pick sources that make enough mana of the right colors.";
-        });
-        if (choice == null) {
-            stats.fallbacksToAi.incrementAndGet();
-            return null;
-        }
-        return sources(set, choice);
+    /** The AI's "cheat shuffle" option does not apply to an LLM seat: the library stays as the shuffle left it. */
+    @Override
+    public CardCollectionView cheatShuffle(CardCollectionView list) {
+        return list;
     }
 
-    private static List<Card> sources(ActionSet set, AgentChoice choice) {
-        final List<Card> out = new ArrayList<>();
-        for (int id : choice.actionIds()) {
-            out.add((Card) ((ChoiceOption<?>) set.byId(id)).payload());
-        }
-        return out;
+    /** Sideboarding is not done for an LLM seat; saying it sideboards by itself keeps another player's screen from doing it. */
+    @Override
+    public boolean sideboardsByItself() {
+        return true;
+    }
+
+    @Override
+    public List<String> getSideboardingReport() {
+        return List.of();
+    }
+
+    @Override
+    public Map<DeckSection, List<? extends PaperCard>> complainCardsCantPlayWell(Deck myDeck) {
+        return null;
+    }
+
+    @Override
+    public void resetAtEndOfTurn() {
+        // nothing to reset: the built-in AI's card memory is not used
+    }
+
+    @Override
+    public void autoPassCancel() {
+        // no user interface
+    }
+
+    @Override
+    public void awaitNextInput() {
+        // no user interface
+    }
+
+    @Override
+    public void cancelAwaitNextInput() {
+        // no user interface
     }
 
     // ---- consulting the agent ---------------------------------------------------------------------------
@@ -1208,7 +1692,7 @@ public class PlayerControllerLlm extends PlayerControllerAi {
      * {@code maxRetries} times with the problem spelled out.
      *
      * If the agent reports that its context window overflowed, the conversation is thrown away and the decision
-     * is put to a fresh session with a compact full prompt (once; if even that does not fit, the AI decides).
+     * is put to a fresh session with a compact full prompt (once; if even that does not fit, the fixed default is used).
      *
      * @param validator returns null if the choice is acceptable (and may apply it), else a problem description
      * @return the accepted choice, or null if the agent failed or never produced an acceptable answer
@@ -1280,6 +1764,7 @@ public class PlayerControllerLlm extends PlayerControllerAi {
             }
             invalid++;
             stats.invalidAnswers.incrementAndGet();
+            Logger.info("LLM player {}: answer refused: {}", player.getName(), problem);
             prompt = prompts.retry(problem, set);
         }
         return null;

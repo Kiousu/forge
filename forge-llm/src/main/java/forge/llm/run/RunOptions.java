@@ -207,15 +207,6 @@ public final class RunOptions {
         if (opts.containsKey("plans")) {
             config.plans = isOn(opts.get("plans"));
         }
-        if (opts.containsKey("choices")) {
-            config.choices = isOn(opts.get("choices"));
-        }
-        if (opts.containsKey("mana")) {
-            config.manaPayment = isOn(opts.get("mana"));
-        }
-        if (opts.containsKey("shadow")) {
-            config.shadow = isOn(opts.get("shadow"));
-        }
         if (opts.containsKey("wait-for-model") && !"false".equalsIgnoreCase(opts.get("wait-for-model"))) {
             config.decisionTimeoutSeconds = 0; // the models set no deadlines, so neither does the controller
         }

@@ -1,9 +1,11 @@
 # forge-llm - LLM-controlled players for Forge
 
-An LLM agent can pilot a Forge seat. The seat is a normal AI player whose decisions - what to do with priority,
-which creatures attack, how to block, targets, modes, X, mulligans, the engine's other questions and which mana
-sources pay - are handed to a `DecisionAgent`. What is still left to the built-in AI is listed under the
-limitations below.
+An LLM agent can pilot a Forge seat. Every decision of that seat is handed to a `DecisionAgent`: what to do with
+priority, attacks, blocks, combat damage, targets, modes, X, optional and additional costs, which mana pays, mulligans,
+triggers, and every other question the engine asks. **Forge's built-in AI decides nothing for the seat.** When the
+model gives no usable answer, a fixed rules-legal default is used instead (pass, no attack, the minimum, the first
+listed option, "no" to anything optional), and the statistics count it. `NoBuiltInAiTest` fails if any decision could
+reach the AI.
 
 Originally written by Tim Boode (timboode's `llm-player-opencode` branch); see `CREDITS.md`. This branch drops the
 opencode, OpenAI-compatible and MCP card-server transports in favour of a tiered agent (`forge.llm.tier`, below).
@@ -15,10 +17,11 @@ The stub agents (no model needed) drive the tests.
   a small lobby hook in forge-gui and forge-gui-desktop: `LobbySlotType.LLM`, the `LlmPlayerProvider` interface
   (found through `ServiceLoader`), and an "LLM" radio button in the desktop `PlayerPanel` that shows only when a
   provider is on the classpath. Forge built without this module behaves exactly as before.
-* It extends two public forge-ai types (`LobbyPlayerAi`, `PlayerControllerAi`) and calls public engine APIs.
-* Everything that reaches into forge-ai helpers written for the built-in AI (`ComputerUtilAbility`,
-  `ComputerUtilMana`, `AiController.canPlaySa`...) goes through **one file**: `bridge/AiBridge.java`. If an
-  upstream refactor breaks us, that is where to look first.
+* It extends two public forge-ai types (`LobbyPlayerAi`, `PlayerControllerAi`), because other parts of Forge expect a
+  computer seat to be one, and overrides every decision method of the controller. Nothing else from forge-ai is used.
+* What may be played, what may be targeted and what mana could pay come from the engine's rules code, through
+  `bridge/Rules.java` and `bridge/ManaPlanner.java`. Spells and abilities are played through the engine's own
+  `PlaySpellAbility` (the path a human's clicks take), which asks the controller every question along the way.
 * Nothing in Forge refers to this module by name; deleting `forge-llm/` and its module line removes the feature (the
   lobby hook then finds no provider and offers no LLM seat).
 
@@ -52,10 +55,9 @@ The stub agents (no model needed) drive the tests.
    combat rules); an invalid answer is sent back with the problem spelled out (`maxRetries`).
 6. The action is executed. After it resolves the engine asks for priority again, so the **action list is
    recomputed from the new game state every single time**.
-7. Any trouble - agent exception or timeout (`decisionTimeoutSeconds`), no valid answer, an action the engine
-   refuses - falls back to the built-in AI's own decision. A broken model can slow a game but never wedge it.
-   Because the built-in AI reports success even when it failed to play something, an action counts as played
-   only if the game state actually changed; one that fails twice in a turn is not offered again that turn.
+7. Any trouble - agent exception or timeout (`decisionTimeoutSeconds`), no valid answer - gives the fixed default
+   (counted as `defaults`). A broken model can slow a game but never wedge it. An action counts as played only if
+   the game state actually changed; one that fails twice in a turn is not offered again that turn.
 
 ## Context / memory lifecycle
 
@@ -80,7 +82,7 @@ Three models play one seat:
 | Reviewer | `claude-haiku-5-5`, low effort | what Jev is unsure of (below the confidence threshold, default 0.7), cannot express, or misses its 3 s deadline on |
 | Strategist | `claude-opus-5-5`, high effort | priority with an opponent's spell or ability on the stack, whatever Haiku passes up or fails on (20 s deadline), and re-asks of rejected answers |
 
-If Opus fails or misses its 120 s deadline, Forge's own AI makes that decision. `--wait-for-model` removes every
+If Opus fails or misses its 120 s deadline, the fixed default is used for that decision. `--wait-for-model` removes every
 deadline. Haiku and Opus each keep one conversation per session; decisions another tier answered are replayed to
 them, with what was chosen, ahead of their next prompt. Opus requests opt in to the API's server-side refusal
 fallback (`fallbacks: "default"`), so a declined request is retried on another model by the API. Haiku also writes
@@ -125,7 +127,7 @@ This opens the normal Forge window and starts a match straight away with you in 
 or AI-driven. Defaults: Commander, seats `human,llm,ai,ai`, the tiered agent (`llm run` defaults to the heuristic stub).
 Exactly one seat must be `human`. `--format constructed` plays a normal 1v1 (`--seats human,llm`).
 
-Things to expect: the opponent's turns look like the built-in AI's but with pauses while the model thinks.
+Things to expect: the LLM opponent's turns look like any computer opponent's, with pauses while the model thinks.
 Add `--transcript out/` to read afterwards what each LLM seat was shown and what it answered. It does not
 touch Forge's own lobby or any Forge source: it starts the desktop application the way `forge.view.Main` does and hands
 a ready-made table to Forge's `HostedMatch`.
@@ -139,38 +141,34 @@ Both go into every later prompt and into the state Jev reads, and the reviewer i
 board has changed. That costs one Opus call per game plus one per own turn. `--plans off` (or `plans = off` in
 `llm.properties`) turns them off. A plan that fails is skipped, and play goes on without it.
 
-## The engine's other questions, and mana
+## Playing spells, costs and mana
 
-Besides priority, attacks and blocks, the agent answers the questions the engine raises along the way, each as a
-CHOICE decision with numbered options:
+A chosen spell or ability is played through the engine's `PlaySpellAbility`, the path a human's clicks take, and each
+question on the way goes to the agent: which version of the spell (alternative costs), optional costs such as kicker,
+modes, X (offered up to the mana the seat looks able to pay), targets (a target named with the priority action is used
+without asking again; damage "divided as you choose" is split by the agent), additional costs (sacrifice, discard,
+tap, exile... - `control/LlmCostDecision.java`, adapted from Forge's human cost code), convoke and delve, and the mana.
+Costs of the ability the agent chose are paid without asking "pay this?" again; costs of effects ("unless you pay")
+are asked.
 
-* keep or mulligan, and which cards go to the bottom;
-* the modes of a modal spell and the value of X for a spell or ability the agent chose to play (when the X it picks
-  invalidates the built-in AI's targets, it picks them again);
-* targets left invalid, and the targets of a spell whose targets another player chooses;
-* numbers, colors and yes-or-no questions ("pay this?", optional triggers);
-* cards and players for an effect, sacrifices, discards (also to hand size), scry and surveil.
+Mana is paid the way a human pays it: the agent is shown every mana ability that could help, one option per color it
+can make, plus mana already in the pool, with one way that pays marked, and picks what to use in order. It is asked
+again until the cost is paid; picking nothing cancels the payment. Sources that need mana themselves (filter lands,
+Signets) are not offered.
 
-Mana: when more sources are available than the built-in AI would tap, the agent is shown every source with what it
-makes and one way that pays, and picks which to tap. The AI then taps exactly those (choosing the mana abilities and
-colors) while every other source is held back. A pick that cannot pay is refused with the reason and asked again.
+## The engine's other questions
 
-These questions are put to the agent only on the game thread of a real game, never from the built-in AI's lookahead
-or simulations. Each falls back to the built-in AI if the agent fails. `--choices off` and `--mana off` (or
-`choices = off` / `mana = off` in `llm.properties`) give them back to the built-in AI.
-
-## Shadow mode
-
-`--shadow on` (or `shadow = on` in `llm.properties`) lets the built-in AI play the LLM seat while the agent is still
-asked every priority, attack and block decision. Its answers are logged next to what the AI did and counted, and the
-statistics line ends with the agreement rate ("shadow agreement: priority 41/63, attacks 7/9, blocks 4/5"). The
-engine's other questions and mana stay with the AI. Use it to read the model's decisions against a known baseline with
-`--transcript`, without the model's mistakes changing the game. Model calls are made and billed as usual.
+Triggered abilities (their order, whether to use a "you may" trigger, their targets), mulligans, combat damage
+assignment among blockers and with trample, choices of cards, players, numbers, colors, types, card names, piles,
+votes, dice, scry and surveil, sacrifices, discards and the rest each go to the agent as a CHOICE decision with
+numbered options (`control/AnsweringController.java` holds most of them). Questions that other players' AIs ask while
+they look ahead (on their own threads or in simulated copies of the game) are not decisions of this game and get the
+fixed default (counted as `hypothetical`).
 
 ## Comparing settings: `llm compare`
 
 `llm compare` plays the same games under several settings of the LLM seat and prints one line per setting: games,
-LLM wins, draws, fallback rate (decisions the built-in AI had to make) and estimated cost per game. Every setting gets
+LLM wins, draws, fallback rate (decisions the model did not make, answered by the fixed default) and estimated cost per game. Every setting gets
 the same seats, decks and random seeds, so the difference is the agent's.
 
 ```
@@ -191,7 +189,7 @@ games.
 
 `llm forge` starts Forge as usual, with this module on the classpath. Each seat in the Constructed lobby then has an
 **LLM** option beside Human and AI, for any format or variant the lobby offers. The seat plays like an AI seat whose
-decisions go to the model; Forge AI takes over any decision the model fails to make.
+decisions go to the model; a decision the model fails to make gets the fixed default.
 
 The seat's settings are the options above, without the leading dashes, in `llm.properties` in Forge's user
 directory (the folder with your decks and preferences). With no file, the seat is the tiered agent with its defaults.
@@ -207,7 +205,7 @@ jev-api-key = ...
 # wait-for-model = true
 ```
 
-If the seat cannot start (no Anthropic key, a bad setting), Forge says why and the built-in AI plays that seat.
+If the seat cannot start (no Anthropic key, a bad setting), Forge says why and the match does not start.
 
 ## Commander and multiplayer
 
@@ -232,32 +230,32 @@ games; with a 16k local model the compact-prompt restart will fire often.
 ## Tests
 
 * `ChoiceParserTest`, `PriorityGateTest`, `ContextManagerTest` - pure unit tests.
-* `RunOptionsTest` - command-line parsing, seats, defaults, the plan/choice/mana switches.
+* `RunOptionsTest` - command-line parsing, seats, defaults, the plan switch.
+* `NoBuiltInAiTest` - every question the engine can ask is answered without the built-in AI, and the module calls
+  nothing of forge-ai but the two classes it extends.
 * `LlmCompareTest`, `PricingTest` - the variant syntax, the comparison table, prices and the cost of a game.
 * `LlmGameIntegrationTest` - complete games on the real engine: every offered action executes, the agent is
   never asked when only passing is possible, prompts/sessions/memory have the designed shape, and a throwing
-  or garbage-answering agent degrades to the built-in AI without wedging the game; mulligans, mana and other
-  choices reach the agent and stop when switched off; in shadow mode the built-in AI plays and only the answers are
-  compared; a comparison plays every variant on the same games and reports a variant that cannot start.
+  or garbage-answering agent degrades to the fixed defaults without wedging the game; mulligans, mana and other
+  choices reach the agent; a comparison plays every variant on the same games and reports a variant that cannot start.
 
 ## MVP limitations (by design, listed so they are not surprises)
 
-* Targets: abilities with exactly one target get one action per legal target, chosen by the agent. Other targets
-  are set by the built-in AI helper; where it leaves an ability without valid targets, the agent is asked to pick
-  them. Kicker, buyback and other optional costs, and damage divided as you choose, are still the built-in AI's.
-* Mana: the agent picks the sources, the built-in AI picks which mana ability and color each one uses. Convoke,
-  delve, improvise and similar ways of paying are the built-in AI's.
-* Not every engine question goes to the agent: ordering triggers and blockers, choosing a card name or a creature
-  type, piles, votes and a few rarer ones are the built-in AI's. Questions with more than 21 numbers are too.
+* Mana: sources that need mana to make mana (filter lands, Signets) are not offered, and the "can you afford it"
+  check that filters the action list is an estimate (each source counted as one mana of one color it can make). A
+  spell that then cannot be paid is taken back by the engine and not offered again that turn.
+* Card names ("name a card"): only cards the seat has seen in the game, and its own library, are offered.
+* Sideboarding between games is not done.
 * Only Constructed and Commander are set up by the runner/launcher (Oathbreaker, Brawl, Planechase, ... are not). Teams are not supported.
 * A game with an LLM seat in the GUI has no "thinking" indicator beyond Forge's normal priority highlight.
 * Card text in prompts comes from the card scripts (Oracle text).
 
 ## Things worth knowing about real models
 
-* **AI simulation copies.** Opposing AIs that simulate copy the running game; `LobbyPlayerLlm` recognises
-  such copies (created while the real game is live) and gives them the plain AI controller, so simulated
-  games never reach the model.
+* **Other players' AI simulations.** Opposing AIs that simulate copy the running game; `LobbyPlayerLlm` recognises
+  such copies (created while the real game is live) and gives them the plain AI controller, so another player's
+  look-ahead never reaches the model. What happens in those copies is that player's guess about the seat, never
+  a decision of the real game.
 * **Hidden information.** Prompts contain your own hand and public zones only; opponents' face-down cards
   are shown without ids, and cards you cannot look at (e.g. exiled face down by an opponent) are not
   subtracted from the "cards still in your library" list.

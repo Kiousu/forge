@@ -116,7 +116,7 @@ public final class LlmCompare {
             for (LobbyPlayerLlm llm : table.llmSeats()) {
                 final LlmStats s = llm.stats();
                 consultations += s.consultations.get();
-                fallbacks += s.fallbacksToAi.get();
+                fallbacks += s.defaults.get();
             }
             final double cost = agent instanceof TieredAgent t ? t.stats().estimatedCostUsd(t.settings()) : 0;
             if (agent instanceof TieredAgent t) {

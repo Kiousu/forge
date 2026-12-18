@@ -17,7 +17,7 @@ public final class ChoiceOption<T> extends GameAction {
         this(payload, description, key, targetKind, 0);
     }
 
-    /** @param weight a hint for stub agents (for example, 1 marks the options the built-in AI would pick) */
+    /** @param weight a hint for stub agents (for example, 1 marks one way to pay a mana cost) */
     public ChoiceOption(T payload, String description, String key, TargetKind targetKind, int weight) {
         this.weight = weight;
         this.payload = payload;

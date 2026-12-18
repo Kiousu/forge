@@ -11,7 +11,7 @@ public final class LlmPlayerConfig {
     /** Hard cap on agent consultations in one turn (anyone's); beyond it the player just passes / uses the AI. */
     public int maxConsultationsPerTurn = 80;
 
-    /** How many times an invalid answer is sent back to the agent before falling back to the built-in AI. */
+    /** How many times an invalid answer is sent back to the agent before the fixed default is used. */
     public int maxRetries = 1;
 
     /**
@@ -44,22 +44,6 @@ public final class LlmPlayerConfig {
      * own turn. Agents that make no plans (the stubs) answer with nothing, at no cost.
      */
     public boolean plans = true;
-
-    /**
-     * Put the engine's other questions to the agent too: modes, X, mulligans, choices of cards, players and numbers,
-     * sacrifices, discards, scry and surveil, and "you may" decisions. Off leaves them to the built-in AI.
-     */
-    public boolean choices = true;
-
-    /** Let the agent choose which mana sources pay each cost (the built-in AI then taps them). Off leaves it to the AI. */
-    public boolean manaPayment = true;
-
-    /**
-     * Shadow mode: the built-in AI plays every decision. The agent is still asked what it would do with priority,
-     * in attacks and in blocks, and its answer is compared with the AI's and counted, but never played. Choices
-     * and mana payment stay with the AI.
-     */
-    public boolean shadow = false;
 
     /** Longest match log (in lines) shown in a full prompt; 0 = unlimited. */
     public int maxLogLines = 0;

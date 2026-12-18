@@ -36,7 +36,7 @@ public final class HeuristicStubAgent implements DecisionAgent {
     }
 
     /**
-     * Takes the options marked as the built-in AI's pick when there is such a mark and it fits the count (mana
+     * Takes the options marked as a suggested pick when there is such a mark and it fits the count (mana
      * sources); otherwise picks as few options as allowed (at least one), preferring the opponent's things over
      * neutral ones and its own.
      */

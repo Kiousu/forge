@@ -5,7 +5,7 @@ package forge.llm.agent;
  * stub implementations and a model-backed one are interchangeable.
  *
  * Implementations are called on the game thread and may block; they should enforce their own timeout and
- * throw (or return an invalid choice) on failure - the caller falls back to the built-in AI.
+ * throw (or return an invalid choice) on failure - the caller uses its fixed default.
  */
 public interface DecisionAgent {
 
