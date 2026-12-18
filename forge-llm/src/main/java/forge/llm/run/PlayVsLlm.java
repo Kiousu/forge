@@ -18,6 +18,8 @@ import forge.gui.GuiBase;
 import forge.gui.interfaces.IGuiGame;
 import forge.gui.util.SOptionPane;
 import forge.llm.agent.DecisionAgent;
+import forge.llm.control.GuiFailureResolver;
+import forge.llm.control.LlmPlayerConfig;
 import forge.llm.control.LobbyPlayerLlm;
 import forge.model.FModel;
 import forge.util.MyRandom;
@@ -99,7 +101,11 @@ public final class PlayVsLlm {
             }
             final List<Seat> seats = MatchSetup.seats(options, format, kinds);
             final MatchSetup.Table table = MatchSetup.table(format, seats, seat -> recordedFor(options, baseAgent, seat, seats),
-                    options::playerConfig);
+                    () -> {
+                        final LlmPlayerConfig cfg = options.playerConfig();
+                        cfg.resolver = new GuiFailureResolver(); // ask in Forge's window when the model cannot decide
+                        return cfg;
+                    });
             printTable(format, seats);
 
             FThreads.invokeInEdtNowOrLater(() -> {

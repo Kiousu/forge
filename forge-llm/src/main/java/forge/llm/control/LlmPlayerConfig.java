@@ -8,11 +8,41 @@ import forge.game.phase.PhaseType;
 /** Tunables for one LLM-controlled player. Defaults are sensible for an MVP; all fields are mutable. */
 public final class LlmPlayerConfig {
 
-    /** Hard cap on agent consultations in one turn (anyone's); beyond it the player just passes / uses the AI. */
+    /** Hard cap on agent consultations in one turn (anyone's); beyond it the player passes (the fixed defaults). */
     public int maxConsultationsPerTurn = 80;
 
-    /** How many times an invalid answer is sent back to the agent before the fixed default is used. */
+    /** How many times an invalid answer is sent back to the agent, with the problem spelled out, before the person is asked. */
     public int maxRetries = 1;
+
+    /**
+     * How many times a failed model call (an error, a timeout, an unreachable model) is tried again before the person
+     * running the game is asked what to do. The waits between tries double from {@link #retryBaseDelayMs}, up to
+     * {@link #retryMaxDelayMs}.
+     */
+    public int failureRetries = 10;
+    public long retryBaseDelayMs = 1000;
+    public long retryMaxDelayMs = 60_000;
+
+    /**
+     * Who decides when the model cannot: "ask" (the person running the game, in Forge's window or on the terminal;
+     * the seat concedes if nobody can be asked), "default" (the fixed rules-legal default) or "concede".
+     */
+    public String onFailure = "ask";
+
+    /** Set by launchers that have a window to ask in; null means "work it out from {@link #onFailure}". */
+    public transient FailureResolver resolver;
+
+    /** The resolver to use: the one set, or one for {@link #onFailure}. */
+    public FailureResolver resolver() {
+        if (resolver != null && "ask".equals(onFailure)) {
+            return resolver;
+        }
+        return switch (onFailure) {
+            case "default" -> FailureResolver.USE_DEFAULT;
+            case "concede" -> FailureResolver.CONCEDE;
+            default -> System.console() != null ? new ConsoleFailureResolver(System.console()) : FailureResolver.CONCEDE;
+        };
+    }
 
     /**
      * Wall-clock limit for one agent call (a decision or a summary). A call that exceeds it is abandoned and

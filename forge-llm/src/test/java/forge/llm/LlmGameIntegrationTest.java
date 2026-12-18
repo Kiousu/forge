@@ -7,6 +7,7 @@ import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -27,6 +28,7 @@ import forge.llm.agent.DecisionKind;
 import forge.llm.agent.PlanRequest;
 import forge.llm.agent.SummaryRequest;
 import forge.llm.agent.stub.PassOnlyStubAgent;
+import forge.llm.control.FailureResolver;
 import forge.llm.control.LlmPlayerConfig;
 import forge.llm.control.LlmStats;
 import forge.llm.control.LobbyPlayerLlm;
@@ -43,6 +45,18 @@ import forge.util.MyRandom;
  * Needs the Forge resource files, so it must run with the working directory next to forge-gui.
  */
 public class LlmGameIntegrationTest {
+
+    /**
+     * A player configuration for tests: a failed model call is tried again without waiting, and with nobody to ask,
+     * the fixed default is used (a test of asking the person installs its own resolver).
+     */
+    static LlmPlayerConfig testConfig() {
+        final LlmPlayerConfig cfg = new LlmPlayerConfig();
+        cfg.retryBaseDelayMs = 0;
+        cfg.failureRetries = 2;
+        cfg.onFailure = "default";
+        return cfg;
+    }
     private static final String PRECONS = "../forge-gui/res/quest/precons/";
     private static final String[][] DECK_PAIRS = {
             {"Aerodoom.dck", "Air Forces.dck"},
@@ -80,7 +94,7 @@ public class LlmGameIntegrationTest {
     public void offeredActionsAreAlwaysExecutableAndNeverNeedTheAiFallback() {
         for (String[] decks : DECK_PAIRS) {
             AuditingAgent agent = new AuditingAgent();
-            Played p = play(agent, new LlmPlayerConfig(), decks, 7);
+            Played p = play(agent, testConfig(), decks, 7);
             String ctx = decks[0] + " vs " + decks[1] + ": " + p.stats();
             assertTrue(p.stats().consultations.get() > 0, ctx);
             assertEquals(p.stats().failedExecutions.get(), 0, "an offered action failed to execute - " + ctx);
@@ -98,7 +112,7 @@ public class LlmGameIntegrationTest {
     public void whateverTheAgentPicksFromTheOfferedActionsTheEnginePlaysIt() {
         for (String[] decks : DECK_PAIRS) {
             for (long seed = 1; seed <= 3; seed++) {
-                Played p = play(new ChaosAgent(seed), new LlmPlayerConfig(), decks, 100 + seed);
+                Played p = play(new ChaosAgent(seed), testConfig(), decks, 100 + seed);
                 String ctx = decks[0] + " vs " + decks[1] + " seed " + seed + ": " + p.stats();
                 assertTrue(p.stats().consultations.get() > 0, ctx);
                 assertEquals(p.stats().failedExecutions.get(), 0, "an offered action could not be played - " + ctx);
@@ -111,7 +125,7 @@ public class LlmGameIntegrationTest {
     @Test
     public void agentIsNeverAskedWhenNothingButPassingIsPossible() {
         AuditingAgent agent = new AuditingAgent();
-        Played p = play(agent, new LlmPlayerConfig(), DECK_PAIRS[0], 11);
+        Played p = play(agent, testConfig(), DECK_PAIRS[0], 11);
         assertTrue(p.stats().autoPassedNoActions.get() > 0, "expected many windows with nothing to do: " + p.stats());
         for (AgentRequest r : agent.requests) {
             if (r.kind() == DecisionKind.PRIORITY) {
@@ -127,7 +141,7 @@ public class LlmGameIntegrationTest {
     @Test
     public void promptsCarryTheRequiredContextAndSessionsBehaveAsDesigned() {
         AuditingAgent agent = new AuditingAgent();
-        play(agent, new LlmPlayerConfig(), DECK_PAIRS[0], 3);
+        play(agent, testConfig(), DECK_PAIRS[0], 3);
 
         int newSessions = 0;
         boolean sawResponseSession = false;
@@ -166,7 +180,7 @@ public class LlmGameIntegrationTest {
                 break;
             }
             AuditingAgent more = new AuditingAgent();
-            play(more, new LlmPlayerConfig(), DECK_PAIRS[0], seed);
+            play(more, testConfig(), DECK_PAIRS[0], seed);
             sawResponseSession = more.requests.stream().anyMatch(r -> r.sessionKey().endsWith("-resp"));
         }
         assertTrue(sawResponseSession, "expected at least one response window on an opponent's turn");
@@ -188,7 +202,7 @@ public class LlmGameIntegrationTest {
     }
 
     @Test
-    public void aThrowingAgentDegradesToTheBuiltInAiAndTheGameStillFinishes() {
+    public void aThrowingAgentDegradesToTheDefaultsAndTheGameStillFinishes() {
         AtomicInteger calls = new AtomicInteger();
         DecisionAgent broken = new DecisionAgent() {
             @Override
@@ -202,13 +216,58 @@ public class LlmGameIntegrationTest {
                 throw new IllegalStateException("model unreachable");
             }
         };
-        Played p = play(broken, new LlmPlayerConfig(), DECK_PAIRS[0], 5);
+        Played p = play(broken, testConfig(), DECK_PAIRS[0], 5);
         assertTrue(calls.get() > 0);
         assertTrue(p.stats().defaults.get() > 0, p.stats().toString());
     }
 
+    /**
+     * A failing model is tried again (here 3 times after the first try) and then the person running the game is asked:
+     * the first time they say "try again", which gives another round of tries; the second time they make the decision
+     * themselves; after that they concede, and the game ends with the LLM seat having lost.
+     */
     @Test
-    public void garbageAnswersAreRejectedRetriedAndThenReplacedByTheBuiltInAi() {
+    public void aFailingModelIsTriedAgainAndThenThePersonIsAsked() {
+        final AtomicInteger calls = new AtomicInteger();
+        final DecisionAgent broken = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                calls.incrementAndGet();
+                throw new IllegalStateException("model unreachable");
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                throw new IllegalStateException("model unreachable");
+            }
+        };
+        final List<Integer> callsWhenAsked = new ArrayList<>();
+        final LlmPlayerConfig cfg = testConfig();
+        cfg.failureRetries = 3;
+        cfg.retryBaseDelayMs = 1;
+        cfg.retryMaxDelayMs = 4;
+        cfg.onFailure = "ask";
+        cfg.resolver = (seat, problem, question, options, min, max) -> {
+            callsWhenAsked.add(calls.get());
+            assertTrue(problem.contains("failed 4 times"), problem);
+            return switch (callsWhenAsked.size()) {
+                case 1 -> FailureResolver.Resolution.of(FailureResolver.Choice.RETRY);
+                case 2 -> new FailureResolver.Resolution(FailureResolver.Choice.PICK,
+                        options.subList(0, Math.max(1, min)).stream().map(GameAction::id).toList());
+                default -> FailureResolver.Resolution.of(FailureResolver.Choice.CONCEDE);
+            };
+        };
+        final Played p = play(broken, cfg, DECK_PAIRS[0], 5);
+        assertEquals(callsWhenAsked.get(0).intValue(), 4, "asked after the first try and 3 more");
+        assertEquals(callsWhenAsked.get(1).intValue(), 8, "\"try again\" gave another 4 tries");
+        assertTrue(p.stats().decidedByPerson.get() >= 1, p.stats().toString());
+        assertEquals(p.stats().conceded.get(), 1, p.stats().toString());
+        final forge.game.player.Player llm = p.game().getRegisteredPlayers().stream().filter(pl -> pl.getController() instanceof forge.llm.control.PlayerControllerLlm).findFirst().orElseThrow();
+        assertTrue(llm.hasLost(), "the seat conceded");
+    }
+
+    @Test
+    public void garbageAnswersAreRejectedRetriedAndThenReplacedByTheDefaults() {
         DecisionAgent garbage = new DecisionAgent() {
             @Override
             public AgentChoice decide(AgentRequest request) {
@@ -220,7 +279,7 @@ public class LlmGameIntegrationTest {
                 return "";
             }
         };
-        LlmPlayerConfig cfg = new LlmPlayerConfig();
+        LlmPlayerConfig cfg = testConfig();
         cfg.maxRetries = 2;
         Played p = play(garbage, cfg, DECK_PAIRS[0], 5);
         assertTrue(p.stats().invalidAnswers.get() >= 3, p.stats().toString());
@@ -235,7 +294,7 @@ public class LlmGameIntegrationTest {
     public void aSimulationCopyOfTheLiveGameGetsThePlainAiController() {
         Deck d1 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][0]));
         Deck d2 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][1]));
-        LobbyPlayerLlm llm = new LobbyPlayerLlm("LLM", new AuditingAgent(), new LlmPlayerConfig());
+        LobbyPlayerLlm llm = new LobbyPlayerLlm("LLM", new AuditingAgent(), testConfig());
         forge.game.Match match = GameLauncher.newMatch(List.of(
                 new RegisteredPlayer(d1).setPlayer(llm),
                 new RegisteredPlayer(d2).setPlayer(GamePlayerUtil.createAiPlayer("AI", 1))));
@@ -277,7 +336,7 @@ public class LlmGameIntegrationTest {
                 return inner.summarize(request);
             }
         };
-        Played p = play(overflowing, new LlmPlayerConfig(), DECK_PAIRS[0], 17);
+        Played p = play(overflowing, testConfig(), DECK_PAIRS[0], 17);
 
         assertTrue(p.stats().contextRestarts.get() > 0, p.stats().toString());
         assertEquals(p.stats().defaults.get(), 0, "restarting is not a failure: " + p.stats());
@@ -308,7 +367,7 @@ public class LlmGameIntegrationTest {
         AuditingAgent first = new AuditingAgent();
         AuditingAgent second = new AuditingAgent();
         forge.llm.run.MatchSetup.Table table = forge.llm.run.MatchSetup.table(forge.llm.run.Format.COMMANDER, seats,
-                seat -> seat == seats.get(0) ? first : second, LlmPlayerConfig::new);
+                seat -> seat == seats.get(0) ? first : second, LlmGameIntegrationTest::testConfig);
 
         GameLauncher.Result result = GameLauncher.play(GameLauncher.newMatch(table.players(), forge.llm.run.Format.COMMANDER), 420);
 
@@ -354,7 +413,7 @@ public class LlmGameIntegrationTest {
                     forge.llm.run.Format.COMMANDER, List.of(forge.llm.run.Seat.Kind.LLM, forge.llm.run.Seat.Kind.AI, forge.llm.run.Seat.Kind.AI));
             forge.llm.run.MatchSetup.Table table = forge.llm.run.MatchSetup.table(forge.llm.run.Format.COMMANDER, seats,
                     seat -> new ChaosAgent(chaosSeed), () -> {
-                        LlmPlayerConfig cfg = new LlmPlayerConfig();
+                        LlmPlayerConfig cfg = testConfig();
                         cfg.maxConsultationsPerTurn = 12; // a random player dithers; keep the game moving
                         return cfg;
                     });
@@ -375,14 +434,14 @@ public class LlmGameIntegrationTest {
 
     @Test
     public void aPassOnlyAgentCanNeverWedgeTheGame() {
-        Played p = play(new PassOnlyStubAgent(), new LlmPlayerConfig(), DECK_PAIRS[1], 9);
+        Played p = play(new PassOnlyStubAgent(), testConfig(), DECK_PAIRS[1], 9);
         assertEquals(p.stats().failedExecutions.get(), 0);
     }
 
     @Test
     public void theConsultationBudgetCapsModelCalls() {
         AuditingAgent agent = new AuditingAgent();
-        LlmPlayerConfig cfg = new LlmPlayerConfig();
+        LlmPlayerConfig cfg = testConfig();
         cfg.maxConsultationsPerTurn = 2;
         Played p = play(agent, cfg, DECK_PAIRS[1], 13);
         // at most 2 consultations per turn, and at most one turn per player-turn-number
@@ -398,7 +457,7 @@ public class LlmGameIntegrationTest {
     @Test
     public void mulligansManaAndOtherChoicesGoToTheAgent() {
         AuditingAgent agent = new AuditingAgent();
-        Played p = play(agent, new LlmPlayerConfig(), DECK_PAIRS[0], 5);
+        Played p = play(agent, testConfig(), DECK_PAIRS[0], 5);
         String ctx = p.stats().toString();
         assertTrue(agent.requests.stream().anyMatch(r -> r.kind() == DecisionKind.CHOICE && r.context().turn() == 0
                 && r.prompt().contains("Keep")), "the opening hand is put to the agent - " + ctx);
@@ -422,6 +481,8 @@ public class LlmGameIntegrationTest {
         opts.put("deck1", PRECONS + DECK_PAIRS[0][0]);
         opts.put("deck2", PRECONS + DECK_PAIRS[0][1]);
         opts.put("timeout", String.valueOf(TIMEOUT_SECONDS));
+        opts.put("on-failure", "default");
+        opts.put("retry-delay", "0");
         List<forge.llm.run.LlmCompare.Result> results = forge.llm.run.LlmCompare.compare(forge.llm.run.RunOptions.of(opts));
         assertEquals(results.size(), 3);
         assertEquals(results.get(0).name(), "stub");

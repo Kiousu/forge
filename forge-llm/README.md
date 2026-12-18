@@ -3,9 +3,8 @@
 An LLM agent can pilot a Forge seat. Every decision of that seat is handed to a `DecisionAgent`: what to do with
 priority, attacks, blocks, combat damage, targets, modes, X, optional and additional costs, which mana pays, mulligans,
 triggers, and every other question the engine asks. **Forge's built-in AI decides nothing for the seat.** When the
-model gives no usable answer, a fixed rules-legal default is used instead (pass, no attack, the minimum, the first
-listed option, "no" to anything optional), and the statistics count it. `NoBuiltInAiTest` fails if any decision could
-reach the AI.
+model cannot decide, it is tried again (below), and then the person running the game is asked what to do.
+`NoBuiltInAiTest` fails if any decision could reach the AI.
 
 Originally written by Tim Boode (timboode's `llm-player-opencode` branch); see `CREDITS.md`. This branch drops the
 opencode, OpenAI-compatible and MCP card-server transports in favour of a tiered agent (`forge.llm.tier`, below).
@@ -55,9 +54,19 @@ The stub agents (no model needed) drive the tests.
    combat rules); an invalid answer is sent back with the problem spelled out (`maxRetries`).
 6. The action is executed. After it resolves the engine asks for priority again, so the **action list is
    recomputed from the new game state every single time**.
-7. Any trouble - agent exception or timeout (`decisionTimeoutSeconds`), no valid answer - gives the fixed default
-   (counted as `defaults`). A broken model can slow a game but never wedge it. An action counts as played only if
-   the game state actually changed; one that fails twice in a turn is not offered again that turn.
+7. When the model cannot decide:
+   * A failed call (an error, a timeout after `decisionTimeoutSeconds`, an unreachable model) is tried again up to
+     `--retries` times (default 10), waiting `--retry-delay` ms (default 1000) before the first retry and twice as
+     long before each next one, at most 60 s.
+   * An answer that breaks the rules is sent back with the problem spelled out, up to `--max-retries` times.
+   * After that, the person running the game is asked: try the model again (another round), make this one decision
+     themselves, use the fixed rules-legal default (pass, no attack, the minimum, the first option), or concede. In
+     Forge's window this is a dialog; in a headless run started from a terminal it is asked there. With nobody to ask
+     (a headless run without a terminal), the seat concedes. `--on-failure default` or `--on-failure concede` answers
+     without asking.
+
+   An action counts as played only if the game state actually changed; one that fails twice in a turn is not
+   offered again that turn.
 
 ## Context / memory lifecycle
 
@@ -82,7 +91,7 @@ Three models play one seat:
 | Reviewer | `claude-haiku-5-5`, low effort | what Jev is unsure of (below the confidence threshold, default 0.7), cannot express, or misses its 3 s deadline on |
 | Strategist | `claude-opus-5-5`, high effort | priority with an opponent's spell or ability on the stack, whatever Haiku passes up or fails on (20 s deadline), and re-asks of rejected answers |
 
-If Opus fails or misses its 120 s deadline, the fixed default is used for that decision. `--wait-for-model` removes every
+If Opus fails or misses its 120 s deadline, that try of the decision has failed, and it is tried again as described above. `--wait-for-model` removes every
 deadline. Haiku and Opus each keep one conversation per session; decisions another tier answered are replayed to
 them, with what was chosen, ahead of their next prompt. Opus requests opt in to the API's server-side refusal
 fallback (`fallbacks: "default"`), so a declined request is retried on another model by the API. Haiku also writes
@@ -112,7 +121,8 @@ mvn -pl forge-llm -am test                          # unit + integration tests
 
 Options are shared by both (`forge.llm.run.RunOptions` documents them): `--format constructed|commander`,
 `--seats human,llm,ai,ai`, `--deck1 .. --deckN` (a .dck file, a name from your Forge deck library, or `random`),
-`--agent tiered|heuristic|pass`, `--seed`, `--transcript <dir>` (every prompt the model saw and every answer). Seats without a deck get a random deck that ships with Forge
+`--agent tiered|heuristic|pass`, `--seed`, `--transcript <dir>` (every prompt the model saw and every answer),
+`--retries N`, `--retry-delay <ms>`, `--on-failure ask|default|concede` (what happens when the model cannot decide, below). Seats without a deck get a random deck that ships with Forge
 (the 180 commander precons for Commander).
 
 ## Playing a game against the LLM yourself (Commander or Constructed)
@@ -168,7 +178,7 @@ fixed default (counted as `hypothetical`).
 ## Comparing settings: `llm compare`
 
 `llm compare` plays the same games under several settings of the LLM seat and prints one line per setting: games,
-LLM wins, draws, fallback rate (decisions the model did not make, answered by the fixed default) and estimated cost per game. Every setting gets
+LLM wins, draws, fallback rate (decisions the model did not make) and estimated cost per game. Every setting gets
 the same seats, decks and random seeds, so the difference is the agent's.
 
 ```
@@ -182,6 +192,9 @@ The default compares `jev-first` (the tiered agent as configured) with `haiku-on
 reason. The cost is estimated from the token counts and the prices in `forge.llm.tier.Pricing`; it reads "unknown"
 when a model in use has no price there.
 
+A model failure in a comparison is asked about on the terminal; without one the seat concedes that game (or pass
+`--on-failure default`).
+
 **Every game of a comparison makes real, billed model calls for each variant.** Ten games, two variants, is twenty
 games.
 
@@ -189,7 +202,7 @@ games.
 
 `llm forge` starts Forge as usual, with this module on the classpath. Each seat in the Constructed lobby then has an
 **LLM** option beside Human and AI, for any format or variant the lobby offers. The seat plays like an AI seat whose
-decisions go to the model; a decision the model fails to make gets the fixed default.
+decisions go to the model; when the model cannot decide, a dialog asks you what to do (see above).
 
 The seat's settings are the options above, without the leading dashes, in `llm.properties` in Forge's user
 directory (the folder with your decks and preferences). With no file, the seat is the tiered agent with its defaults.
@@ -236,7 +249,8 @@ games; with a 16k local model the compact-prompt restart will fire often.
 * `LlmCompareTest`, `PricingTest` - the variant syntax, the comparison table, prices and the cost of a game.
 * `LlmGameIntegrationTest` - complete games on the real engine: every offered action executes, the agent is
   never asked when only passing is possible, prompts/sessions/memory have the designed shape, and a throwing
-  or garbage-answering agent degrades to the fixed defaults without wedging the game; mulligans, mana and other
+  or garbage-answering agent degrades to the fixed defaults without wedging the game (`--on-failure default`); a failing
+  model is tried again and then the person is asked, who can try again, decide, or concede; mulligans, mana and other
   choices reach the agent; a comparison plays every variant on the same games and reports a variant that cannot start.
 
 ## MVP limitations (by design, listed so they are not surprises)

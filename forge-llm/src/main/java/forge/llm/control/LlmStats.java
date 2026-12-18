@@ -18,6 +18,10 @@ public final class LlmStats {
     public final AtomicInteger choices = new AtomicInteger();
     /** Mana payments the model made. */
     public final AtomicInteger manaPayments = new AtomicInteger();
+    /** Decisions the person running the game made after the model could not. */
+    public final AtomicInteger decidedByPerson = new AtomicInteger();
+    /** Games the seat conceded because the person chose to after the model could not decide. */
+    public final AtomicInteger conceded = new AtomicInteger();
     /** Questions asked from outside the real game (another player's AI looking ahead), answered by the fixed default. */
     public final AtomicInteger hypothetical = new AtomicInteger();
 
@@ -34,6 +38,7 @@ public final class LlmStats {
                 + ", defaults=" + defaults + ", failedExecutions=" + failedExecutions
                 + ", summaries=" + summaries
                 + ", contextRestarts=" + contextRestarts + ", plans=" + plans
-                + ", choices=" + choices + ", manaPayments=" + manaPayments + ", hypothetical=" + hypothetical;
+                + ", choices=" + choices + ", manaPayments=" + manaPayments + ", hypothetical=" + hypothetical
+                + ", decidedByPerson=" + decidedByPerson + ", conceded=" + conceded;
     }
 }

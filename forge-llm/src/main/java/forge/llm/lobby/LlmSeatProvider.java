@@ -13,6 +13,8 @@ import forge.LobbyPlayer;
 import forge.gamemodes.match.LlmPlayerProvider;
 import forge.gui.util.SOptionPane;
 import forge.llm.agent.DecisionAgent;
+import forge.llm.control.GuiFailureResolver;
+import forge.llm.control.LlmPlayerConfig;
 import forge.llm.control.LobbyPlayerLlm;
 import forge.llm.run.RunOptions;
 import forge.localinstance.properties.ForgeConstants;
@@ -47,7 +49,9 @@ public final class LlmSeatProvider implements LlmPlayerProvider {
 
     static LobbyPlayerLlm createPlayer(String name, int avatarIndex, int sleeveIndex, RunOptions options) {
         final DecisionAgent agent = options.createAgent();
-        final LobbyPlayerLlm player = new LobbyPlayerLlm(name, agent, options.playerConfig());
+        final LlmPlayerConfig cfg = options.playerConfig();
+        cfg.resolver = new GuiFailureResolver(); // ask in Forge's window when the model cannot decide
+        final LobbyPlayerLlm player = new LobbyPlayerLlm(name, agent, cfg);
         player.setAvatarIndex(avatarIndex);
         player.setSleeveIndex(sleeveIndex);
         return player;

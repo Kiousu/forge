@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import forge.llm.agent.DecisionAgent;
 import forge.llm.agent.DecisionKind;
@@ -29,7 +30,8 @@ import forge.llm.tier.TieredAgent;
  * Game:    --format constructed|commander        --seats llm,ai,ai,...   --deck1 .. --deckN (file or library name or "random")
  *          --seed S   --transcript &lt;dir&gt;
  * Agent:   --agent tiered|heuristic|pass         --decision-timeout &lt;s&gt;   --max-log-lines N   --max-consultations N
- *          --max-retries N
+ *          --max-retries N   --retries N (failed model calls, default 10)   --retry-delay &lt;ms&gt; (first wait, doubling)
+ *          --on-failure ask|default|concede (after the retries: ask the person running the game, by default)
  * Tiered:  --jev on|off   --jev-provider typesafe|aiml   --jev-threshold 0.7   --wait-for-model
  *          --strategist-model M   --strategist-effort E   --reviewer-model M   --reviewer-effort E
  *          --first-tier priority=decider,attack=reviewer,...   --stack-tier strategist|reviewer|decider
@@ -204,6 +206,17 @@ public final class RunOptions {
             config.maxConsultationsPerTurn = Integer.parseInt(opts.get("max-consultations"));
         }
         config.maxRetries = getInt("max-retries", config.maxRetries);
+        config.failureRetries = getInt("retries", config.failureRetries);
+        if (opts.containsKey("retry-delay")) {
+            config.retryBaseDelayMs = Long.parseLong(opts.get("retry-delay"));
+        }
+        if (opts.containsKey("on-failure")) {
+            final String v = opts.get("on-failure").toLowerCase();
+            if (!Set.of("ask", "default", "concede").contains(v)) {
+                throw new IllegalArgumentException("--on-failure must be ask, default or concede, not " + v);
+            }
+            config.onFailure = v;
+        }
         if (opts.containsKey("plans")) {
             config.plans = isOn(opts.get("plans"));
         }

@@ -1723,8 +1723,10 @@ public class PlayerControllerLlm extends AnsweringController {
         final DecisionContext context = decisionContext(kind, set, headline, ph, ownTurn);
 
         int invalid = 0;
+        int failures = 0;
         boolean sessionStarted = false;
-        while (invalid <= cfg.maxRetries) {
+        while (true) {
+            String problem = null;
             final AgentChoice choice;
             try {
                 choice = agent.decide(new AgentRequest(session.key(), !sessionStarted && fresh, kind, prompt, set.actions(),
@@ -1732,7 +1734,12 @@ public class PlayerControllerLlm extends AnsweringController {
             } catch (ContextOverflowException e) {
                 if (compact) {
                     Logger.warn("LLM player {}: even a compact prompt does not fit the model's context ({})", player.getName(), e.getMessage());
-                    return null;
+                    final AgentChoice resolved = askThePerson("Even a shortened prompt does not fit the model's context window.",
+                            headline, set, minPicks, maxPicks, validator);
+                    if (resolved != RETRY) {
+                        return resolved;
+                    }
+                    continue;
                 }
                 Logger.info("LLM player {}: context window overflow ({}); restarting the session with a compact prompt", player.getName(), e.getMessage());
                 stats.contextRestarts.incrementAndGet();
@@ -1745,29 +1752,114 @@ public class PlayerControllerLlm extends AnsweringController {
                 prompt = prompts.full(player, kind, set, ctx.memory(), session, headline, true);
                 continue;
             } catch (RuntimeException | StackOverflowError e) {
-                Logger.warn(e, "LLM player {}: agent failed on a {} decision", player.getName(), kind);
+                Logger.warn(e, "LLM player {}: agent failed on a {} decision (try {} of {})", player.getName(), kind,
+                        failures + 1, cfg.failureRetries + 1);
                 if (!sessionStarted) {
                     session.rollback(); // the model never saw this prompt: the next one must carry the full context again
                 }
-                return null;
-            }
-            sessionStarted = true;
-            if (choice == null) {
-                invalid++;
-                prompt = prompts.retry("No answer was given.", set);
-                stats.invalidAnswers.incrementAndGet();
+                failures++;
+                if (failures <= cfg.failureRetries) {
+                    if (!backOff(failures)) {
+                        return null; // interrupted: the game is being stopped
+                    }
+                    continue;
+                }
+                final AgentChoice resolved = askThePerson("The model failed " + failures + " times in a row (last error: "
+                        + e.getMessage() + ").", headline, set, minPicks, maxPicks, validator);
+                if (resolved != RETRY) {
+                    return resolved;
+                }
+                failures = 0;
                 continue;
             }
-            final String problem = validator.apply(choice);
-            if (problem == null) {
-                return choice;
+            sessionStarted = true;
+            failures = 0;
+            if (choice == null) {
+                problem = "No answer was given.";
+            } else {
+                problem = validator.apply(choice);
+                if (problem == null) {
+                    return choice;
+                }
             }
             invalid++;
             stats.invalidAnswers.incrementAndGet();
             Logger.info("LLM player {}: answer refused: {}", player.getName(), problem);
+            if (invalid > cfg.maxRetries) {
+                final AgentChoice resolved = askThePerson("The model's answers kept breaking the rules (last: " + problem + ")",
+                        headline, set, minPicks, maxPicks, validator);
+                if (resolved != RETRY) {
+                    return resolved;
+                }
+                invalid = 0;
+            }
             prompt = prompts.retry(problem, set);
         }
-        return null;
+    }
+
+    /** Marks "try the model again" in {@link #askThePerson}; never returned from {@link #consult}. */
+    private static final AgentChoice RETRY = new AgentChoice(List.of(), "retry");
+
+    /**
+     * Waits before try {@code failures + 1}: {@link LlmPlayerConfig#retryBaseDelayMs} doubled for each failure so far,
+     * at most {@link LlmPlayerConfig#retryMaxDelayMs}. Returns false if the wait was interrupted.
+     */
+    private boolean backOff(int failures) {
+        final long wait = Math.min(cfg.retryMaxDelayMs, cfg.retryBaseDelayMs << Math.min(failures - 1, 30));
+        if (wait <= 0) {
+            return true;
+        }
+        try {
+            Thread.sleep(wait);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /**
+     * The model could not decide: the person running the game is asked whether to try the model again, decide this
+     * one themselves, use the fixed default, or concede.
+     *
+     * @return {@link #RETRY}, the person's own (valid) choice, or null for the default (also after a concession)
+     */
+    private AgentChoice askThePerson(String problem, String question, ActionSet set, int minPicks, int maxPicks,
+                                     Function<AgentChoice, String> validator) {
+        final FailureResolver resolver = cfg.resolver();
+        while (true) {
+            final FailureResolver.Resolution r;
+            try {
+                r = resolver.resolve(player.getName(), problem, question, set.actions(), minPicks, maxPicks);
+            } catch (RuntimeException e) {
+                Logger.warn(e, "LLM player {}: could not ask what to do; using the default", player.getName());
+                return null;
+            }
+            switch (r.choice()) {
+                case RETRY -> {
+                    return RETRY;
+                }
+                case PICK -> {
+                    final AgentChoice own = new AgentChoice(r.picks(), "decided by the person running the game");
+                    final String bad = validator.apply(own);
+                    if (bad == null) {
+                        stats.decidedByPerson.incrementAndGet();
+                        return own;
+                    }
+                    problem = "That choice is not allowed: " + bad;
+                }
+                case CONCEDE -> {
+                    stats.conceded.incrementAndGet();
+                    if (!player.hasLost()) {
+                        player.concede();
+                    }
+                    return null;
+                }
+                default -> {
+                    return null;
+                }
+            }
+        }
     }
 
     /**
