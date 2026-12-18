@@ -6,6 +6,7 @@ import java.util.List;
 import org.tinylog.Logger;
 
 import forge.llm.agent.DecisionAgent;
+import forge.llm.agent.PlanRequest;
 import forge.llm.agent.SummaryRequest;
 
 /**
@@ -22,6 +23,9 @@ import forge.llm.agent.SummaryRequest;
  *       {@code instantSummary}; both summaries then go into the first prompt of the new turn.</li>
  * </ul>
  *
+ * The strategist's plans live here too: a game plan made once, at the first decision of the game, and a turn plan
+ * made at the start of each own turn and dropped when the turn ends. Both go into later prompts.
+ *
  * No game types in here: it deals in strings and the {@link DecisionAgent} so it can be tested in isolation.
  */
 public final class ContextManager {
@@ -37,17 +41,65 @@ public final class ContextManager {
     private SessionState current;
     private int summariesMade;
 
+    private String gamePlan = "";
+    private boolean gamePlanAsked;
+    private String turnPlan = "";
+    private int turnPlanTurn = -1;
+    private int plansMade;
+
     public ContextManager(String playerName, DecisionAgent agent) {
         this.playerName = playerName;
         this.agent = agent;
     }
 
     public Memory memory() {
-        return new Memory(previousTurnSummary, instantSummary);
+        return new Memory(previousTurnSummary, instantSummary, gamePlan, turnPlan);
     }
 
     public int summariesMade() {
         return summariesMade;
+    }
+
+    /** Plans the agent returned (empty answers and failures not counted). */
+    public int plansMade() {
+        return plansMade;
+    }
+
+    /** True until a game plan has been asked for (whatever the answer). */
+    public boolean needsGamePlan() {
+        return !gamePlanAsked;
+    }
+
+    /** True until a turn plan has been asked for in own turn {@code turn}. */
+    public boolean needsTurnPlan(int turn) {
+        return turnPlanTurn != turn;
+    }
+
+    /** Asks for the game plan (once per game). Returns it, or an empty string if the agent made none. */
+    public String makeGamePlan(int turn, String situation) {
+        gamePlanAsked = true;
+        gamePlan = askPlan(new PlanRequest(PlanRequest.Kind.GAME, playerName, turn, situation, ""));
+        return gamePlan;
+    }
+
+    /** Asks for the plan of own turn {@code turn}. Returns it, or an empty string if the agent made none. */
+    public String makeTurnPlan(int turn, String situation) {
+        turnPlanTurn = turn;
+        turnPlan = askPlan(new PlanRequest(PlanRequest.Kind.TURN, playerName, turn, situation, gamePlan));
+        return turnPlan;
+    }
+
+    private String askPlan(PlanRequest request) {
+        try {
+            final String plan = agent.plan(request);
+            if (plan != null && !plan.isBlank()) {
+                plansMade++;
+                return plan.trim();
+            }
+        } catch (RuntimeException e) {
+            Logger.warn(e, "the {} plan failed; playing on without it", request.kind());
+        }
+        return "";
     }
 
     /**
@@ -79,6 +131,7 @@ public final class ContextManager {
     public void onOwnTurnBegan() {
         closeCurrentSession();
         turnTranscript.clear();
+        turnPlan = "";
         if (instantTranscript.isEmpty()) {
             instantSummary = "";
             return;
@@ -90,6 +143,7 @@ public final class ContextManager {
     /** The player's turn is over: compress it into the memory for next time. */
     public void onOwnTurnEnded() {
         closeCurrentSession();
+        turnPlan = "";
         if (turnTranscript.isEmpty() && instantSummary.isEmpty()) {
             return; // nothing happened that is worth a model call; last turn's summary stays as it was
         }

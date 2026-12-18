@@ -24,6 +24,7 @@ public final class TierStats {
     /** Opponent stack items sent straight to the strategist. */
     public final AtomicLong stackResponses = new AtomicLong();
     public final AtomicLong summaries = new AtomicLong();
+    public final AtomicLong plans = new AtomicLong();
 
     private static Map<Tier, AtomicLong> counters() {
         final Map<Tier, AtomicLong> m = new EnumMap<>(Tier.class);
@@ -43,7 +44,8 @@ public final class TierStats {
         }
         sb.append("low confidence ").append(lowConfidence).append(", unexpressible ").append(unexpressible)
                 .append(", escalations ").append(escalations).append(", retries ").append(retries)
-                .append(", stack responses ").append(stackResponses).append(", summaries ").append(summaries);
+                .append(", stack responses ").append(stackResponses).append(", summaries ").append(summaries)
+                .append(", plans ").append(plans);
         return sb.toString();
     }
 }

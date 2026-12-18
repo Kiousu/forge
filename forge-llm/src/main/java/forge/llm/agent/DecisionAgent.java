@@ -14,6 +14,14 @@ public interface DecisionAgent {
     /** Compress transcript into a short memory. Callers fall back to a naive truncation if this throws. */
     String summarize(SummaryRequest request);
 
+    /**
+     * A plan for the game or the turn, as plain text, or an empty string if this agent makes none (the default).
+     * Callers treat a failure as "no plan".
+     */
+    default String plan(PlanRequest request) {
+        return "";
+    }
+
     /** The conversation with this key will not be used again; implementations may free resources. */
     default void endSession(String sessionKey) {
     }

@@ -57,6 +57,7 @@ public final class PromptBuilder {
                 .append(blankAs(memory.previousTurnSummary(), "(none - this is your first turn)")).append('\n');
         sb.append("## Your instant-speed activity during the opponents' turns since then (compressed)\n")
                 .append(blankAs(memory.instantSummary(), "(none)")).append('\n');
+        appendPlans(sb, memory);
 
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
         if (!compact) {
@@ -100,6 +101,7 @@ public final class PromptBuilder {
         }
         sb.append("\n# MEMORY\n").append(blankAs(memory.previousTurnSummary(), "(none)")).append('\n')
                 .append(blankAs(memory.instantSummary(), "")).append('\n');
+        appendPlans(sb, memory);
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
         sb.append("\n# RECENT EVENTS\n")
                 .append(MatchLogView.render(MatchLogView.since(game, 0), COMPACT_LOG_LINES)).append('\n');
@@ -112,6 +114,52 @@ public final class PromptBuilder {
         sb.append("\n# DECISION\n").append(headline).append("\n\n");
         appendOptions(sb, set);
         return sb.toString();
+    }
+
+    /**
+     * The situation a plan is made from: the game, memory, decklist, what is left in the library, recent events and
+     * the board with its card text - the snapshot without a decision. Touches no session state.
+     */
+    public String situation(Player me, Memory memory) {
+        final Game game = me.getGame();
+        final StringBuilder sb = new StringBuilder();
+        sb.append("# GAME\n");
+        sb.append("You are ").append(me.getName()).append(". Format: ").append(CommanderSummary.formatName(game)).append(". ");
+        sb.append("Opponents: ").append(String.join(", ", me.getOpponents().stream().map(Player::getName).toList())).append(".\n");
+        sb.append("Turn ").append(game.getPhaseHandler().getTurn()).append(", ")
+                .append(game.getPhaseHandler().isPlayerTurn(me) ? "your turn" : game.getPhaseHandler().getPlayerTurn().getName() + "'s turn")
+                .append(".\n");
+        if (CommanderSummary.isCommanderGame(game)) {
+            sb.append(CommanderSummary.rulesReminder(game)).append('\n');
+        }
+        sb.append("\n# MEMORY\n").append(blankAs(memory.previousTurnSummary(), "(none)")).append('\n')
+                .append(blankAs(memory.instantSummary(), "")).append('\n');
+        sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
+        sb.append("\n## Cards still in your library\n").append(DeckSummary.libraryComposition(me)).append('\n');
+        sb.append("\n# RECENT EVENTS\n")
+                .append(MatchLogView.render(MatchLogView.since(game, 0), COMPACT_LOG_LINES)).append('\n');
+        final GameStateRenderer.Rendered rendered = renderer.render(me);
+        sb.append("\n# CURRENT STATE\n").append(rendered.board()).append('\n');
+        final String reference = renderer.cardReference(rendered.mentioned(), new java.util.HashSet<>());
+        if (!reference.isEmpty()) {
+            sb.append("\n## Card text\n").append(reference).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** The plan a strategist just made, put in front of the next prompt of an open session. */
+    public String planNotice(String turnPlan) {
+        return "# YOUR PLAN FOR THIS TURN (made just now by your strategist)\n" + turnPlan.trim() + "\n\n";
+    }
+
+    private static void appendPlans(StringBuilder sb, Memory memory) {
+        if (!memory.gamePlan().isBlank()) {
+            sb.append("## Game plan (from your strategist; follow it unless the board has changed)\n")
+                    .append(memory.gamePlan().trim()).append('\n');
+        }
+        if (!memory.turnPlan().isBlank()) {
+            sb.append("## Plan for this turn (from your strategist)\n").append(memory.turnPlan().trim()).append('\n');
+        }
     }
 
     /** A short reminder appended on retry when the previous answer was rejected. */

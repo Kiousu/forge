@@ -19,6 +19,7 @@ import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
 import forge.llm.agent.DecisionKind;
 import forge.llm.agent.ModelAgent;
+import forge.llm.agent.PlanRequest;
 import forge.llm.agent.SummaryRequest;
 import forge.llm.prompt.SystemPrompt;
 
@@ -45,6 +46,8 @@ public final class TieredAgent implements ModelAgent {
             says for a choice), and "reason" gives your reason in one sentence. The reason is saved as your memory.
             Some prompts begin with earlier decisions of this session that another model answered; read them as
             what happened.
+            The memory may hold a game plan and a plan for this turn, written by the strategist. Follow them
+            unless the board has changed in a way they did not expect; then play what the position needs.
             """;
 
     static final String REVIEWER_RULES = """
@@ -68,6 +71,25 @@ public final class TieredAgent implements ModelAgent {
             the reasons. Compress them into at most 120 words of plain text that the player can read at the start
             of a later turn: the plan being followed, what the opponent has and seems to be doing, cards being
             held back and why, and anything to remember. Reply with the summary only - no actions, no preamble.
+            """;
+
+    static final String GAME_PLAN_INSTRUCTIONS = """
+            You are the strategist of a Magic: The Gathering player, at the start of a game. Read the decklist, the
+            opening position and what is known about the opponents, then write the game plan that faster models will
+            follow for routine decisions. Cover: what this deck is trying to do and how it wins; whether to be the
+            beatdown or the control in this matchup; which cards matter most and should be protected, held or
+            saved for a key moment; what the opponents are likely to do and which of their threats must be answered;
+            how to use the mana in the early turns. Be concrete: name cards. At most 150 words of plain text, no
+            headings, no preamble.
+            """;
+
+    static final String TURN_PLAN_INSTRUCTIONS = """
+            You are the strategist of a Magic: The Gathering player, at the start of the player's main phase. Read
+            the game plan, the memory and the board, then write the plan for this turn that faster models will follow
+            for each decision in it: the land to play, the spells and abilities to use and in what order, what to
+            attack with and at whom, what mana or cards to hold back for the opponents' turns and why, and what
+            would make you change the plan. Be concrete: name cards and players. At most 100 words of plain text, no
+            headings, no preamble.
             """;
 
     /** What the Claude tiers of one session have not seen yet. */
@@ -313,6 +335,32 @@ public final class TieredAgent implements ModelAgent {
         count(Tier.REVIEWER, reviewer);
         stats.summaries.incrementAndGet();
         return out;
+    }
+
+    /** Plans come from the strategist, with no session history: each is made from a self-contained situation. */
+    @Override
+    public String plan(PlanRequest request) {
+        final StringBuilder prompt = new StringBuilder();
+        if (request.kind() == PlanRequest.Kind.TURN) {
+            prompt.append("# GAME PLAN\n").append(blankAs(request.priorPlan(), "(none)")).append("\n\n");
+        }
+        prompt.append(request.situation() == null ? "" : request.situation());
+        prompt.append(request.kind() == PlanRequest.Kind.GAME ? "\n\nWrite the game plan." : "\n\nWrite the plan for turn " + request.turn() + ".");
+        final String instructions = request.kind() == PlanRequest.Kind.GAME ? GAME_PLAN_INSTRUCTIONS : TURN_PLAN_INSTRUCTIONS;
+        final String out;
+        try {
+            out = strategist.complete(instructions, prompt.toString(), settings.timeout(Tier.STRATEGIST));
+        } catch (RuntimeException e) {
+            stats.failures.get(Tier.STRATEGIST).incrementAndGet();
+            throw e;
+        }
+        count(Tier.STRATEGIST, strategist);
+        stats.plans.incrementAndGet();
+        return out;
+    }
+
+    private static String blankAs(String s, String fallback) {
+        return s == null || s.isBlank() ? fallback : s;
     }
 
     @Override

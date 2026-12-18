@@ -22,6 +22,7 @@ import forge.game.combat.CombatUtil;
 import forge.game.event.GameEventTurnBegan;
 import forge.game.event.GameEventTurnEnded;
 import forge.game.phase.PhaseHandler;
+import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
@@ -560,13 +561,14 @@ public class PlayerControllerLlm extends PlayerControllerAi {
         final boolean ownTurn = ph.isPlayerTurn(player);
         final String sessionKey = player.getName() + "-T" + ph.getTurn() + (ownTurn ? "-own" : "-resp");
         SessionState session = ctx.session(sessionKey);
+        final String newTurnPlan = makePlans(ph, ownTurn);
 
         boolean compact = false;
         boolean fresh = session.isNew();
         session.checkpoint();
         String prompt = fresh
                 ? prompts.full(player, kind, set, ctx.memory(), session, headline, false)
-                : prompts.delta(player, kind, set, session, headline);
+                : (newTurnPlan.isEmpty() ? "" : prompts.planNotice(newTurnPlan)) + prompts.delta(player, kind, set, session, headline);
 
         consultationsThisTurn++;
         stats.consultations.incrementAndGet();
@@ -617,6 +619,32 @@ public class PlayerControllerLlm extends PlayerControllerAi {
             prompt = prompts.retry(problem, set);
         }
         return null;
+    }
+
+    /**
+     * Asks for the game plan at the first decision of the game and for the turn plan at the first decision of an own
+     * turn from the first main phase on (so the plan sees the card drawn). A plan made in the middle of an open
+     * session is returned, so the next prompt of that session can carry it; otherwise the full prompt does.
+     */
+    private String makePlans(PhaseHandler ph, boolean ownTurn) {
+        if (!cfg.plans) {
+            return "";
+        }
+        if (ctx.needsGamePlan()) {
+            final String plan = ctx.makeGamePlan(ph.getTurn(), prompts.situation(player, ctx.memory()));
+            if (!plan.isEmpty()) {
+                stats.plans.incrementAndGet();
+            }
+        }
+        final PhaseType phase = ph.getPhase();
+        if (ownTurn && phase != null && !phase.isBefore(PhaseType.MAIN1) && ctx.needsTurnPlan(ph.getTurn())) {
+            final String plan = ctx.makeTurnPlan(ph.getTurn(), prompts.situation(player, ctx.memory()));
+            if (!plan.isEmpty()) {
+                stats.plans.incrementAndGet();
+                return plan;
+            }
+        }
+        return "";
     }
 
     private DecisionContext decisionContext(DecisionKind kind, ActionSet set, String headline, PhaseHandler ph, boolean ownTurn) {

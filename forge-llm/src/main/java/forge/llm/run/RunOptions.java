@@ -197,6 +197,9 @@ public final class RunOptions {
             config.maxConsultationsPerTurn = Integer.parseInt(opts.get("max-consultations"));
         }
         config.maxRetries = getInt("max-retries", config.maxRetries);
+        if (opts.containsKey("plans")) {
+            config.plans = !"off".equalsIgnoreCase(opts.get("plans")) && !"false".equalsIgnoreCase(opts.get("plans"));
+        }
         if (opts.containsKey("wait-for-model") && !"false".equalsIgnoreCase(opts.get("wait-for-model"))) {
             config.decisionTimeoutSeconds = 0; // the models set no deadlines, so neither does the controller
         }

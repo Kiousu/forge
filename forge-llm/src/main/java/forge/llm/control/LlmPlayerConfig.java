@@ -39,6 +39,12 @@ public final class LlmPlayerConfig {
     /** On the player's own turn, steps in which the agent is consulted when it has a legal action. Default: all. */
     public Set<PhaseType> ownTurnWindows = EnumSet.allOf(PhaseType.class);
 
+    /**
+     * Ask the agent for a game plan at the first decision and a turn plan at the first main-phase decision of each
+     * own turn. Agents that make no plans (the stubs) answer with nothing, at no cost.
+     */
+    public boolean plans = true;
+
     /** Longest match log (in lines) shown in a full prompt; 0 = unlimited. */
     public int maxLogLines = 0;
 

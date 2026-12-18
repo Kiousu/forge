@@ -50,6 +50,21 @@ public final class RecordingAgent implements DecisionAgent {
     }
 
     @Override
+    public String plan(PlanRequest request) {
+        write("\n======== PLAN " + request.kind() + " (" + request.playerName() + ", turn " + request.turn() + ") ========\n"
+                + request.situation() + "\n");
+        final String plan;
+        try {
+            plan = delegate.plan(request);
+        } catch (RuntimeException e) {
+            write("-------- AGENT ERROR: " + e + "\n");
+            throw e;
+        }
+        write("-------- PLAN:\n" + plan + "\n");
+        return plan;
+    }
+
+    @Override
     public void endSession(String sessionKey) {
         write("======== END SESSION " + sessionKey + " ========\n");
         delegate.endSession(sessionKey);

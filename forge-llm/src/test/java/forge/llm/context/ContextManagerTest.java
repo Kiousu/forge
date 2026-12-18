@@ -1,6 +1,7 @@
 package forge.llm.context;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotSame;
 import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertTrue;
@@ -14,6 +15,7 @@ import org.testng.annotations.Test;
 import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
 import forge.llm.agent.DecisionAgent;
+import forge.llm.agent.PlanRequest;
 import forge.llm.agent.SummaryRequest;
 
 public class ContextManagerTest {
@@ -23,6 +25,17 @@ public class ContextManagerTest {
         final List<SummaryRequest> summaries = new ArrayList<>();
         final List<String> endedSessions = new ArrayList<>();
         boolean failSummaries;
+        final List<PlanRequest> plans = new ArrayList<>();
+        boolean failPlans;
+
+        @Override
+        public String plan(PlanRequest request) {
+            plans.add(request);
+            if (failPlans) {
+                throw new IllegalStateException("strategist unavailable");
+            }
+            return " P(" + request.kind() + "@" + request.turn() + ") ";
+        }
 
         @Override
         public AgentChoice decide(AgentRequest request) {
@@ -125,5 +138,41 @@ public class ContextManagerTest {
         ctx.record(true, "T1 Main: Play land");
         ctx.onOwnTurnEnded();
         assertTrue(ctx.memory().previousTurnSummary().contains("Play land"));
+    }
+
+    @Test
+    public void theGamePlanIsAskedForOnceAndKeptAllGame() {
+        assertTrue(ctx.needsGamePlan());
+        assertEquals(ctx.makeGamePlan(1, "situation"), "P(GAME@1)");
+        assertFalse(ctx.needsGamePlan());
+        ctx.onOwnTurnBegan();
+        ctx.onOwnTurnEnded();
+        assertEquals(ctx.memory().gamePlan(), "P(GAME@1)");
+        assertEquals(agent.plans.size(), 1);
+        assertEquals(ctx.plansMade(), 1);
+    }
+
+    @Test
+    public void aTurnPlanCarriesTheGamePlanAndEndsWithItsTurn() {
+        ctx.makeGamePlan(1, "situation");
+        ctx.onOwnTurnBegan();
+        assertTrue(ctx.needsTurnPlan(3));
+        ctx.makeTurnPlan(3, "board");
+        assertFalse(ctx.needsTurnPlan(3));
+        assertEquals(ctx.memory().turnPlan(), "P(TURN@3)");
+        assertEquals(agent.plans.get(1).priorPlan(), "P(GAME@1)", "the turn plan is made with the game plan in view");
+        ctx.onOwnTurnEnded();
+        assertEquals(ctx.memory().turnPlan(), "", "a turn plan is dropped when its turn ends");
+        assertTrue(ctx.needsTurnPlan(5));
+    }
+
+    @Test
+    public void aFailedPlanIsNoPlanAndIsNotAskedForAgainThatTurn() {
+        agent.failPlans = true;
+        assertEquals(ctx.makeGamePlan(1, "situation"), "");
+        assertFalse(ctx.needsGamePlan(), "a failed game plan is not retried at every decision");
+        assertEquals(ctx.makeTurnPlan(1, "board"), "");
+        assertFalse(ctx.needsTurnPlan(1));
+        assertEquals(ctx.plansMade(), 0);
     }
 }

@@ -23,6 +23,7 @@ import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
 import forge.llm.agent.DecisionAgent;
 import forge.llm.agent.DecisionKind;
+import forge.llm.agent.PlanRequest;
 import forge.llm.agent.SummaryRequest;
 import forge.llm.agent.stub.PassOnlyStubAgent;
 import forge.llm.control.LlmPlayerConfig;
@@ -170,6 +171,18 @@ public class LlmGameIntegrationTest {
         assertTrue(sawMemoryInNewSession, "the compressed previous turn must be passed into later turns");
         assertTrue(agent.summaryRequests.stream().anyMatch(s -> s.kind() == SummaryRequest.Kind.TURN), "turn summaries");
         assertTrue(agent.endedSessions.size() >= newSessions - 1, "sessions are closed when their turn ends");
+
+        // plans: one game plan, then one turn plan per own turn that reached a decision in a main phase or later
+        assertEquals(agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.GAME).count(), 1L);
+        assertEquals(agent.planRequests.get(0).kind(), PlanRequest.Kind.GAME, "the game plan comes first");
+        assertTrue(agent.planRequests.get(0).situation().contains("# YOUR DECK"), "a plan sees the deck");
+        final List<PlanRequest> turnPlans = agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.TURN).toList();
+        assertFalse(turnPlans.isEmpty(), "expected turn plans");
+        assertEquals(turnPlans.stream().map(PlanRequest::turn).distinct().count(), (long) turnPlans.size(), "one turn plan per turn");
+        assertTrue(turnPlans.stream().allMatch(r -> r.priorPlan().startsWith("PLAN-GAME")), "turn plans see the game plan");
+        assertTrue(agent.requests.stream().anyMatch(r -> r.prompt().contains("PLAN-GAME")), "prompts carry the game plan");
+        assertTrue(agent.requests.stream().anyMatch(r -> r.prompt().contains("PLAN-TURN")), "prompts carry the turn plan");
+        assertTrue(agent.snapshots.stream().anyMatch(s -> s.contains("PLAN-GAME")), "snapshots (what Jev reads) carry the game plan");
     }
 
     @Test

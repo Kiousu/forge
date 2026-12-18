@@ -129,6 +129,15 @@ Add `--transcript out/` to read afterwards what each LLM seat was shown and what
 touch Forge's own lobby or any Forge source: it starts the desktop application the way `forge.view.Main` does and hands
 a ready-made table to Forge's `HostedMatch`.
 
+## Plans
+
+The strategist (Opus) writes a **game plan** at the seat's first decision of the game and a **turn plan** at the
+first decision of each own turn from the first main phase on, so the plan sees the card drawn. Each is made from a
+self-contained view of the game: the decklist, what is left in the library, memory, recent events and the board.
+Both go into every later prompt and into the state Jev reads, and the reviewer is told to follow them unless the
+board has changed. That costs one Opus call per game plus one per own turn. `--plans off` (or `plans = off` in
+`llm.properties`) turns them off. A plan that fails is skipped, and play goes on without it.
+
 ## The LLM seat in Forge's lobby
 
 `llm forge` starts Forge as usual, with this module on the classpath. Each seat in the Constructed lobby then has an

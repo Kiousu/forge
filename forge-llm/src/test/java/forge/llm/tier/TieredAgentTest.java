@@ -26,6 +26,7 @@ import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
 import forge.llm.agent.DecisionContext;
 import forge.llm.agent.DecisionKind;
+import forge.llm.agent.PlanRequest;
 import forge.llm.agent.SummaryRequest;
 
 public class TieredAgentTest {
@@ -290,6 +291,27 @@ public class TieredAgentTest {
         final JsonObject body = anthropicBodies(HAIKU).get(0);
         assertNull(body.getAsJsonObject("output_config").get("format"));
         assertTrue(lastUserText(body).contains("Earlier summary"));
+    }
+
+    @Test
+    public void plansAreWrittenByTheStrategistAsPlainText() {
+        opusAnswers.add("Ramp with Cultivate, hold the wrath for their third creature.");
+        opusAnswers.add("Play the Forest, cast Cultivate, keep two up.");
+        final TieredAgent agent = agent(true);
+        final String game = agent.plan(new PlanRequest(PlanRequest.Kind.GAME, "Claude", 1, "# YOUR DECK\nForest", ""));
+        assertEquals(game, "Ramp with Cultivate, hold the wrath for their third creature.");
+        final String turn = agent.plan(new PlanRequest(PlanRequest.Kind.TURN, "Claude", 3, "# CURRENT STATE\nboard", game));
+        assertEquals(turn, "Play the Forest, cast Cultivate, keep two up.");
+
+        final JsonObject first = anthropicBodies(OPUS).get(0);
+        assertNull(first.getAsJsonObject("output_config").get("format"), "a plan is plain text, not a JSON answer");
+        assertEquals(first.getAsJsonObject("output_config").get("effort").getAsString(), "high");
+        assertTrue(lastUserText(first).contains("Write the game plan."));
+        final String second = lastUserText(anthropicBodies(OPUS).get(1));
+        assertTrue(second.startsWith("# GAME PLAN\nRamp with Cultivate"), "the turn plan is made with the game plan in view");
+        assertTrue(second.contains("Write the plan for turn 3."));
+        assertEquals(anthropicBodies(HAIKU).size(), 0, "plans never go to the reviewer");
+        assertEquals(agent.stats().plans.get(), 2L);
     }
 
     @Test
