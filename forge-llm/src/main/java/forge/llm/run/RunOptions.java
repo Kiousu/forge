@@ -170,6 +170,7 @@ public final class RunOptions {
         }
         if (s.jevApiKey == null || s.jevApiKey.isBlank()) {
             s.jevApiKey = opts.get("jev-api-key");
+            s.matchJevProviderToKey();
         }
         if (opts.containsKey("jev-provider")) {
             s.useJevProviderWithKey(TierSettings.JevProvider.parse(opts.get("jev-provider")));

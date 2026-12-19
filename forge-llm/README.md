@@ -106,6 +106,7 @@ or with `--jev off`, Haiku takes Jev's place.
 Jev through OpenRouter (an OpenRouter API key, no waitlist): `--jev-provider openrouter` (or `jev-provider = openrouter`
 in `llm.properties`) sends Jev's questions to `https://openrouter.ai/api/v1/systemone` with the model
 `typesafe/jev-1.14`; the key is `JEV_API_KEY`, or `OPENROUTER_API_KEY` if that is unset (or `jev-api-key` in the file).
+A Jev key that is itself an OpenRouter key (it starts with `sk-or-`) chooses OpenRouter without the option.
 OpenRouter reports what each call cost, and that figure replaces the estimate. `--jev-base-url`, `--jev-path` and
 `--jev-model` point Jev anywhere else.
 

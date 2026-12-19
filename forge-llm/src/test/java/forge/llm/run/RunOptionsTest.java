@@ -15,6 +15,17 @@ import forge.util.Localizer;
 
 public class RunOptionsTest {
 
+    /** A Jev key given in the settings file says where Jev is asked, as one from the environment does. */
+    @Test
+    public void anOpenRouterKeyInTheOptionsSendsJevThroughOpenRouterUnlessAProviderIsNamed() {
+        assertEquals(RunOptions.of(java.util.Map.of("jev-api-key", "sk-or-v1-0123")).tierSettings().jevBaseUrl,
+                "https://openrouter.ai/api");
+        assertEquals(RunOptions.of(java.util.Map.of("jev-api-key", "sk-or-v1-0123", "jev-provider", "aiml")).tierSettings().jevBaseUrl,
+                "https://api.aimlapi.com");
+        assertEquals(RunOptions.of(java.util.Map.of("jev-api-key", "ts-0123")).tierSettings().jevBaseUrl,
+                "https://api.typesafe.ai");
+    }
+
     /**
      * A game in which every decision waits for a model takes far longer than one played by a stub: a limit set for
      * the stubs would stop it halfway and score it as a draw.

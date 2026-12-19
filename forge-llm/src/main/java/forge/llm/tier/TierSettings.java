@@ -11,7 +11,8 @@ import forge.llm.agent.DecisionKind;
  * threshold, per-tier deadlines and which tier each kind of decision goes to first.
  *
  * Keys come from settings or, if unset, from the environment: {@code ANTHROPIC_API_KEY} and {@code JEV_API_KEY}
- * (or {@code TYPESAFE_API_KEY}, or {@code OPENROUTER_API_KEY} for Jev through OpenRouter).
+ * (or {@code TYPESAFE_API_KEY}, or {@code OPENROUTER_API_KEY} for Jev through OpenRouter). A Jev key that is an
+ * OpenRouter key chooses OpenRouter by itself.
  */
 public final class TierSettings {
 
@@ -82,10 +83,27 @@ public final class TierSettings {
 
     /** Defaults, with the keys read from the environment. */
     public static TierSettings fromEnvironment() {
+        return from(System::getenv);
+    }
+
+    /** As {@link #fromEnvironment()}, with the environment given as a lookup by variable name. */
+    static TierSettings from(java.util.function.UnaryOperator<String> env) {
         final TierSettings s = new TierSettings();
-        s.anthropicApiKey = System.getenv("ANTHROPIC_API_KEY");
-        s.jevApiKey = firstNonBlank(System.getenv("JEV_API_KEY"), System.getenv("TYPESAFE_API_KEY"));
-        return s;
+        s.anthropicApiKey = env.apply("ANTHROPIC_API_KEY");
+        s.jevApiKey = firstNonBlank(env.apply("JEV_API_KEY"), env.apply("TYPESAFE_API_KEY"));
+        return s.matchJevProviderToKey();
+    }
+
+    /**
+     * An OpenRouter key (they start with "sk-or-") is rejected by TypeSafe's own service, so a Jev key of that kind
+     * sends Jev's questions to OpenRouter. Call it after the key is set and before a provider the person named is
+     * applied, which wins.
+     */
+    public TierSettings matchJevProviderToKey() {
+        if (jevApiKey != null && jevApiKey.trim().startsWith("sk-or-")) {
+            useJevProvider(JevProvider.OPENROUTER);
+        }
+        return this;
     }
 
     /** As {@link #useJevProvider}, and for OpenRouter the key from {@code OPENROUTER_API_KEY} when no Jev key is set. */
