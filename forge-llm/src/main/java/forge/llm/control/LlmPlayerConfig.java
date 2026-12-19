@@ -29,6 +29,9 @@ public final class LlmPlayerConfig {
      */
     public String onFailure = "ask";
 
+    /** Where every step and model call of the game is logged ({@link forge.llm.log.EventLog#OFF} for nowhere). */
+    public transient forge.llm.log.EventLog log = forge.llm.log.EventLog.OFF;
+
     /** Set by launchers that have a window to ask in; null means "work it out from {@link #onFailure}". */
     public transient FailureResolver resolver;
 

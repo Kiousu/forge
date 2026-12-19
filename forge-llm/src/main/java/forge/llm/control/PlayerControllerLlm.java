@@ -136,6 +136,7 @@ public class PlayerControllerLlm extends AnsweringController {
         this.ctx = new ContextManager(p.getName(), agent);
         this.prompts = new PromptBuilder(cfg.maxLogLines);
         game.subscribeToEvents(new TurnLifecycle());
+        cfg.log.beginGame(game);
     }
 
     public ContextManager context() {
@@ -146,6 +147,11 @@ public class PlayerControllerLlm extends AnsweringController {
 
     /** Reacts to turn boundaries to run the context-compression lifecycle. */
     public final class TurnLifecycle {
+        @Subscribe
+        public void onGameOutcome(forge.game.event.GameEventGameOutcome event) {
+            cfg.log.endGame(getGame());
+        }
+
         @Subscribe
         public void onTurnBegan(GameEventTurnBegan event) {
             consultationsThisTurn = 0;
@@ -179,6 +185,11 @@ public class PlayerControllerLlm extends AnsweringController {
         reportedSummaries = ctx.summariesMade();
     }
 
+    /** One entry in the game's event log, for this seat. */
+    private void log(String kind, Object... keyValues) {
+        cfg.log.write(kind, player.getName(), keyValues);
+    }
+
     private void guarded(String what, Runnable r) {
         try {
             r.run();
@@ -197,6 +208,7 @@ public class PlayerControllerLlm extends AnsweringController {
         } catch (RuntimeException | StackOverflowError e) {
             Logger.warn(e, "LLM player {}: the priority decision failed; passing", player.getName());
             stats.defaults.incrementAndGet();
+            log("default", "what", "priority", "answer", "pass", "error", String.valueOf(e));
             return null;
         }
     }
@@ -215,6 +227,7 @@ public class PlayerControllerLlm extends AnsweringController {
         final ActionSet set = priorityEnum.enumerate(player, excludedKeys());
         if (set.isEmpty()) {
             stats.autoPassedNoActions.incrementAndGet();
+            log("auto-pass", "reason", "nothing legal to do");
             return null;
         }
 
@@ -224,6 +237,7 @@ public class PlayerControllerLlm extends AnsweringController {
                 new PriorityGate.Situation(ownTurn, ph.getPhase(), stackEmpty, topMine, consultationsThisTurn), cfg);
         if (!verdict.consult()) {
             stats.autoPassedByGate.incrementAndGet();
+            log("auto-pass", "reason", verdict.reason(), "legalActions", set.actions().size() - 1);
             return null;
         }
 
@@ -233,6 +247,7 @@ public class PlayerControllerLlm extends AnsweringController {
         final AgentChoice choice = consult(DecisionKind.PRIORITY, set, headline, c -> validateSingle(set, c));
         if (choice == null) {
             stats.defaults.incrementAndGet();
+            log("default", "what", "priority", "answer", "pass");
             record(ownTurn, ph, "passed (no answer from the model)", "");
             return null;
         }
@@ -249,6 +264,7 @@ public class PlayerControllerLlm extends AnsweringController {
         Rules.resetChoices(sa); // targets/X may be left over from an earlier look at this long-lived object
         if (chosen.target() != null && !(sa.usesTargeting() && Rules.canTarget(sa, chosen.target()))) {
             Logger.warn("LLM player {}: '{}' can no longer target what was chosen", player.getName(), chosen.describe());
+            log("not-played", "action", chosen.describe(), "reason", "the chosen target is no longer legal");
             markFailed(chosen);
             return replans < MAX_REPLANS ? choosePriorityAction(replans + 1) : null;
         }
@@ -281,9 +297,11 @@ public class PlayerControllerLlm extends AnsweringController {
             chosenTarget = null;
         }
         if (wasPlayed(sa, chosen, before, stackBefore, landsBefore)) {
+            log("played", "action", chosen.describe());
             return true;
         }
         Logger.warn("LLM player {}: the engine did not play '{}'", player.getName(), chosen.describe());
+        log("not-played", "action", chosen.describe(), "reason", "the engine did not play it (a cost or target could not be completed, or a choice was declined)");
         sa.setSkip(false);
         markFailed(chosen);
         return false;
@@ -431,6 +449,7 @@ public class PlayerControllerLlm extends AnsweringController {
                 Logger.warn(e, "LLM player {}: the attack declaration failed; using the default", player.getName());
             }
             stats.defaults.incrementAndGet();
+            log("default", "what", "attacks", "answer", "no attack (or every creature that must attack)");
         }
         defaultAttacks(attacker, combat);
     }
@@ -514,6 +533,7 @@ public class PlayerControllerLlm extends AnsweringController {
                 Logger.warn(e, "LLM player {}: the block declaration failed; not blocking", player.getName());
             }
             stats.defaults.incrementAndGet();
+            log("default", "what", "blocks", "answer", "no blocks");
         }
         for (Card creature : defender.getCreaturesInPlay()) {
             combat.undoBlockingAssignment(creature); // the fixed default: no blocks
@@ -1244,7 +1264,7 @@ public class PlayerControllerLlm extends AnsweringController {
     public <R> R ask(String what, Supplier<R> modelAnswer, Supplier<R> defaultAnswer) {
         if (!onGameThread()) {
             stats.hypothetical.incrementAndGet();
-            return defaultAnswer.get();
+            return defaultAnswer.get(); // not a decision of this game: not logged, it would only add noise
         }
         try {
             final R answer = modelAnswer.get();
@@ -1256,7 +1276,9 @@ public class PlayerControllerLlm extends AnsweringController {
         }
         stats.defaults.incrementAndGet();
         Logger.info("LLM player {}: no answer about {}; the default was used", player.getName(), what);
-        return defaultAnswer.get();
+        final R answer = defaultAnswer.get();
+        log("default", "what", what, "answer", String.valueOf(answer));
+        return answer;
     }
 
     @Override
@@ -1749,6 +1771,10 @@ public class PlayerControllerLlm extends AnsweringController {
         consultationsThisTurn++;
         stats.consultations.incrementAndGet();
         final DecisionContext context = decisionContext(kind, set, headline, ph, ownTurn);
+        final List<String> optionLines = new ArrayList<>();
+        for (GameAction a : set.actions()) {
+            optionLines.add("[" + a.id() + "] " + a.describe());
+        }
 
         int invalid = 0;
         int failures = 0;
@@ -1756,6 +1782,10 @@ public class PlayerControllerLlm extends AnsweringController {
         while (true) {
             String problem = null;
             final AgentChoice choice;
+            log("request", "decision", kind.name(), "question", headline, "session", session.key(),
+                    "newSession", !sessionStarted && fresh, "attempt", invalid + failures + 1, "picks", minPicks + ".." + maxPicks,
+                    "options", String.join("\n", optionLines), "prompt", prompt);
+            final long askedAt = System.currentTimeMillis();
             try {
                 choice = agent.decide(new AgentRequest(session.key(), !sessionStarted && fresh, kind, prompt, set.actions(),
                         minPicks, maxPicks, context.retry(invalid)));
@@ -1770,6 +1800,7 @@ public class PlayerControllerLlm extends AnsweringController {
                     continue;
                 }
                 Logger.info("LLM player {}: context window overflow ({}); restarting the session with a compact prompt", player.getName(), e.getMessage());
+                log("context-overflow", "error", e.getMessage(), "action", "a new session with a shortened prompt");
                 stats.contextRestarts.incrementAndGet();
                 compact = true;
                 session = ctx.restartSession(sessionKey);
@@ -1786,6 +1817,9 @@ public class PlayerControllerLlm extends AnsweringController {
                     session.rollback(); // the model never saw this prompt: the next one must carry the full context again
                 }
                 failures++;
+                log("model-error", "error", String.valueOf(e), "failuresInARow", failures, "retriesLeft",
+                        Math.max(0, cfg.failureRetries - failures + 1), "waitMs", failures <= cfg.failureRetries ? backOffMillis(failures) : 0,
+                        "ms", System.currentTimeMillis() - askedAt);
                 if (failures <= cfg.failureRetries) {
                     if (!backOff(failures)) {
                         return null; // interrupted: the game is being stopped
@@ -1807,9 +1841,13 @@ public class PlayerControllerLlm extends AnsweringController {
             } else {
                 problem = validator.apply(choice);
                 if (problem == null) {
+                    log("answer", "ids", choice.actionIds(), "chosen", describeIds(set, choice.actionIds()),
+                            "reasoning", choice.reasoning(), "ms", System.currentTimeMillis() - askedAt);
                     return choice;
                 }
             }
+            log("refused", "ids", choice == null ? null : choice.actionIds(), "problem", problem,
+                    "reasoning", choice == null ? null : choice.reasoning(), "ms", System.currentTimeMillis() - askedAt);
             invalid++;
             stats.invalidAnswers.incrementAndGet();
             Logger.info("LLM player {}: answer refused: {}", player.getName(), problem);
@@ -1832,8 +1870,21 @@ public class PlayerControllerLlm extends AnsweringController {
      * Waits before try {@code failures + 1}: {@link LlmPlayerConfig#retryBaseDelayMs} doubled for each failure so far,
      * at most {@link LlmPlayerConfig#retryMaxDelayMs}. Returns false if the wait was interrupted.
      */
+    private long backOffMillis(int failures) {
+        return Math.min(cfg.retryMaxDelayMs, cfg.retryBaseDelayMs << Math.min(failures - 1, 30));
+    }
+
+    private static String describeIds(ActionSet set, List<Integer> ids) {
+        final List<String> out = new ArrayList<>();
+        for (int id : ids) {
+            final GameAction a = set.byId(id);
+            out.add(a == null ? "[" + id + "] ?" : "[" + id + "] " + a.describe());
+        }
+        return String.join("; ", out);
+    }
+
     private boolean backOff(int failures) {
-        final long wait = Math.min(cfg.retryMaxDelayMs, cfg.retryBaseDelayMs << Math.min(failures - 1, 30));
+        final long wait = backOffMillis(failures);
         if (wait <= 0) {
             return true;
         }
@@ -1857,8 +1908,11 @@ public class PlayerControllerLlm extends AnsweringController {
         final FailureResolver resolver = cfg.resolver();
         while (true) {
             final FailureResolver.Resolution r;
+            log("ask-person", "problem", problem, "question", question);
             try {
                 r = resolver.resolve(player.getName(), problem, question, set.actions(), minPicks, maxPicks);
+                log("person-answered", "choice", r.choice().name(), "ids", r.picks(),
+                        "chosen", r.choice() == FailureResolver.Choice.PICK ? describeIds(set, r.picks()) : null);
             } catch (RuntimeException e) {
                 Logger.warn(e, "LLM player {}: could not ask what to do; using the default", player.getName());
                 return null;

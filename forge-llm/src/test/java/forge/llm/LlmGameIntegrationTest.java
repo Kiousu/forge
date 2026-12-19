@@ -7,12 +7,20 @@ import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 import forge.GuiDesktop;
 import forge.deck.Deck;
@@ -32,6 +40,7 @@ import forge.llm.control.FailureResolver;
 import forge.llm.control.LlmPlayerConfig;
 import forge.llm.control.LlmStats;
 import forge.llm.control.LobbyPlayerLlm;
+import forge.llm.log.EventLog;
 import forge.llm.run.GameLauncher;
 import forge.model.FModel;
 import forge.player.GamePlayerUtil;
@@ -516,5 +525,58 @@ public class LlmGameIntegrationTest {
         String table = forge.llm.run.LlmCompare.table(results);
         assertTrue(table.contains("stub") && table.contains("passer") && table.contains("broken"), table);
         assertTrue(table.contains("not run"), table);
+    }
+
+    /**
+     * With a log folder set, each game gets a structured file and a readable one: Forge's own game events, every
+     * question the controller put to the agent and its answer, passes, plays and failed model calls, in order.
+     */
+    @Test
+    public void aGameLogRecordsTheGameTheQuestionsAndTheAnswersInOrder() throws IOException {
+        final AuditingAgent auditing = new AuditingAgent();
+        final AtomicInteger calls = new AtomicInteger();
+        final DecisionAgent flaky = new DecisionAgent() { // the first call fails twice, which the log should show
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                if (calls.incrementAndGet() <= 2) {
+                    throw new IllegalStateException("model unreachable");
+                }
+                return auditing.decide(request);
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return auditing.summarize(request);
+            }
+        };
+        final Path dir = Files.createTempDirectory("llm-log");
+        final EventLog log = EventLog.to(dir);
+        final LlmPlayerConfig cfg = testConfig();
+        cfg.log = log;
+        play(flaky, cfg, DECK_PAIRS[0], 7);
+        log.close();
+
+        final Path jsonl = log.folder().resolve("game-1.jsonl");
+        final Path text = log.folder().resolve("game-1.log");
+        assertTrue(Files.exists(jsonl), String.valueOf(log.folder()));
+        assertTrue(Files.size(text) > 0);
+        final List<String> lines = Files.readAllLines(jsonl, StandardCharsets.UTF_8);
+        final Set<String> kinds = new HashSet<>();
+        long lastSeq = 0;
+        for (String line : lines) {
+            final JsonObject e = JsonParser.parseString(line).getAsJsonObject();
+            assertEquals(e.get("seq").getAsLong(), lastSeq + 1, line);
+            lastSeq = e.get("seq").getAsLong();
+            kinds.add(e.get("kind").getAsString());
+            if ("request".equals(e.get("kind").getAsString())) {
+                assertTrue(e.has("prompt") && e.has("options") && e.has("decision"), line);
+                assertEquals(e.get("seat").getAsString(), "LLM");
+            }
+        }
+        for (String k : List.of("game-start", "game", "request", "answer", "model-error", "played", "auto-pass", "game-end")) {
+            assertTrue(kinds.contains(k), k + " missing from " + kinds);
+        }
+        assertTrue(lines.get(0).contains("\"game-start\""));
+        assertTrue(lines.get(lines.size() - 1).contains("\"game-end\""));
     }
 }

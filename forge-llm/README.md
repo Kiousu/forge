@@ -29,12 +29,13 @@ The stub agents (no model needed) drive the tests.
 | Package   | Role |
 |-----------|------|
 | `agent`   | The seam to the model: `DecisionAgent`, `AgentRequest/Choice`, `ChoiceParser` (text replies -> choice), `RecordingAgent` (transcript decorator), `TimeLimitedAgent` (bounds how long a model call may hold the game), `stub/*` (heuristic and pass-only stand-ins). |
-| `action`  | **Hard logic.** `PriorityActionEnumerator` / `CombatActionEnumerator` work out what the player can legally do right now - and, for things that look usable but are not, why not. `ActionExecutor` turns a chosen action into something the engine can play. |
+| `action`  | **Hard logic.** `PriorityActionEnumerator` / `CombatActionEnumerator` work out what the player can legally do right now - and, for things that look usable but are not, why not. The controller plays a chosen action through Forge's own `PlaySpellAbility`, the path a human click takes. |
 | `state`   | Renders the game from one player's point of view (own hand only, other zones public), the decklist, the deduced library composition, and the match log. |
 | `prompt`  | `PromptBuilder` + `SystemPrompt`: a full prompt for the first decision of a session, small delta prompts afterwards. |
 | `context` | `ContextManager`: the memory lifecycle (below). Pure strings + `DecisionAgent`, no game types. |
-| `control` | `PlayerControllerLlm` / `LobbyPlayerLlm` (the integration point), `PriorityGate` (when is the model worth waking), `LlmPlayerConfig`, `LlmStats`. |
-| `bridge`  | `AiBridge` - the only coupling to forge-ai internals. |
+| `control` | `PlayerControllerLlm` / `LobbyPlayerLlm` (the integration point), `AnsweringController` (the engine's other questions), `LlmCostDecision` (paying costs), `PriorityGate` (when is the model worth waking), the failure resolvers, `LlmPlayerConfig`, `LlmStats`. |
+| `bridge`  | `Rules` (rules questions the engine answers without any AI) and `ManaPlanner` (which mana sources can pay a cost). No forge-ai code decides anything. |
+| `log`     | `EventLog`: the per-game log written with `--log-dir` (below). |
 | `tier`    | `TieredAgent`: routes each decision between Jev (`JevClient`, `JevDecider`), Haiku and Opus (`ClaudeTier`), with `TierSettings` and `TierStats`. |
 | `lobby`   | `LlmSeatProvider`: the LLM seat in Forge's own lobby, set up from `llm.properties`. |
 | `run`     | `PlayVsLlm` (**play in the Forge GUI** against LLM opponents), `LlmMatchRunner` (headless games, modelled on `forge sim`), plus the shared `RunOptions`, `MatchSetup`, `DeckSource`, `Format`, `Seat`, `GameLauncher`. |
@@ -130,8 +131,32 @@ mvn -pl forge-llm -am test                          # unit + integration tests
 Options are shared by both (`forge.llm.run.RunOptions` documents them): `--format constructed|commander`,
 `--seats human,llm,ai,ai`, `--deck1 .. --deckN` (a .dck file, a name from your Forge deck library, or `random`),
 `--agent tiered|heuristic|pass`, `--seed`, `--transcript <dir>` (every prompt the model saw and every answer),
+`--log-dir <dir>` (a full log of each game, below),
 `--retries N`, `--retry-delay <ms>`, `--on-failure ask|default|concede` (what happens when the model cannot decide, below). Seats without a deck get a random deck that ships with Forge
 (the 180 commander precons for Commander).
+
+## The game log: `--log-dir`
+
+`--log-dir logs/` (or `log-dir = ...` in `llm.properties` for the lobby seat) writes a full record of every game, so
+you can follow how the model played a turn. Each run gets a folder `logs/<date>-<time>/` with two files per game:
+`game-N.jsonl`, one JSON object per line, and `game-N.log`, the same entries as readable text. `llm compare` writes
+one folder per variant. Entries are numbered and in the order they happened; each carries the turn, the phase, whose
+turn it is and, where it belongs to a seat, the seat:
+
+| Kind | What it records |
+|------|-----------------|
+| `game` | Forge's own game log: spells, abilities, combat, damage, life, phases. |
+| `request` | A question put to the agent: the decision type, the question, the numbered options, how many to pick, the attempt number and the full prompt. |
+| `answer` / `refused` | The agent's pick (ids and the options they mean), its reasoning and how long it took; a refused answer says what was wrong with it. |
+| `played` / `not-played` | Whether the chosen spell or ability really went on the stack. |
+| `auto-pass` | Priority passed without asking the model, and why (nothing legal, or the gate's reason). |
+| `model-call` | One call to one model (tiered agent): tier, model, milliseconds, tokens in and out, cache reads and writes, cost, and what it was shown. For Jev also its confidence and whether its answer stood or went to the reviewer; for the reviewer and strategist their answer, reason and any escalation; plans and summaries with their text. |
+| `model-error` | A failed model call: the error, how many in a row, the retries left and the wait before the next. |
+| `default` | A decision made by the fixed rules-legal default instead of the model. |
+| `ask-person` / `person-answered` | The model kept failing and you were asked what to do, and your answer. |
+| `players`, `game-start`, `game-end` | The seats, and the outcome. |
+
+The log holds the full prompts, so a long Commander game runs to megabytes. It never holds API keys.
 
 ## Playing a game against the LLM yourself (Commander or Constructed)
 
@@ -225,6 +250,7 @@ jev-api-key = ...
 # strategist-effort = max
 # first-tier = attack=reviewer,block=reviewer
 # wait-for-model = true
+# log-dir = C:/forge-llm-logs
 ```
 
 If the seat cannot start (no Anthropic key, a bad setting), Forge says why and the match does not start.

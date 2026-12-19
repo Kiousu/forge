@@ -83,7 +83,11 @@ public final class LlmCompare {
 
         final List<Result> results = new ArrayList<>();
         for (Map.Entry<String, Map<String, String>> v : variants(options.get("variants", DEFAULT_VARIANTS)).entrySet()) {
-            results.add(playVariant(v.getKey(), options.with(v.getValue()), format, seats, games, seed, timeoutSec));
+            final Map<String, String> overrides = new java.util.LinkedHashMap<>(v.getValue());
+            if (options.has("log-dir")) { // each variant gets its own folder of game logs
+                overrides.put("log-dir", java.nio.file.Path.of(options.get("log-dir"), v.getKey()).toString());
+            }
+            results.add(playVariant(v.getKey(), options.with(overrides), format, seats, games, seed, timeoutSec));
         }
         return results;
     }
@@ -130,6 +134,11 @@ public final class LlmCompare {
                 } catch (Exception ignored) {
                     // closing a client: nothing to do about a failure
                 }
+            }
+            final forge.llm.log.EventLog eventLog = options.eventLog();
+            if (eventLog.isOn()) {
+                eventLog.close();
+                System.out.println(name + " game logs: " + eventLog.folder());
             }
         }
     }

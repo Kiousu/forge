@@ -21,7 +21,7 @@ import forge.util.MyRandom;
  *
  * <pre>
  * Usage: LlmMatchRunner [--format constructed|commander] [--seats llm,ai,ai,ai] [--deck1 &lt;file|name|random&gt; ... --deckN ...]
- *          [--games N] [--seed S] [--timeout &lt;seconds per game&gt;] [--transcript &lt;dir&gt;] [--log]
+ *          [--games N] [--seed S] [--timeout &lt;seconds per game&gt;] [--transcript &lt;dir&gt;] [--log] [--log-dir &lt;dir&gt;]
  *          [--agent heuristic|pass|tiered] [--opponent llm]   (the latter is shorthand for --seats llm,llm)
  *          plus the agent options listed in {@link RunOptions}
  * </pre>
@@ -95,6 +95,11 @@ public final class LlmMatchRunner {
         } finally {
             if (baseAgent instanceof AutoCloseable closeable) {
                 closeable.close();
+            }
+            final forge.llm.log.EventLog eventLog = options.eventLog();
+            if (eventLog.isOn()) {
+                eventLog.close();
+                System.out.println("Game log: " + eventLog.folder());
             }
             System.out.flush();
         }

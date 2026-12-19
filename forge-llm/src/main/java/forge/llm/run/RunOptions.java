@@ -18,6 +18,7 @@ import forge.llm.agent.RecordingAgent;
 import forge.llm.agent.stub.HeuristicStubAgent;
 import forge.llm.agent.stub.PassOnlyStubAgent;
 import forge.llm.control.LlmPlayerConfig;
+import forge.llm.log.EventLog;
 import forge.llm.tier.Tier;
 import forge.llm.tier.TierSettings;
 import forge.llm.tier.TieredAgent;
@@ -28,7 +29,7 @@ import forge.llm.tier.TieredAgent;
  *
  * <pre>
  * Game:    --format constructed|commander        --seats llm,ai,ai,...   --deck1 .. --deckN (file or library name or "random")
- *          --seed S   --transcript &lt;dir&gt;
+ *          --seed S   --transcript &lt;dir&gt;   --log-dir &lt;dir&gt; (a full log of each game: game events, every step, every model call)
  * Agent:   --agent tiered|heuristic|pass         --decision-timeout &lt;s&gt;   --max-log-lines N   --max-consultations N
  *          --max-retries N   --retries N (failed model calls, default 10)   --retry-delay &lt;ms&gt; (first wait, doubling)
  *          --on-failure ask|default|concede (after the retries: ask the person running the game, by default)
@@ -138,7 +139,11 @@ public final class RunOptions {
         return switch (agentKind()) {
             case "pass" -> new PassOnlyStubAgent();
             case "heuristic" -> new HeuristicStubAgent();
-            case "tiered" -> TieredAgent.create(tierSettings());
+            case "tiered" -> {
+                final TieredAgent tiered = TieredAgent.create(tierSettings());
+                tiered.log(eventLog());
+                yield tiered;
+            }
             default -> throw new IllegalArgumentException("unknown agent '" + agentKind() + "' (tiered|heuristic|pass)");
         };
     }
@@ -204,6 +209,18 @@ public final class RunOptions {
         return new RecordingAgent(base, Files.newBufferedWriter(dir.resolve(tag + ".txt"), StandardCharsets.UTF_8), header);
     }
 
+    /** The game log for {@code --log-dir} (shared by every seat naming that directory), or {@link EventLog#OFF}. */
+    public EventLog eventLog() {
+        if (!has("log-dir")) {
+            return EventLog.OFF;
+        }
+        try {
+            return EventLog.to(Path.of(get("log-dir")));
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException("cannot create the log folder in " + get("log-dir"), e);
+        }
+    }
+
     public LlmPlayerConfig playerConfig() {
         final LlmPlayerConfig config = new LlmPlayerConfig();
         if (opts.containsKey("decision-timeout")) {
@@ -233,6 +250,7 @@ public final class RunOptions {
         if (opts.containsKey("wait-for-model") && !"false".equalsIgnoreCase(opts.get("wait-for-model"))) {
             config.decisionTimeoutSeconds = 0; // the models set no deadlines, so neither does the controller
         }
+        config.log = eventLog();
         return config;
     }
 

@@ -142,6 +142,47 @@ public final class TieredAgent implements ModelAgent {
         this.ownedClient = ownsClient ? client : null;
     }
 
+    private volatile forge.llm.log.EventLog log = forge.llm.log.EventLog.OFF;
+
+    /** Logs every model call (tier, model, time, tokens, cost, what it was shown) to {@code log}. */
+    public void log(forge.llm.log.EventLog log) {
+        this.log = log == null ? forge.llm.log.EventLog.OFF : log;
+    }
+
+    private void logCall(String session, Tier tier, String model, long startedAt, ClaudeTier.Usage u, Object... more) {
+        if (!log.isOn()) {
+            return;
+        }
+        final java.util.Map<String, Object> f = new java.util.LinkedHashMap<>();
+        f.put("session", session);
+        f.put("tier", name(tier));
+        f.put("model", model);
+        f.put("ms", System.currentTimeMillis() - startedAt);
+        if (u != null) {
+            f.put("tokensIn", u.input());
+            f.put("tokensOut", u.output());
+            f.put("cacheRead", u.cacheRead());
+            f.put("cacheWrite", u.cacheWrite());
+            final Pricing p = Pricing.of(model);
+            if (p != null) {
+                f.put("costUsd", p.cost(u.input(), u.output(), u.cacheRead(), u.cacheWrite()));
+            }
+        }
+        for (int i = 0; i + 1 < more.length; i += 2) {
+            f.put(String.valueOf(more[i]), more[i + 1]);
+        }
+        log.write("model-call", seatOf(session), f);
+    }
+
+    /** Session keys start with the player's name ("Alice-T3-own"). */
+    private static String seatOf(String session) {
+        if (session == null) {
+            return null;
+        }
+        final int t = session.lastIndexOf("-T");
+        return t > 0 ? session.substring(0, t) : session;
+    }
+
     public TierSettings settings() {
         return settings;
     }
@@ -181,9 +222,13 @@ public final class TieredAgent implements ModelAgent {
             }
             if (tier == Tier.REVIEWER) {
                 final String text = pending(route, Tier.REVIEWER) + withNote(request.prompt(), note);
+                final long reviewerAt = System.currentTimeMillis();
                 try {
                     final ClaudeTier.Reply reply = reviewer.decide(request.sessionKey(), text, settings.timeout(Tier.REVIEWER));
                     count(Tier.REVIEWER, reviewer);
+                    logCall(request.sessionKey(), Tier.REVIEWER, settings.reviewerModel, reviewerAt, reviewer.lastUsage(),
+                            "outcome", reply.escalate() ? "passed up to the strategist" : "answered", "ids", reply.ids(),
+                            "reason", reply.reason(), "shown", text);
                     route.unseen.get(Tier.REVIEWER).setLength(0);
                     saw.add(Tier.REVIEWER);
                     if (!reply.escalate()) {
@@ -193,19 +238,26 @@ public final class TieredAgent implements ModelAgent {
                     note = "The reviewer passed this decision to you" + (reply.reason().isBlank() ? "." : ": " + reply.reason());
                 } catch (RuntimeException e) {
                     stats.failures.get(Tier.REVIEWER).incrementAndGet();
+                    logCall(request.sessionKey(), Tier.REVIEWER, settings.reviewerModel, reviewerAt, null,
+                            "outcome", "failed", "error", String.valueOf(e), "shown", text);
                     Logger.warn("tiered agent: the reviewer failed ({}); asking the strategist", e.toString());
                 }
                 tier = Tier.STRATEGIST;
             }
             final String text = pending(route, Tier.STRATEGIST) + withNote(request.prompt(), note);
             final ClaudeTier.Reply reply;
+            final long strategistAt = System.currentTimeMillis();
             try {
                 reply = strategist.decide(request.sessionKey(), text, settings.timeout(Tier.STRATEGIST));
             } catch (RuntimeException e) {
                 stats.failures.get(Tier.STRATEGIST).incrementAndGet();
+                logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, strategistAt, null,
+                        "outcome", "failed", "error", String.valueOf(e), "shown", text);
                 throw e;
             }
             count(Tier.STRATEGIST, strategist);
+            logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, strategistAt, strategist.lastUsage(),
+                    "outcome", "answered", "ids", reply.ids(), "reason", reply.reason(), "shown", text);
             route.unseen.get(Tier.STRATEGIST).setLength(0);
             saw.add(Tier.STRATEGIST);
             return finish(request, route, Tier.STRATEGIST, AgentChoice.of(reply.ids(), reply.reason()), saw);
@@ -216,10 +268,17 @@ public final class TieredAgent implements ModelAgent {
     private record DeciderOutcome(AgentChoice choice, String note) { }
 
     private DeciderOutcome tryDecider(AgentRequest request) {
+        final long deciderAt = System.currentTimeMillis();
         try {
             final String state = snapshot(request);
             final JevDecider.Decision d = decider.decide(request, state, settings.timeout(Tier.DECIDER));
             stats.inputTokens.get(Tier.DECIDER).addAndGet(d.inputTokens());
+            final int picked = d.choice().actionIds().size();
+            final boolean stands = d.confidence() >= settings.jevConfidenceThreshold && picked >= request.minPicks() && picked <= request.maxPicks();
+            logCall(request.sessionKey(), Tier.DECIDER, settings.jevModel, deciderAt, null, "tokensIn", d.inputTokens(),
+                    "costUsd", Double.isNaN(d.costUsd()) ? null : d.costUsd(), "confidence", d.confidence(),
+                    "ids", d.choice().actionIds(), "outcome", stands ? "answered" : "unsure: passed to the reviewer",
+                    "shown", decider.lastRequestBody());
             if (!Double.isNaN(d.costUsd())) {
                 stats.reportedDeciderMicroUsd.addAndGet(Math.round(d.costUsd() * 1_000_000));
             }
@@ -232,9 +291,13 @@ public final class TieredAgent implements ModelAgent {
                     describe(request, d.choice().actionIds()), d.confidence()));
         } catch (JevDecider.Unexpressible e) {
             stats.unexpressible.incrementAndGet();
+            logCall(request.sessionKey(), Tier.DECIDER, settings.jevModel, deciderAt, null,
+                    "outcome", "not asked: its question types cannot express this decision", "why", e.getMessage());
             return new DeciderOutcome(null, "");
         } catch (RuntimeException e) {
             stats.failures.get(Tier.DECIDER).incrementAndGet();
+            logCall(request.sessionKey(), Tier.DECIDER, settings.jevModel, deciderAt, null, "outcome", "failed",
+                    "error", String.valueOf(e), "shown", decider.lastRequestBody());
             Logger.warn("tiered agent: the decider failed ({}); asking the reviewer", e.toString());
             return new DeciderOutcome(null, "");
         }
@@ -339,8 +402,12 @@ public final class TieredAgent implements ModelAgent {
         prompt.append(request.kind() == SummaryRequest.Kind.TURN ? "Notes about the turn just finished:\n"
                 : "Notes about what you did at instant speed during the opponents' turns:\n");
         prompt.append(request.transcript() == null ? "" : request.transcript());
+        final long at = System.currentTimeMillis();
         final String out = reviewer.complete(SUMMARY_INSTRUCTIONS, prompt.toString(), settings.timeout(Tier.REVIEWER));
         count(Tier.REVIEWER, reviewer);
+        logCall(request.playerName() + "-T", Tier.REVIEWER, settings.reviewerModel, at, reviewer.lastUsage(),
+                "purpose", "summary of " + (request.kind() == SummaryRequest.Kind.TURN ? "the turn" : "the opponents' turns"),
+                "shown", prompt.toString(), "summary", out);
         stats.summaries.incrementAndGet();
         return out;
     }
@@ -356,13 +423,18 @@ public final class TieredAgent implements ModelAgent {
         prompt.append(request.kind() == PlanRequest.Kind.GAME ? "\n\nWrite the game plan." : "\n\nWrite the plan for turn " + request.turn() + ".");
         final String instructions = request.kind() == PlanRequest.Kind.GAME ? GAME_PLAN_INSTRUCTIONS : TURN_PLAN_INSTRUCTIONS;
         final String out;
+        final long at = System.currentTimeMillis();
         try {
             out = strategist.complete(instructions, prompt.toString(), settings.timeout(Tier.STRATEGIST));
         } catch (RuntimeException e) {
             stats.failures.get(Tier.STRATEGIST).incrementAndGet();
+            logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, null,
+                    "purpose", request.kind() == PlanRequest.Kind.GAME ? "game plan" : "turn plan", "outcome", "failed", "error", String.valueOf(e));
             throw e;
         }
         count(Tier.STRATEGIST, strategist);
+        logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, strategist.lastUsage(),
+                "purpose", request.kind() == PlanRequest.Kind.GAME ? "game plan" : "turn plan", "shown", prompt.toString(), "plan", out);
         stats.plans.incrementAndGet();
         return out;
     }

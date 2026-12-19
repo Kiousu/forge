@@ -46,6 +46,11 @@ public final class JevDecider {
 
     private final JevClient client;
 
+    /** What the model was last sent (state and questions), for the game log; null before the first call. */
+    public String lastRequestBody() {
+        return client.lastRequestBody();
+    }
+
     public JevDecider(JevClient client) {
         this.client = client;
     }

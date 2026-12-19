@@ -60,6 +60,7 @@ public final class JevClient {
     private final String apiKey;
     private final String model;
     private final Gson gson = new Gson();
+    private volatile String lastBody;
 
     public JevClient(String baseUrl, String path, String apiKey, String model) {
         this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build();
@@ -92,6 +93,7 @@ public final class JevClient {
         }
         body.add("questions", qs);
 
+        lastBody = gson.toJson(body);
         final HttpRequest.Builder req = HttpRequest.newBuilder(endpoint)
                 .header("Authorization", "Bearer " + apiKey)
                 .header("Content-Type", "application/json")
@@ -114,6 +116,11 @@ public final class JevClient {
                     + (text.length() > 300 ? text.substring(0, 300) + "..." : text));
         }
         return parse(resp.body(), questions);
+    }
+
+    /** The JSON body of the last request sent: the game state and the questions, exactly as the model received them. */
+    public String lastRequestBody() {
+        return lastBody;
     }
 
     static Result parse(String text, Map<String, Question> questions) {

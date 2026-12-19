@@ -6,6 +6,8 @@ import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +30,7 @@ import forge.llm.agent.DecisionContext;
 import forge.llm.agent.DecisionKind;
 import forge.llm.agent.PlanRequest;
 import forge.llm.agent.SummaryRequest;
+import forge.llm.log.EventLog;
 
 public class TieredAgentTest {
     private static final String HAIKU = "claude-haiku-5-5";
@@ -134,6 +137,35 @@ public class TieredAgentTest {
         assertEquals(c.actionIds(), List.of(2));
         assertEquals(anthropic.received.size(), 0);
         assertEquals(agent.stats().answered.get(Tier.DECIDER).get(), 1);
+    }
+
+    @Test
+    public void everyModelCallIsLoggedWithItsTierTokensConfidenceAndWhatItWasShown() throws Exception {
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o2", 0.4)));
+        haikuAnswers.add("{\"ids\":[1],\"escalate\":false,\"reason\":\"tempo\"}");
+        final TieredAgent agent = agent(true);
+        final EventLog log = EventLog.to(Files.createTempDirectory("tier-log"));
+        log.beginStandalone("calls");
+        agent.log(log);
+        agent.decide(priority("Alice-T3-own", true, "FULL PROMPT", 0, false));
+        log.close();
+        final List<JsonObject> calls = new ArrayList<>();
+        for (String line : Files.readAllLines(log.folder().resolve("calls.jsonl"), StandardCharsets.UTF_8)) {
+            calls.add(JsonParser.parseString(line).getAsJsonObject());
+        }
+        final JsonObject decider = calls.get(0);
+        assertEquals(decider.get("kind").getAsString(), "model-call");
+        assertEquals(decider.get("seat").getAsString(), "Alice");
+        assertEquals(decider.get("confidence").getAsDouble(), 0.4, 1e-9);
+        assertTrue(decider.get("outcome").getAsString().startsWith("unsure"));
+        assertTrue(decider.get("shown").getAsString().contains("FULL PROMPT") || decider.get("shown").getAsString().contains("Option 2"),
+                decider.get("shown").getAsString());
+        final JsonObject reviewer = calls.get(1);
+        assertEquals(reviewer.get("model").getAsString(), HAIKU);
+        assertEquals(reviewer.get("tokensIn").getAsInt(), 100);
+        assertEquals(reviewer.get("cacheRead").getAsInt(), 50);
+        assertTrue(reviewer.get("shown").getAsString().contains("leaned towards"), reviewer.toString());
+        assertTrue(Files.size(log.folder().resolve("calls.log")) > 0);
     }
 
     @Test
