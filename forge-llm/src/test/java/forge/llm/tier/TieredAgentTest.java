@@ -26,6 +26,7 @@ import com.google.gson.JsonParser;
 
 import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
+import forge.llm.agent.PermanentModelException;
 import forge.llm.agent.DecisionContext;
 import forge.llm.agent.DecisionKind;
 import forge.llm.agent.PlanRequest;
@@ -291,6 +292,71 @@ public class TieredAgentTest {
         final TieredAgent agent = agent(true);
         assertThrows(RuntimeException.class, () -> agent.decide(priority("s", true, "FULL PROMPT", 0, true)));
         assertEquals(agent.stats().failures.get(Tier.STRATEGIST).get(), 1);
+    }
+
+    /**
+     * The controller tries a failed decision again itself, and the time limit around a decision is set for one call
+     * to each model: a second try inside the client would run past that limit.
+     */
+    @Test
+    public void anAgentMadeFromSettingsSendsEachModelCallOnce() {
+        settings.jevEnabled = false;
+        settings.anthropicApiKey = "test";
+        settings.anthropicBaseUrl = anthropic.url();
+        final TieredAgent agent = TieredAgent.create(settings);
+        try {
+            assertThrows(RuntimeException.class, () -> agent.decide(priority("s", true, "P", 0, false)));
+            assertEquals(anthropic.received.size(), 2, "one call to the reviewer and one to the strategist");
+        } finally {
+            agent.close();
+        }
+    }
+
+    private RuntimeException failureWhenTheServerSays(int status, String stopReason) {
+        settings.jevEnabled = false;
+        anthropic.close();
+        try (FakeServer server = new FakeServer(r -> {
+            final String model = JsonParser.parseString(r.body()).getAsJsonObject().get("model").getAsString();
+            return status == 200 ? FakeServer.Response.ok(message(model, "{\"ids\":[2],\"reason\":\"x\",\"escalate\":false}", stopReason))
+                    : new FakeServer.Response(status, "{\"type\":\"error\",\"error\":{\"type\":\"some_error\",\"message\":\"no\"}}", 0);
+        })) {
+            final AnthropicClient c = AnthropicOkHttpClient.builder().apiKey("t").baseUrl(server.url()).maxRetries(0).build();
+            try {
+                new TieredAgent(settings, null, c).decide(priority("s", true, "P", 0, false));
+                throw new AssertionError("the decision should have failed");
+            } catch (RuntimeException e) {
+                return e;
+            } finally {
+                c.close();
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Trying again cannot help with a rejected key, a model that does not exist or a request the server refuses. */
+    @Test
+    public void aFailureThatTryingAgainCannotFixIsReportedAsPermanent() {
+        for (int status : new int[] {400, 401, 403, 404}) {
+            final RuntimeException e = failureWhenTheServerSays(status, null);
+            assertTrue(e instanceof PermanentModelException, status + ": " + e);
+            assertTrue(e.getMessage().contains(String.valueOf(status)), "the message carries the cause: " + e.getMessage());
+        }
+    }
+
+    @Test
+    public void aReplyCutOffAtTheTokenLimitIsReportedAsPermanent() {
+        final RuntimeException e = failureWhenTheServerSays(200, "max_tokens");
+        assertTrue(e instanceof PermanentModelException, String.valueOf(e));
+        assertTrue(e.getMessage().contains("ran out of output tokens"), e.getMessage());
+    }
+
+    @Test
+    public void aFailureThatMayPassIsNotPermanent() {
+        for (int status : new int[] {429, 500, 529}) {
+            final RuntimeException e = failureWhenTheServerSays(status, null);
+            assertFalse(e instanceof PermanentModelException, status + ": " + e);
+        }
     }
 
     @Test

@@ -59,6 +59,8 @@ The stub agents (no model needed) drive the tests.
    * A failed call (an error, a timeout after `decisionTimeoutSeconds`, an unreachable model) is tried again up to
      `--retries` times (default 10), waiting `--retry-delay` ms (default 1000) before the first retry and twice as
      long before each next one, at most 60 s.
+   * A failure that trying again cannot fix (a rejected API key, a model name that does not exist, a request the
+     server refuses, a reply cut off at the output limit) is not tried again: the person is asked at once.
    * An answer that breaks the rules is sent back with the problem spelled out, up to `--max-retries` times.
    * After that, the person running the game is asked: try the model again (another round), make this one decision
      themselves, use the fixed rules-legal default (pass, no attack, the minimum, the first option), or concede. In

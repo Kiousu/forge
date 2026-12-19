@@ -72,6 +72,7 @@ import forge.llm.agent.ContextOverflowException;
 import forge.llm.agent.DecisionAgent;
 import forge.llm.agent.DecisionContext;
 import forge.llm.agent.DecisionKind;
+import forge.llm.agent.PermanentModelException;
 import forge.llm.bridge.ManaPlanner.ManaOption;
 import forge.llm.bridge.ManaPlanner;
 import forge.llm.bridge.Rules;
@@ -1779,87 +1780,104 @@ public class PlayerControllerLlm extends AnsweringController {
         int invalid = 0;
         int failures = 0;
         boolean sessionStarted = false;
-        while (true) {
-            String problem = null;
-            final AgentChoice choice;
-            log("request", "decision", kind.name(), "question", headline, "session", session.key(),
-                    "newSession", !sessionStarted && fresh, "attempt", invalid + failures + 1, "picks", minPicks + ".." + maxPicks,
-                    "options", String.join("\n", optionLines), "prompt", prompt);
-            final long askedAt = System.currentTimeMillis();
-            try {
-                choice = agent.decide(new AgentRequest(session.key(), !sessionStarted && fresh, kind, prompt, set.actions(),
-                        minPicks, maxPicks, context.retry(invalid)));
-            } catch (ContextOverflowException e) {
-                if (compact) {
-                    Logger.warn("LLM player {}: even a compact prompt does not fit the model's context ({})", player.getName(), e.getMessage());
-                    final AgentChoice resolved = askThePerson("Even a shortened prompt does not fit the model's context window.",
+        try {
+            while (true) {
+                String problem = null;
+                final AgentChoice choice;
+                log("request", "decision", kind.name(), "question", headline, "session", session.key(),
+                        "newSession", !sessionStarted && fresh, "attempt", invalid + failures + 1, "picks", minPicks + ".." + maxPicks,
+                        "options", String.join("\n", optionLines), "prompt", prompt);
+                final long askedAt = System.currentTimeMillis();
+                try {
+                    choice = agent.decide(new AgentRequest(session.key(), !sessionStarted && fresh, kind, prompt, set.actions(),
+                            minPicks, maxPicks, context.retry(invalid)));
+                } catch (ContextOverflowException e) {
+                    if (compact) {
+                        Logger.warn("LLM player {}: even a compact prompt does not fit the model's context ({})", player.getName(), e.getMessage());
+                        final AgentChoice resolved = askThePerson("Even a shortened prompt does not fit the model's context window.",
+                                headline, set, minPicks, maxPicks, validator);
+                        if (resolved != RETRY) {
+                            return resolved;
+                        }
+                        continue;
+                    }
+                    Logger.info("LLM player {}: context window overflow ({}); restarting the session with a compact prompt", player.getName(), e.getMessage());
+                    log("context-overflow", "error", e.getMessage(), "action", "a new session with a shortened prompt");
+                    stats.contextRestarts.incrementAndGet();
+                    compact = true;
+                    session = ctx.restartSession(sessionKey);
+                    fresh = true;
+                    session.checkpoint();
+                    sessionStarted = false;
+                    invalid = 0;
+                    prompt = prompts.full(player, kind, set, ctx.memory(), session, headline, true);
+                    continue;
+                } catch (PermanentModelException e) {
+                    Logger.warn(e, "LLM player {}: agent failed on a {} decision, and trying again cannot help", player.getName(), kind);
+                    log("model-error", "error", String.valueOf(e.getMessage()), "permanent", true, "retriesLeft", 0, "waitMs", 0,
+                            "ms", System.currentTimeMillis() - askedAt);
+                    final AgentChoice resolved = askThePerson("The model cannot answer: " + e.getMessage()
+                            + ". Trying again will not help until that is put right.", headline, set, minPicks, maxPicks, validator);
+                    if (resolved != RETRY) {
+                        return resolved;
+                    }
+                    failures = 0;
+                    continue;
+                } catch (RuntimeException | StackOverflowError e) {
+                    Logger.warn(e, "LLM player {}: agent failed on a {} decision (try {} of {})", player.getName(), kind,
+                            failures + 1, cfg.failureRetries + 1);
+                    failures++;
+                    log("model-error", "error", String.valueOf(e), "failuresInARow", failures, "retriesLeft",
+                            Math.max(0, cfg.failureRetries - failures + 1), "waitMs", failures <= cfg.failureRetries ? backOffMillis(failures) : 0,
+                            "ms", System.currentTimeMillis() - askedAt);
+                    if (failures <= cfg.failureRetries) {
+                        if (!backOff(failures)) {
+                            return null; // interrupted: the game is being stopped
+                        }
+                        continue;
+                    }
+                    final AgentChoice resolved = askThePerson("The model failed " + failures + " times in a row (last error: "
+                            + e.getMessage() + ").", headline, set, minPicks, maxPicks, validator);
+                    if (resolved != RETRY) {
+                        return resolved;
+                    }
+                    failures = 0;
+                    continue;
+                }
+                sessionStarted = true;
+                failures = 0;
+                if (choice == null) {
+                    problem = "No answer was given.";
+                } else {
+                    problem = validator.apply(choice);
+                    if (problem == null) {
+                        log("answer", "ids", choice.actionIds(), "chosen", describeIds(set, choice.actionIds()),
+                                "reasoning", choice.reasoning(), "ms", System.currentTimeMillis() - askedAt);
+                        return choice;
+                    }
+                }
+                log("refused", "ids", choice == null ? null : choice.actionIds(), "problem", problem,
+                        "reasoning", choice == null ? null : choice.reasoning(), "ms", System.currentTimeMillis() - askedAt);
+                invalid++;
+                stats.invalidAnswers.incrementAndGet();
+                Logger.info("LLM player {}: answer refused: {}", player.getName(), problem);
+                if (invalid > cfg.maxRetries) {
+                    final AgentChoice resolved = askThePerson("The model's answers kept breaking the rules (last: " + problem + ")",
                             headline, set, minPicks, maxPicks, validator);
                     if (resolved != RETRY) {
                         return resolved;
                     }
-                    continue;
+                    invalid = 0;
                 }
-                Logger.info("LLM player {}: context window overflow ({}); restarting the session with a compact prompt", player.getName(), e.getMessage());
-                log("context-overflow", "error", e.getMessage(), "action", "a new session with a shortened prompt");
-                stats.contextRestarts.incrementAndGet();
-                compact = true;
-                session = ctx.restartSession(sessionKey);
-                fresh = true;
-                session.checkpoint();
-                sessionStarted = false;
-                invalid = 0;
-                prompt = prompts.full(player, kind, set, ctx.memory(), session, headline, true);
-                continue;
-            } catch (RuntimeException | StackOverflowError e) {
-                Logger.warn(e, "LLM player {}: agent failed on a {} decision (try {} of {})", player.getName(), kind,
-                        failures + 1, cfg.failureRetries + 1);
-                if (!sessionStarted) {
-                    session.rollback(); // the model never saw this prompt: the next one must carry the full context again
-                }
-                failures++;
-                log("model-error", "error", String.valueOf(e), "failuresInARow", failures, "retriesLeft",
-                        Math.max(0, cfg.failureRetries - failures + 1), "waitMs", failures <= cfg.failureRetries ? backOffMillis(failures) : 0,
-                        "ms", System.currentTimeMillis() - askedAt);
-                if (failures <= cfg.failureRetries) {
-                    if (!backOff(failures)) {
-                        return null; // interrupted: the game is being stopped
-                    }
-                    continue;
-                }
-                final AgentChoice resolved = askThePerson("The model failed " + failures + " times in a row (last error: "
-                        + e.getMessage() + ").", headline, set, minPicks, maxPicks, validator);
-                if (resolved != RETRY) {
-                    return resolved;
-                }
-                failures = 0;
-                continue;
+                prompt = prompts.retry(problem, set);
             }
-            sessionStarted = true;
-            failures = 0;
-            if (choice == null) {
-                problem = "No answer was given.";
-            } else {
-                problem = validator.apply(choice);
-                if (problem == null) {
-                    log("answer", "ids", choice.actionIds(), "chosen", describeIds(set, choice.actionIds()),
-                            "reasoning", choice.reasoning(), "ms", System.currentTimeMillis() - askedAt);
-                    return choice;
-                }
+        } finally {
+            if (!sessionStarted) {
+                // The model never answered this session's prompt, so it holds none of it: the next decision must carry
+                // the full context again. Done only here, once the decision is over: a try that goes through after a
+                // failed one has delivered the prompt, and the session is then as the prompt left it.
+                session.rollback();
             }
-            log("refused", "ids", choice == null ? null : choice.actionIds(), "problem", problem,
-                    "reasoning", choice == null ? null : choice.reasoning(), "ms", System.currentTimeMillis() - askedAt);
-            invalid++;
-            stats.invalidAnswers.incrementAndGet();
-            Logger.info("LLM player {}: answer refused: {}", player.getName(), problem);
-            if (invalid > cfg.maxRetries) {
-                final AgentChoice resolved = askThePerson("The model's answers kept breaking the rules (last: " + problem + ")",
-                        headline, set, minPicks, maxPicks, validator);
-                if (resolved != RETRY) {
-                    return resolved;
-                }
-                invalid = 0;
-            }
-            prompt = prompts.retry(problem, set);
         }
     }
 

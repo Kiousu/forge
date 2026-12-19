@@ -19,6 +19,7 @@ import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
 import forge.llm.agent.DecisionKind;
 import forge.llm.agent.ModelAgent;
+import forge.llm.agent.PermanentModelException;
 import forge.llm.agent.PlanRequest;
 import forge.llm.agent.SummaryRequest;
 import forge.llm.prompt.SystemPrompt;
@@ -116,7 +117,8 @@ public final class TieredAgent implements ModelAgent {
         if (settings.anthropicApiKey == null || settings.anthropicApiKey.isBlank()) {
             throw new IllegalStateException("no Anthropic API key: set ANTHROPIC_API_KEY or enter one in the LLM player settings");
         }
-        final AnthropicOkHttpClient.Builder b = AnthropicOkHttpClient.builder().apiKey(settings.anthropicApiKey).maxRetries(1);
+        final AnthropicOkHttpClient.Builder b = AnthropicOkHttpClient.builder().apiKey(settings.anthropicApiKey)
+                .maxRetries(0); // the controller tries again itself; a second try in here would outlast its time limit
         if (settings.anthropicBaseUrl != null && !settings.anthropicBaseUrl.isBlank()) {
             b.baseUrl(settings.anthropicBaseUrl);
         }
@@ -253,7 +255,7 @@ public final class TieredAgent implements ModelAgent {
                 stats.failures.get(Tier.STRATEGIST).incrementAndGet();
                 logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, strategistAt, null,
                         "outcome", "failed", "error", String.valueOf(e), "shown", text);
-                throw e;
+                throw permanent(e) ? new PermanentModelException(String.valueOf(e.getMessage()), e) : e;
             }
             count(Tier.STRATEGIST, strategist);
             logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, strategistAt, strategist.lastUsage(),
@@ -265,6 +267,19 @@ public final class TieredAgent implements ModelAgent {
     }
 
     /** The decider's answer if it stands, else a note for the tier that decides instead. */
+    /**
+     * True for a failure that sending the same request again cannot fix: the key or the request was rejected, the
+     * model does not exist, or the reply was cut off at the output limit.
+     */
+    static boolean permanent(RuntimeException e) {
+        return e instanceof com.anthropic.errors.BadRequestException
+                || e instanceof com.anthropic.errors.UnauthorizedException
+                || e instanceof com.anthropic.errors.PermissionDeniedException
+                || e instanceof com.anthropic.errors.NotFoundException
+                || e instanceof com.anthropic.errors.UnprocessableEntityException
+                || e instanceof ClaudeTier.OutOfTokensException;
+    }
+
     private record DeciderOutcome(AgentChoice choice, String note) { }
 
     private DeciderOutcome tryDecider(AgentRequest request) {

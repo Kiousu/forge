@@ -275,6 +275,98 @@ public class LlmGameIntegrationTest {
         assertTrue(llm.hasLost(), "the seat conceded");
     }
 
+    /**
+     * A failure that trying again cannot fix (a rejected key, a model that does not exist) is not tried again: the
+     * person is asked at once.
+     */
+    @Test
+    public void aPermanentModelErrorAsksThePersonAtOnce() {
+        final AtomicInteger calls = new AtomicInteger();
+        final DecisionAgent rejected = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                calls.incrementAndGet();
+                throw new forge.llm.agent.PermanentModelException("401: invalid x-api-key", null);
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                throw new IllegalStateException("model unreachable");
+            }
+        };
+        final List<Integer> callsWhenAsked = new ArrayList<>();
+        final List<String> problems = new ArrayList<>();
+        final LlmPlayerConfig cfg = testConfig();
+        cfg.failureRetries = 3;
+        cfg.onFailure = "ask";
+        cfg.resolver = (seat, problem, question, options, min, max) -> {
+            callsWhenAsked.add(calls.get());
+            problems.add(problem);
+            return FailureResolver.Resolution.of(callsWhenAsked.size() == 1 ? FailureResolver.Choice.RETRY : FailureResolver.Choice.CONCEDE);
+        };
+        final Played p = play(rejected, cfg, DECK_PAIRS[0], 5);
+        assertEquals(callsWhenAsked.get(0).intValue(), 1, "asked after the first try, with no tries in between");
+        assertEquals(callsWhenAsked.get(1).intValue(), 2, "\"try again\" gave one more try");
+        assertTrue(problems.get(0).contains("401: invalid x-api-key"), problems.get(0));
+        assertTrue(problems.get(0).contains("Trying again will not help"), problems.get(0));
+        assertTrue(p.stats().conceded.get() >= 1, p.stats().toString());
+        assertTrue(p.game().getRegisteredPlayers().stream().anyMatch(pl -> pl.getName().equals("LLM") && pl.hasLost()),
+                "the seat conceded");
+    }
+
+    /**
+     * The first call of every session fails once and then goes through. The session has started with that second try:
+     * its later decisions are updates, not the whole context again in a session started anew.
+     */
+    @Test
+    public void aSessionWhoseFirstCallFailedOnceIsNotStartedAgain() {
+        final AuditingAgent inner = new AuditingAgent();
+        final Set<String> failedOnce = new HashSet<>();
+        final DecisionAgent flaky = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                if (request.newSession() && failedOnce.add(request.sessionKey())) {
+                    throw new IllegalStateException("overloaded");
+                }
+                return inner.decide(request);
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return inner.summarize(request);
+            }
+
+            @Override
+            public String plan(PlanRequest request) {
+                return inner.plan(request);
+            }
+
+            @Override
+            public void endSession(String sessionKey) {
+                inner.endSession(sessionKey);
+            }
+        };
+        final Played p = play(flaky, testConfig(), DECK_PAIRS[0], 3);
+        assertEquals(p.stats().defaults.get(), 0, p.stats().toString());
+        final java.util.Map<String, Integer> started = new java.util.HashMap<>();
+        final java.util.Map<String, Integer> asked = new java.util.HashMap<>();
+        for (AgentRequest r : inner.requests) {
+            asked.merge(r.sessionKey(), 1, Integer::sum);
+            if (r.newSession()) {
+                started.merge(r.sessionKey(), 1, Integer::sum);
+            }
+        }
+        assertTrue(asked.values().stream().anyMatch(n -> n >= 2), "expected sessions with several decisions: " + asked);
+        for (java.util.Map.Entry<String, Integer> e : started.entrySet()) {
+            assertEquals(e.getValue().intValue(), 1, "session " + e.getKey() + " was started more than once");
+        }
+        for (AgentRequest r : inner.requests) {
+            if (!r.newSession() && r.prompt().startsWith("# UPDATE")) {
+                assertFalse(r.prompt().contains("# YOUR DECK"), "a later decision of a session repeats the whole context");
+            }
+        }
+    }
+
     @Test
     public void garbageAnswersAreRejectedRetriedAndThenReplacedByTheDefaults() {
         DecisionAgent garbage = new DecisionAgent() {

@@ -45,8 +45,15 @@ public final class ClaudeTier {
     }
 
     /** The model's answer could not be read. */
-    public static final class BadAnswerException extends RuntimeException {
+    public static class BadAnswerException extends RuntimeException {
         public BadAnswerException(String message) {
+            super(message);
+        }
+    }
+
+    /** The reply was cut off at the output limit: the same request would be cut off again. */
+    public static final class OutOfTokensException extends BadAnswerException {
+        public OutOfTokensException(String message) {
             super(message);
         }
     }
@@ -152,7 +159,7 @@ public final class ClaudeTier {
             throw new RefusedException(model + " declined the request");
         }
         if (BetaStopReason.MAX_TOKENS.equals(stop)) {
-            throw new BadAnswerException(model + " ran out of output tokens");
+            throw new OutOfTokensException(model + " ran out of output tokens");
         }
         return response;
     }
