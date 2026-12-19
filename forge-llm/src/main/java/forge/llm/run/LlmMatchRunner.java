@@ -86,6 +86,12 @@ public final class LlmMatchRunner {
             for (LobbyPlayerLlm llm : table.llmSeats()) {
                 System.out.println("Stats " + llm.getName() + ": " + llm.stats());
             }
+            if (baseAgent instanceof forge.llm.tier.TieredAgent tiered) {
+                System.out.print("Model use:\n" + tiered.stats());
+                final double cost = tiered.stats().estimatedCostUsd(tiered.settings());
+                System.out.println("Estimated cost: " + (Double.isNaN(cost) ? "unknown (a model has no price in forge.llm.tier.Pricing)"
+                        : String.format(java.util.Locale.ROOT, "$%.3f for %d game(s)", cost, games)));
+            }
         } finally {
             if (baseAgent instanceof AutoCloseable closeable) {
                 closeable.close();
