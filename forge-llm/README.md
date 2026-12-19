@@ -84,8 +84,8 @@ The stub agents (no model needed) drive the tests.
   what it says about blocking and about what to keep is too fine for a 120-word summary.
 * **Blocks:** the block question says what the attack deals if nothing blocks and, after each option, which of
   the two creatures dies (`CombatMath`: power, toughness, marked damage, first strike, double strike,
-  deathtouch, trample, indestructible; nothing else). A block answer that loses the game while creatures left
-  out could have prevented it is put back once.
+  deathtouch, trample, indestructible; nothing else). That arithmetic is the one thing the seat is given beyond
+  the rules and the state of the game; the block itself is the model's decision and stands whatever it costs.
 * **Opponents' turns:** responses use a separate session whose context is the last-turn summary. Instant-
   speed activity is logged separately.
 * **When the next own turn begins:** that instant-speed log is compressed into `instantSummary`; both

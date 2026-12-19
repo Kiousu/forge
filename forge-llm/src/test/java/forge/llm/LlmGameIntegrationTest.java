@@ -813,34 +813,21 @@ public class LlmGameIntegrationTest {
     }
 
     /**
-     * A block answer that loses the game on the spot, when creatures left out could have prevented it, is put back
-     * once with the arithmetic. A model worked out that only a block saved it and then sent no blocks.
+     * The block question gives the figures, and the decision is the model's: an answer that loses the game stands,
+     * also when a block would have saved the seat. Forge supplies the rules, the state and the arithmetic; it does not
+     * judge the play.
      */
     @Test
-    public void aBlockAnswerThatLosesTheGameWhenABlockWouldSaveItIsAskedAgain() {
+    public void aBlockAnswerStandsEvenWhenItLosesTheGame() {
         final List<AgentRequest> blockQuestions = new ArrayList<>();
         final Attack a = attackOnTheSeat(noBlocksFirstThenTheFirstBlock(blockQuestions), 2, List.of("Grizzly Bears"), List.of("Giant Spider"));
 
         a.me().getController().declareBlockers(a.me(), a.combat());
 
-        assertEquals(blockQuestions.size(), 2, "asked again once");
-        assertTrue(blockQuestions.get(0).prompt().contains("your life goes from 2 to 0, and you lose the game"), blockQuestions.get(0).prompt());
-        assertTrue(blockQuestions.get(1).prompt().contains("With these blocks you take 2 combat damage"), blockQuestions.get(1).prompt());
-        assertTrue(blockQuestions.get(1).prompt().contains("you lose the game"), blockQuestions.get(1).prompt());
-        assertTrue(a.combat().getBlockers(a.attackers().get(0)).contains(a.blockers().get(0)), "the second answer, a block, stands");
-    }
-
-    /** When no block can save the seat, an answer that takes the damage is not questioned. */
-    @Test
-    public void aBlockAnswerIsNotQuestionedWhenNoBlockWouldSaveTheSeat() {
-        final List<AgentRequest> blockQuestions = new ArrayList<>();
-        final Attack a = attackOnTheSeat(noBlocksFirstThenTheFirstBlock(blockQuestions), 2,
-                List.of("Grizzly Bears", "Grizzly Bears"), List.of("Giant Spider"));
-
-        a.me().getController().declareBlockers(a.me(), a.combat());
-
-        assertEquals(blockQuestions.size(), 1, "one blocker cannot stop two attackers of 2 at 2 life");
-        assertTrue(a.combat().getBlockers(a.attackers().get(0)).isEmpty() && a.combat().getBlockers(a.attackers().get(1)).isEmpty());
+        assertEquals(blockQuestions.size(), 1, "asked once");
+        assertTrue(blockQuestions.get(0).prompt().contains("your life goes from 2 to 0, and you lose the game"), "the figures were given: "
+                + blockQuestions.get(0).prompt());
+        assertTrue(a.combat().getBlockers(a.attackers().get(0)).isEmpty(), "no blocks, as the model answered");
     }
 
     private static forge.game.player.Player llmSeat(Game game) {
