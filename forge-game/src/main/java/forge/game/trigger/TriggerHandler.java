@@ -56,6 +56,11 @@ public class TriggerHandler {
         game = gameState;
     }
 
+    /** The delayed triggers that are waiting for their event, in the order they were set up (a copy). */
+    public final List<Trigger> getDelayedTriggers() {
+        return new ArrayList<>(delayedTriggers);
+    }
+
     public final void registerDelayedTrigger(final Trigger trig) {
         delayedTriggers.add(trig);
     }

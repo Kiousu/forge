@@ -676,6 +676,37 @@ public class LlmGameIntegrationTest {
         assertTrue(shown, "no decision on an opponent's turn carried the plan of the seat's last turn");
     }
 
+    /**
+     * A spell or ability that has resolved can leave something waiting: an effect that lasts the turn, a trigger that
+     * fires later. A person sees those on the table; they are on no card's printed text, so the board has to say them.
+     */
+    @Test
+    public void effectsAndTriggersLeftByResolvedSpellsAreOnTheBoard() {
+        Game game = gameInTheSeatsMainPhase(new AuditingAgent());
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        final forge.llm.state.GameStateRenderer renderer = new forge.llm.state.GameStateRenderer();
+        assertFalse(renderer.render(me).board().contains("## In effect"), "nothing waiting, no section");
+
+        // chapter II of The Naked Time: an effect for the rest of the turn, held by a card the board does not list
+        forge.game.card.Card saga = put(game, opponent, forge.game.zone.ZoneType.Battlefield, "The Naked Time");
+        forge.game.spellability.SpellAbility chapter = forge.game.ability.AbilityFactory.getAbility(saga.getSVar("DBTrigger"), saga);
+        chapter.setActivatingPlayer(opponent);
+        forge.game.ability.AbilityUtils.resolve(chapter);
+        // Doublecast: "When you cast your next instant or sorcery spell this turn, copy that spell."
+        forge.game.card.Card doublecast = put(game, me, forge.game.zone.ZoneType.Hand, "Doublecast");
+        forge.game.spellability.SpellAbility cast = doublecast.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+        forge.game.ability.AbilityUtils.resolve(cast);
+
+        String board = renderer.render(me).board();
+        assertTrue(board.contains("## In effect"), board);
+        String waiting = board.substring(board.indexOf("## In effect"));
+        assertTrue(waiting.contains("Whenever a creature you control enters this turn, put a +1/+1 counter on it"), waiting);
+        assertTrue(waiting.contains("The Naked Time") && waiting.contains(opponent.getName()), "with its source and whose it is: " + waiting);
+        assertTrue(waiting.contains("copy that spell"), "a trigger that waits: " + waiting);
+    }
+
     /** The opponent attacks the LLM seat with the named creatures; the seat has the named creatures to block with. */
     private record Attack(Game game, forge.game.player.Player me, forge.game.combat.Combat combat,
                           List<forge.game.card.Card> attackers, List<forge.game.card.Card> blockers) {

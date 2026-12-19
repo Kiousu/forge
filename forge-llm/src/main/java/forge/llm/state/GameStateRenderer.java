@@ -67,6 +67,14 @@ public final class GameStateRenderer {
                     .append(c.getType()).append('\n');
         }
 
+        final List<String> waiting = inEffect(game, me);
+        if (!waiting.isEmpty()) {
+            sb.append("\n## In effect (left by spells and abilities that have resolved; on no card's printed text)\n");
+            for (String line : waiting) {
+                sb.append("- ").append(line).append('\n');
+            }
+        }
+
         sb.append("\n## Stack (top first)\n");
         if (game.getStack().isEmpty()) {
             sb.append("(empty)\n");
@@ -127,6 +135,51 @@ public final class GameStateRenderer {
     }
 
     // ---- players and zones ------------------------------------------------------------------------------
+
+    /**
+     * What resolved spells and abilities have left behind: effects that last a while (Forge keeps each on a card in
+     * the command zone that the zone listing leaves out) and delayed triggers waiting for their event. Each line names
+     * the source and whose it is, since "you" in the text means that player.
+     */
+    private static List<String> inEffect(Game game, Player me) {
+        final java.util.Set<String> lines = new java.util.LinkedHashSet<>();
+        for (Player p : game.getPlayers()) {
+            for (Card c : p.getCardsIn(ZoneType.Command)) {
+                if (!c.isImmutable() || c.isEmblem() || c.getEffectSource() == null) {
+                    continue; // emblems are listed with the command zone; the rest is the game's own bookkeeping
+                }
+                final List<String> texts = new ArrayList<>();
+                c.getTriggers().forEach(t -> texts.add(t.toString()));
+                c.getStaticAbilities().forEach(s -> texts.add(s.toString()));
+                c.getReplacementEffects().forEach(r -> texts.add(r.getDescription()));
+                for (String text : texts) {
+                    addInEffect(lines, me, c.getEffectSource(), p, text);
+                }
+            }
+        }
+        for (forge.game.trigger.Trigger t : game.getTriggerHandler().getDelayedTriggers()) {
+            final forge.game.spellability.SpellAbility from = t.getSpawningAbility();
+            final Card host = t.getHostCard();
+            String text = t.toString();
+            if ((text == null || text.isBlank()) && from != null) {
+                text = from.getDescription();
+            }
+            final Player whose = from != null && from.getActivatingPlayer() != null ? from.getActivatingPlayer()
+                    : host == null ? null : host.getController();
+            addInEffect(lines, me, host, whose, text);
+        }
+        return new ArrayList<>(lines);
+    }
+
+    private static void addInEffect(java.util.Set<String> lines, Player me, Card source, Player whose, String text) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        final String from = source == null ? "an effect" : source.getName() + " (#" + source.getId() + ")";
+        final String owner = whose == null ? "" : whose.equals(me) ? ", yours" : ", " + whose.getName() + "'s (\"you\" in it is "
+                + whose.getName() + ")";
+        lines.add(from + owner + ": " + text.replace("\r", "").replace("\\n", " / ").replace("\n", " / ").trim());
+    }
 
     private void playerBlock(StringBuilder sb, Player me, Player p, Map<String, Card> mentioned) {
         sb.append("\n### ").append(p.equals(me) ? "YOU" : "OPPONENT").append(": ").append(p.getName())

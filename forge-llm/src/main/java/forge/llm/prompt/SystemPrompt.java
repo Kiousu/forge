@@ -25,7 +25,8 @@ public final class SystemPrompt {
 
             HOW TO PLAY WELL
             - Play a land each turn if you can, before casting spells that need the mana.
-            - Think about what the opponent can do with the mana and cards they have; hidden information stays hidden.
+            - Before committing to a decision, consider what your opponent could accomplish with their available
+              resources, including responses after you commit. Hidden information stays hidden.
             - Do not waste removal or counterspells; keep instant-speed interaction for when it matters.
             - Consider combat tricks and blockers before attacking; count lethal for both sides.
             - Use the "memory" sections: they are your own notes from earlier turns.
