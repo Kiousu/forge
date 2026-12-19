@@ -203,7 +203,7 @@ public class TieredAgentTest {
         final JsonObject opus = anthropicBodies(OPUS).get(0);
         assertTrue(lastUserText(opus).contains("The reviewer passed this decision to you: lethal is on the table"));
         assertEquals(opus.get("fallbacks").getAsString(), "default");
-        assertEquals(opus.getAsJsonObject("output_config").get("effort").getAsString(), "high");
+        assertEquals(opus.getAsJsonObject("output_config").get("effort").getAsString(), "xhigh");
         assertFalse(opus.getAsJsonObject("output_config").getAsJsonObject("format").getAsJsonObject("schema")
                 .getAsJsonObject("properties").has("escalate"));
         final FakeServer.Received opusRequest = anthropic.received.get(anthropic.received.size() - 1);
@@ -403,7 +403,8 @@ public class TieredAgentTest {
 
         final JsonObject first = anthropicBodies(OPUS).get(0);
         assertNull(first.getAsJsonObject("output_config").get("format"), "a plan is plain text, not a JSON answer");
-        assertEquals(first.getAsJsonObject("output_config").get("effort").getAsString(), "high");
+        assertEquals(first.getAsJsonObject("output_config").get("effort").getAsString(), "xhigh");
+        assertEquals(first.get("max_tokens").getAsLong(), 64_000L, "room for the thinking, which counts toward the limit");
         assertTrue(lastUserText(first).contains("Write the game plan."));
         final String second = lastUserText(anthropicBodies(OPUS).get(1));
         assertTrue(second.startsWith("# GAME PLAN\nRamp with Cultivate"), "the turn plan is made with the game plan in view");

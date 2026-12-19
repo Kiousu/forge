@@ -45,8 +45,10 @@ public final class TierSettings {
     /** Null = the SDK's default (api.anthropic.com). */
     public String anthropicBaseUrl;
     public String strategistModel = "claude-opus-5-5";
-    public String strategistEffort = "high";
-    public long strategistMaxTokens = 16_000;
+    /** The strategist plans whole turns: at "high" it thought too little to count the triggers of a turn. */
+    public String strategistEffort = "xhigh";
+    /** A hard limit on thinking and answer together; at xhigh effort the thinking needs the room. */
+    public long strategistMaxTokens = 64_000;
     /** Ask the API to retry a refused strategist request on another model (server-side fallback beta). */
     public boolean strategistFallbacks = true;
     public String reviewerModel = "claude-haiku-5-5";
@@ -65,7 +67,7 @@ public final class TierSettings {
     // ---- deadlines ----
     public Duration jevTimeout = Duration.ofSeconds(3);
     public Duration reviewerTimeout = Duration.ofSeconds(20);
-    public Duration strategistTimeout = Duration.ofSeconds(120);
+    public Duration strategistTimeout = Duration.ofSeconds(300);
     /** No deadlines at all: every tier waits as long as the model takes. */
     public boolean waitForModel;
 

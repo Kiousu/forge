@@ -32,6 +32,30 @@ public class TierSettingsTest {
         }
     }
 
+    /**
+     * The strategist plans whole turns: it runs at xhigh effort, which needs a large output limit (thinking counts
+     * toward it) and time to think.
+     */
+    @Test
+    public void theStrategistThinksHardAndHasRoomAndTimeForIt() {
+        final TierSettings s = new TierSettings();
+        assertEquals(s.strategistEffort, "xhigh");
+        assertEquals(s.strategistMaxTokens, 64_000L);
+        assertEquals(s.strategistTimeout, java.time.Duration.ofSeconds(300));
+    }
+
+    /**
+     * One decision may wait for each model in turn: the limit around a decision is longer than their deadlines
+     * together, or it would cut a model off before that model's own deadline.
+     */
+    @Test
+    public void theLimitAroundADecisionOutlastsTheModelsDeadlinesTogether() {
+        final TierSettings s = new TierSettings();
+        final long together = s.jevTimeout.plus(s.reviewerTimeout).plus(s.strategistTimeout).toSeconds();
+        final int around = new forge.llm.control.LlmPlayerConfig().decisionTimeoutSeconds;
+        org.testng.Assert.assertTrue(around > together, around + " s around a decision, " + together + " s for the models");
+    }
+
     /** An OpenRouter key set for other uses does not switch Jev on by itself. */
     @Test
     public void anOpenRouterKeyOfItsOwnDoesNotTurnJevOn() {

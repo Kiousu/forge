@@ -49,9 +49,10 @@ public final class LlmPlayerConfig {
 
     /**
      * Wall-clock limit for one agent call (a decision or a summary). A call that exceeds it is abandoned and
-     * treated as an agent failure, so a hung model can never hang the game. 0 = no limit.
+     * treated as an agent failure, so a hung model can never hang the game. 0 = no limit. It must be longer than
+     * the deadlines of the tiers together (3 s, 20 s and 300 s), or it would cut a model off before its own deadline.
      */
-    public int decisionTimeoutSeconds = 180;
+    public int decisionTimeoutSeconds = 360;
 
     /**
      * When the top of the stack is the player's own spell/ability, do not ask the agent whether to respond to

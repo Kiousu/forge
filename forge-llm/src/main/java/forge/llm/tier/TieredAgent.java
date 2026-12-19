@@ -86,11 +86,26 @@ public final class TieredAgent implements ModelAgent {
 
     static final String TURN_PLAN_INSTRUCTIONS = """
             You are the strategist of a Magic: The Gathering player, at the start of the player's main phase. Read
-            the game plan, the memory and the board, then write the plan for this turn that faster models will follow
-            for each decision in it: the land to play, the spells and abilities to use and in what order, what to
-            attack with and at whom, what mana or cards to hold back for the opponents' turns and why, and what
-            would make you change the plan. Be concrete: name cards and players. At most 100 words of plain text, no
-            headings, no preamble.
+            the game plan, the memory and the board, then write the plan for this turn. Faster models carry it out,
+            one decision at a time, and they see the real board at each decision; you see it only now.
+
+            Before you write, work the turn through one event at a time: each land that enters, each spell cast and
+            each trigger, in order, with the board as it stands after each. Count every trigger on its own: a land
+            that fetches another land is two lands entering, and an ability that triggers for each of them triggers
+            twice. Work through the other lines you could take in the same way, and choose the strongest.
+
+            The plan gives the steps in order: the land to play, the spells and abilities to use. With each step,
+            give the reason it comes at that point (what it sets up, which trigger it is for), so that the models
+            can go on correctly if a step turns out differently. Say what mana or cards to hold back for the
+            opponents' turns and why, and what would make you change the plan.
+
+            Do not fix the attack on sizes you predict. Give it as conditions the models check when attackers are
+            declared: which creatures attack and at whom if what is true then, and which stay home for what reason
+            (for example: every creature that cannot be blocked at a loss attacks if the opponent has no untapped
+            creature; one stays home if the swing back would otherwise kill you). Where you state a size or an
+            amount of damage, say that it is your estimate and that the board decides.
+
+            Be concrete: name cards and players. At most 250 words of plain text, no headings, no preamble.
             """;
 
     /** What the Claude tiers of one session have not seen yet. */

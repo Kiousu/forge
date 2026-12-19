@@ -95,7 +95,7 @@ public class RunOptionsTest {
 
     @Test
     public void theDefaultTimeoutAndRetryOptionsReachThePlayerConfig() {
-        assertEquals(parse().playerConfig().decisionTimeoutSeconds, 180);
+        assertEquals(parse().playerConfig().decisionTimeoutSeconds, 360);
         assertEquals(parse("--decision-timeout", "60").playerConfig().decisionTimeoutSeconds, 60);
         assertEquals(parse("--max-retries", "3").playerConfig().maxRetries, 3);
     }
