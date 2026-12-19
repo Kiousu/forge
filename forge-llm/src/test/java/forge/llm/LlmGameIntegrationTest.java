@@ -448,6 +448,48 @@ public class LlmGameIntegrationTest {
         assertEquals(forge.llm.bridge.ManaPlanner.maxX(pain, pain.getActivatingPlayer()), 1, "three lands, one of them a pain land twice");
     }
 
+    /**
+     * Cards revealed to the seat and values a player announces are not in the match log: the engine tells each
+     * controller. The seat must pass them to the model, in the full prompt, in what the fast model reads, and - only
+     * the new ones - in the later prompts of a session.
+     */
+    @Test
+    public void whatIsRevealedToTheSeatReachesTheModel() {
+        Deck d1 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][0]));
+        Deck d2 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][1]));
+        AuditingAgent agent = new AuditingAgent();
+        Game game = GameLauncher.newMatch(List.of(
+                new RegisteredPlayer(d1).setPlayer(new LobbyPlayerLlm("LLM", agent, testConfig())),
+                new RegisteredPlayer(d2).setPlayer(GamePlayerUtil.createAiPlayer("AI", 1)))).createGame();
+        game.setAge(forge.game.GameStage.Play);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+
+        forge.game.card.Card bolt = forge.game.card.Card.fromPaperCard(FModel.getMagicDb().getCommonCards().getCard("Lightning Bolt"), opponent);
+        opponent.getZone(forge.game.zone.ZoneType.Hand).add(bolt);
+        game.getAction().reveal(new forge.game.card.CardCollection(bolt), opponent);
+        game.getAction().notifyOfValue(null, opponent, "The chosen creature type is Goblin", null);
+
+        me.getController().chooseStartingPlayer(true);
+        AgentRequest first = agent.requests.get(agent.requests.size() - 1);
+        assertTrue(first.newSession());
+        assertTrue(first.prompt().contains("Lightning Bolt"), "the revealed card is in the prompt: " + first.prompt());
+        assertTrue(first.prompt().contains("AI's hand"), "with whose it is and where: " + first.prompt());
+        assertTrue(first.prompt().contains("deals 3 damage"), "with its text: " + first.prompt());
+        assertTrue(first.prompt().contains("The chosen creature type is Goblin"), "the announced value is in the prompt");
+        assertTrue(first.context().snapshot().get().contains("Lightning Bolt"), "what the fast model reads carries it too");
+
+        forge.game.card.Card counter = forge.game.card.Card.fromPaperCard(FModel.getMagicDb().getCommonCards().getCard("Counterspell"), opponent);
+        opponent.getZone(forge.game.zone.ZoneType.Hand).add(counter);
+        game.getAction().reveal(new forge.game.card.CardCollection(counter), opponent);
+
+        me.getController().chooseStartingPlayer(true);
+        AgentRequest second = agent.requests.get(agent.requests.size() - 1);
+        assertFalse(second.newSession());
+        assertTrue(second.prompt().contains("Counterspell"), "a later prompt carries what was shown since: " + second.prompt());
+        assertFalse(second.prompt().contains("Lightning Bolt"), "and does not repeat what the session already has");
+    }
+
     private static forge.game.player.Player llmSeat(Game game) {
         return game.getPlayers().stream().filter(p -> p.getName().equals("LLM")).findFirst().orElseThrow();
     }

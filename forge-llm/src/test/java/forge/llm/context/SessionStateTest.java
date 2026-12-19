@@ -26,6 +26,18 @@ public class SessionStateTest {
     }
 
     @Test
+    public void whatWasShownInAnUndeliveredPromptIsShownAgain() {
+        SessionState s = new SessionState("k");
+        s.checkpoint();
+        s.promptBuilt(10, 2);
+        assertEquals(s.seenCursor(), 2);
+        s.checkpoint();
+        s.promptBuilt(25, 5);
+        s.rollback();
+        assertEquals(s.seenCursor(), 2, "the three things shown in the undelivered prompt are still to be shown");
+    }
+
+    @Test
     public void aDeliveredPromptStays() {
         SessionState s = new SessionState("k");
         s.checkpoint();

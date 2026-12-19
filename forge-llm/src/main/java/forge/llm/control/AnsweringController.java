@@ -50,6 +50,7 @@ import forge.game.zone.ZoneType;
 import forge.item.PaperCard;
 import forge.llm.action.ChoiceOption;
 import forge.llm.action.PriorityActionEnumerator;
+import forge.util.MessageUtil;
 
 /**
  * Answers the engine's lesser questions for an LLM seat through the {@link Asker}: each is put to the model, and
@@ -939,18 +940,57 @@ public abstract class AnsweringController extends PlayerControllerAi implements 
 
     // ---- notifications: nothing to decide, and nothing for the built-in AI's memory -----------------------
 
+    /**
+     * Something the game shows this player: the engine tells each controller, and it is not in the match log. The
+     * player's memory keeps it, so the model reads it in its prompts.
+     */
+    protected abstract void shown(String what);
+
     @Override
     public void reveal(CardCollectionView cards, ZoneType zone, Player owner, String messagePrefix, boolean addMsgSuffix) {
+        final Player me = getPlayer();
+        final StringBuilder sb = new StringBuilder("Revealed to you");
+        if (owner != null || zone != null) {
+            sb.append(" from ").append(owner == null ? "the " : me.equals(owner) ? "your " : owner.getName() + "'s ")
+                    .append(zone == null ? "cards" : zone.name().toLowerCase());
+        }
+        if (messagePrefix != null && !messagePrefix.isBlank()) {
+            sb.append(" (").append(MessageUtil.formatMessage(messagePrefix.trim(), me, owner)).append(')');
+        }
+        if (cards == null || cards.isEmpty()) {
+            sb.append(": no cards");
+        } else {
+            final List<String> texts = new ArrayList<>();
+            for (Card c : cards) {
+                texts.add(ChoiceLabels.cardText(me, c, true));
+            }
+            sb.append(": ").append(String.join("; ", texts));
+        }
+        shown(sb.toString());
         // the model sees revealed cards through the game state it is shown
     }
 
     @Override
     public void reveal(List<CardView> cards, ZoneType zone, PlayerView owner, String messagePrefix, boolean addMsgSuffix) {
+        final CardCollection found = new CardCollection();
+        if (cards != null) {
+            for (CardView view : cards) {
+                final Card c = getGame().findByView(view);
+                if (c != null) {
+                    found.add(c);
+                }
+            }
+        }
+        reveal(found, zone, owner == null ? null : getGame().getPlayer(owner), messagePrefix, addMsgSuffix);
         // the model sees revealed cards through the game state it is shown
     }
 
     @Override
     public void notifyOfValue(SpellAbility saSource, GameObject realtedTarget, String value) {
+        if (value == null || value.isBlank() || saSource != null && saSource.isManaAbility()) {
+            return; // mana made is in the match log
+        }
+        shown("Announced" + about(saSource) + ": " + MessageUtil.formatNotificationMessage(saSource, getPlayer(), realtedTarget, value));
         // nothing to decide
     }
 

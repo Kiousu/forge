@@ -66,6 +66,20 @@ public class ContextManagerTest {
         ctx = new ContextManager("Alice", agent);
     }
 
+    /** What only this player was shown stays in its memory for the whole game and reaches the turn summary. */
+    @Test
+    public void whatThePlayerWasShownIsRememberedAndSummarized() {
+        ctx.sawSomething(true, "T3 Main: Revealed from Bob's hand: Lightning Bolt");
+        ctx.sawSomething(false, "T4 Upkeep: Bob chose Goblin");
+        assertEquals(ctx.memory().seen(), List.of("T3 Main: Revealed from Bob's hand: Lightning Bolt", "T4 Upkeep: Bob chose Goblin"));
+
+        ctx.onOwnTurnEnded();
+        assertTrue(agent.summaries.get(0).transcript().contains("Lightning Bolt"), agent.summaries.get(0).transcript());
+        ctx.onOwnTurnBegan();
+        assertTrue(agent.summaries.get(1).transcript().contains("Bob chose Goblin"), agent.summaries.get(1).transcript());
+        assertEquals(ctx.memory().seen().size(), 2, "it stays for the prompts of later turns");
+    }
+
     @Test
     public void sameKeyKeepsTheSessionOpenAndNewKeyClosesTheOld() {
         SessionState a = ctx.session("T1-own");

@@ -30,6 +30,22 @@ public final class PromptBuilder {
 
     /** Log lines kept in a compact full prompt (see {@link #full}). */
     static final int COMPACT_LOG_LINES = 40;
+    /** How many of the things shown to the player a prompt lists at most (the most recent ones). */
+    static final int SEEN_LINES = 30;
+    static final int COMPACT_SEEN_LINES = 10;
+    private static final String SEEN_NOTE = " (cards revealed to you and choices announced; these are not in the match log)\n";
+
+    /** Lists what the player was shown from index {@code from} on, the last {@code max} of it; nothing if there is none. */
+    private static void appendSeen(StringBuilder sb, String heading, List<String> seen, int from, int max) {
+        final int start = Math.max(Math.max(0, from), seen.size() - max);
+        if (start >= seen.size()) {
+            return;
+        }
+        sb.append(heading);
+        for (String line : seen.subList(start, seen.size())) {
+            sb.append("- ").append(line).append('\n');
+        }
+    }
 
     /**
      * Prompt for the first decision of a session. Advances the session's log cursor. The standing instructions
@@ -68,21 +84,23 @@ public final class PromptBuilder {
         sb.append(compact ? "\n# MATCH LOG (only the most recent events; the context window is small)\n"
                         : "\n# MATCH LOG (everything that has happened so far)\n")
                 .append(MatchLogView.render(MatchLogView.since(game, 0), logLines)).append('\n');
+        appendSeen(sb, "\n# SHOWN TO YOU" + SEEN_NOTE, memory.seen(), 0, compact ? COMPACT_SEEN_LINES : SEEN_LINES);
 
         appendBoardAndDecision(sb, me, kind, set, session, headline, "\n# CURRENT STATE\n");
-        session.promptBuilt(MatchLogView.cursor(game));
+        session.promptBuilt(MatchLogView.cursor(game), memory.seen().size());
         return sb.toString();
     }
 
     /** Prompt for a later decision in an already-open session. Advances the session's log cursor. */
-    public String delta(Player me, DecisionKind kind, ActionSet set, SessionState session, String headline) {
+    public String delta(Player me, DecisionKind kind, ActionSet set, Memory memory, SessionState session, String headline) {
         final Game game = me.getGame();
         final StringBuilder sb = new StringBuilder();
         sb.append("# UPDATE (decision ").append(session.decisionNumber()).append(" of this session)\n");
         sb.append("## What happened since your last decision\n")
                 .append(MatchLogView.render(MatchLogView.since(game, session.logCursor()), maxLogLines)).append('\n');
+        appendSeen(sb, "\n## Shown to you since your last decision" + SEEN_NOTE, memory.seen(), session.seenCursor(), SEEN_LINES);
         appendBoardAndDecision(sb, me, kind, set, session, headline, "\n## Current state\n");
-        session.promptBuilt(MatchLogView.cursor(game));
+        session.promptBuilt(MatchLogView.cursor(game), memory.seen().size());
         return sb.toString();
     }
 
@@ -105,6 +123,7 @@ public final class PromptBuilder {
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
         sb.append("\n# RECENT EVENTS\n")
                 .append(MatchLogView.render(MatchLogView.since(game, 0), COMPACT_LOG_LINES)).append('\n');
+        appendSeen(sb, "\n# SHOWN TO YOU" + SEEN_NOTE, memory.seen(), 0, COMPACT_SEEN_LINES);
         final GameStateRenderer.Rendered rendered = renderer.render(me);
         sb.append("\n# CURRENT STATE\n").append(rendered.board()).append('\n');
         final String reference = renderer.cardReference(rendered.mentioned(), new java.util.HashSet<>());
@@ -142,6 +161,7 @@ public final class PromptBuilder {
         sb.append("\n## Cards still in your library\n").append(DeckSummary.libraryComposition(me)).append('\n');
         sb.append("\n# RECENT EVENTS\n")
                 .append(MatchLogView.render(MatchLogView.since(game, 0), COMPACT_LOG_LINES)).append('\n');
+        appendSeen(sb, "\n# SHOWN TO YOU" + SEEN_NOTE, memory.seen(), 0, SEEN_LINES);
         final GameStateRenderer.Rendered rendered = renderer.render(me);
         sb.append("\n# CURRENT STATE\n").append(rendered.board()).append('\n');
         final String reference = renderer.cardReference(rendered.mentioned(), new java.util.HashSet<>());

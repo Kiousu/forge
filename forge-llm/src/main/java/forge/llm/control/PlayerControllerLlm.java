@@ -1767,7 +1767,7 @@ public class PlayerControllerLlm extends AnsweringController {
         session.checkpoint();
         String prompt = fresh
                 ? prompts.full(player, kind, set, ctx.memory(), session, headline, false)
-                : (newTurnPlan.isEmpty() ? "" : prompts.planNotice(newTurnPlan)) + prompts.delta(player, kind, set, session, headline);
+                : (newTurnPlan.isEmpty() ? "" : prompts.planNotice(newTurnPlan)) + prompts.delta(player, kind, set, ctx.memory(), session, headline);
 
         consultationsThisTurn++;
         stats.consultations.incrementAndGet();
@@ -1995,6 +1995,14 @@ public class PlayerControllerLlm extends AnsweringController {
         final boolean main = ownTurn && ph.getPhase() != null && ph.getPhase().isMain();
         return new DecisionContext(0, ph.getTurn(), ownTurn, main, opponentOnStack, headline,
                 () -> prompts.snapshot(player, kind, set, ctx.memory(), headline));
+    }
+
+    @Override
+    protected void shown(String what) {
+        final PhaseHandler ph = getGame().getPhaseHandler();
+        final String phase = ph.getPhase() == null ? "before the game" : ph.getPhase().nameForUi;
+        ctx.sawSomething(ph.isPlayerTurn(player), "T" + ph.getTurn() + " " + phase + ": " + what);
+        log("shown", "text", what);
     }
 
     private void record(boolean ownTurn, PhaseHandler ph, String what, String reasoning) {

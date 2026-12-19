@@ -38,6 +38,7 @@ public final class ContextManager {
     private String instantSummary = "";
     private final List<String> turnTranscript = new ArrayList<>();
     private final List<String> instantTranscript = new ArrayList<>();
+    private final List<String> seen = new ArrayList<>();
     private SessionState current;
     private int summariesMade;
 
@@ -53,7 +54,7 @@ public final class ContextManager {
     }
 
     public Memory memory() {
-        return new Memory(previousTurnSummary, instantSummary, gamePlan, turnPlan);
+        return new Memory(previousTurnSummary, instantSummary, gamePlan, turnPlan, List.copyOf(seen));
     }
 
     public int summariesMade() {
@@ -123,6 +124,15 @@ public final class ContextManager {
     }
 
     /** Appends a line to the transcript of the own turn or of the opponents' turns. */
+    /**
+     * Something the game showed this player and nobody else is told of in the match log: cards revealed to it, a value
+     * a player announced. It is kept for the prompts of the whole game and goes into the notes the summaries are made of.
+     */
+    public void sawSomething(boolean ownTurn, String line) {
+        seen.add(line);
+        record(ownTurn, line);
+    }
+
     public void record(boolean ownTurn, String line) {
         (ownTurn ? turnTranscript : instantTranscript).add(line);
     }

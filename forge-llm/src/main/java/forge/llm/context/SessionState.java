@@ -10,7 +10,10 @@ public final class SessionState {
     private int logCursor;
     private final Set<String> cardTextSent = new HashSet<>();
 
+    private int seenCursor;
+
     private int savedDecisions;
+    private int savedSeenCursor;
     private int savedLogCursor;
     private Set<String> savedCardTextSent = Set.of();
 
@@ -32,8 +35,19 @@ public final class SessionState {
     }
 
     public void promptBuilt(int newLogCursor) {
+        promptBuilt(newLogCursor, seenCursor);
+    }
+
+    /** A prompt was built that tells the game log up to the first index and what the player was shown up to the second. */
+    public void promptBuilt(int newLogCursor, int newSeenCursor) {
         decisions++;
         logCursor = newLogCursor;
+        seenCursor = newSeenCursor;
+    }
+
+    /** How many of the things shown to the player ({@link Memory#seen()}) this session has already been told. */
+    public int seenCursor() {
+        return seenCursor;
     }
 
     /** Raw game-log index up to which this session has already been told what happened. */
@@ -54,12 +68,14 @@ public final class SessionState {
     public void checkpoint() {
         savedDecisions = decisions;
         savedLogCursor = logCursor;
+        savedSeenCursor = seenCursor;
         savedCardTextSent = new HashSet<>(cardTextSent);
     }
 
     public void rollback() {
         decisions = savedDecisions;
         logCursor = savedLogCursor;
+        seenCursor = savedSeenCursor;
         cardTextSent.clear();
         cardTextSent.addAll(savedCardTextSent);
     }
