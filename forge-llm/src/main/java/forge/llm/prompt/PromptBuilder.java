@@ -184,6 +184,11 @@ public final class PromptBuilder {
         if (!memory.turnPlan().isBlank()) {
             sb.append("## Plan for this turn (from your strategist)\n").append(memory.turnPlan().trim()).append('\n');
         }
+        if (!memory.lastTurnPlan().isBlank()) {
+            sb.append("## Plan from your last turn (from your strategist; its steps are done or past, but what it says "
+                    + "about the opponents' turns - what to block with, what to keep, what to hold mana for - still holds)\n")
+                    .append(memory.lastTurnPlan().trim()).append('\n');
+        }
     }
 
     /** A short reminder appended on retry when the previous answer was rejected. */

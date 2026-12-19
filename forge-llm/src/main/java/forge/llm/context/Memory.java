@@ -9,9 +9,11 @@ import java.util.List;
  * @param instantSummary      instant-speed activity during the opponents' turns since then, compressed
  * @param gamePlan            how to pilot the deck in this game (empty until made, or if plans are off)
  * @param turnPlan            what to do in the current own turn (empty outside own turns or before it is made)
+ * @param lastTurnPlan        the plan of the player's last own turn, kept through the opponents' turns that follow it
  * @param seen                what the game showed this player only, in order: revealed cards, announced values
  */
-public record Memory(String previousTurnSummary, String instantSummary, String gamePlan, String turnPlan, List<String> seen) {
+public record Memory(String previousTurnSummary, String instantSummary, String gamePlan, String turnPlan, String lastTurnPlan,
+                     List<String> seen) {
     public static final Memory NONE = new Memory("", "", "", "");
 
     public Memory(String previousTurnSummary, String instantSummary) {
@@ -19,6 +21,6 @@ public record Memory(String previousTurnSummary, String instantSummary, String g
     }
 
     public Memory(String previousTurnSummary, String instantSummary, String gamePlan, String turnPlan) {
-        this(previousTurnSummary, instantSummary, gamePlan, turnPlan, List.of());
+        this(previousTurnSummary, instantSummary, gamePlan, turnPlan, "", List.of());
     }
 }

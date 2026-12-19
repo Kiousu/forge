@@ -660,6 +660,158 @@ public class LlmGameIntegrationTest {
         assertTrue(asked, "in four games the seat never had its own spell on the stack with something it could do");
     }
 
+    /** What the strategist said about the opponents' turns reaches the decisions made on those turns. */
+    @Test
+    public void thePlanOfTheLastTurnIsShownOnTheOpponentsTurn() {
+        boolean shown = false;
+        for (long seed : new long[] {3, 11, 17, 23}) {
+            AuditingAgent agent = new AuditingAgent();
+            play(agent, testConfig(), DECK_PAIRS[0], seed);
+            shown = agent.requests.stream().anyMatch(r -> r.sessionKey().endsWith("-resp") && r.newSession()
+                    && r.prompt().contains("## Plan from your last turn") && r.prompt().contains("PLAN-TURN"));
+            if (shown) {
+                break;
+            }
+        }
+        assertTrue(shown, "no decision on an opponent's turn carried the plan of the seat's last turn");
+    }
+
+    /** The opponent attacks the LLM seat with the named creatures; the seat has the named creatures to block with. */
+    private record Attack(Game game, forge.game.player.Player me, forge.game.combat.Combat combat,
+                          List<forge.game.card.Card> attackers, List<forge.game.card.Card> blockers) {
+    }
+
+    private static Attack attackOnTheSeat(DecisionAgent agent, int life, List<String> attackers, List<String> blockers) {
+        Game game = gameInTheSeatsMainPhase(agent);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        me.setLife(life, null);
+        game.getPhaseHandler().devModeSet(forge.game.phase.PhaseType.COMBAT_DECLARE_BLOCKERS, opponent);
+        forge.game.combat.Combat combat = new forge.game.combat.Combat(opponent);
+        List<forge.game.card.Card> attacking = new ArrayList<>();
+        for (String name : attackers) {
+            forge.game.card.Card c = put(game, opponent, forge.game.zone.ZoneType.Battlefield, name);
+            combat.addAttacker(c, me);
+            attacking.add(c);
+        }
+        List<forge.game.card.Card> blocking = new ArrayList<>();
+        for (String name : blockers) {
+            blocking.add(put(game, me, forge.game.zone.ZoneType.Battlefield, name));
+        }
+        return new Attack(game, me, combat, attacking, blocking);
+    }
+
+    /**
+     * The block question carries the arithmetic the game itself would do: what the attack deals if nothing blocks, and
+     * for each possible block which of the two creatures dies. A model that works this out in its head gets it wrong
+     * now and then (a 1/1 "survives" 1 damage).
+     */
+    @Test
+    public void theBlockQuestionSaysWhatTheAttackDealsAndWhoDiesInEachBlock() {
+        final AuditingAgent agent = new AuditingAgent();
+        final Attack a = attackOnTheSeat(agent, 20, List.of("Grizzly Bears"), List.of("Llanowar Elves", "Giant Spider"));
+
+        a.me().getController().declareBlockers(a.me(), a.combat());
+
+        final AgentRequest asked = agent.requests.stream().filter(r -> r.kind() == DecisionKind.BLOCK).findFirst().orElseThrow();
+        assertTrue(asked.prompt().contains("If you block nothing, the attackers deal 2 combat damage to you: your life goes from 20 to 18."),
+                asked.prompt());
+        String elves = "";
+        String spider = "";
+        for (GameAction option : asked.options()) {
+            if (option.describe().contains("(#" + a.blockers().get(0).getId() + ")")) {
+                elves = option.describe();
+            } else if (option.describe().contains("(#" + a.blockers().get(1).getId() + ")")) {
+                spider = option.describe();
+            }
+        }
+        assertTrue(elves.contains("your blocker dies, the attacker survives"), "a 1/1 in front of a 2/2: " + elves);
+        assertTrue(spider.contains("your blocker survives, the attacker dies"), "a 2/4 in front of a 2/2: " + spider);
+    }
+
+    /** The arithmetic behind the block question, keyword by keyword. */
+    @Test
+    public void combatArithmeticCountsFirstStrikeDoubleStrikeDeathtouchTrampleAndIndestructible() {
+        Game game = gameInTheSeatsMainPhase(new AuditingAgent());
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        final forge.game.zone.ZoneType field = forge.game.zone.ZoneType.Battlefield;
+        forge.game.card.Card bears = put(game, opponent, field, "Grizzly Bears");
+        forge.game.card.Card wurm = put(game, opponent, field, "Craw Wurm");
+        forge.game.card.Card knight = put(game, opponent, field, "White Knight");
+        forge.game.card.Card elves = put(game, me, field, "Llanowar Elves");
+        forge.game.card.Card rats = put(game, me, field, "Typhoid Rats");
+        forge.game.card.Card myr = put(game, me, field, "Darksteel Myr");
+        forge.game.card.Card myBears = put(game, me, field, "Grizzly Bears");
+
+        assertEquals(forge.llm.action.CombatMath.duel(bears, elves), new forge.llm.action.CombatMath.Duel(true, false), "2/2 into 1/1");
+        assertEquals(forge.llm.action.CombatMath.duel(wurm, rats), new forge.llm.action.CombatMath.Duel(true, true), "deathtouch kills the 6/4");
+        assertEquals(forge.llm.action.CombatMath.duel(knight, myBears), new forge.llm.action.CombatMath.Duel(true, false),
+                "first strike kills the 2/2 before it deals damage");
+        assertEquals(forge.llm.action.CombatMath.duel(wurm, myr), new forge.llm.action.CombatMath.Duel(false, false), "indestructible");
+
+        // a 2/2 with double strike and trample, blocked by a 1/1: 1 tramples over in the first step, all 2 in the second
+        bears.addChangedCardKeywords(List.of("Double Strike", "Trample"), null, false, game.getNextTimestamp(), null);
+        forge.game.combat.Combat combat = new forge.game.combat.Combat(opponent);
+        combat.addAttacker(bears, me);
+        combat.addAttacker(wurm, me);
+        assertEquals(forge.llm.action.CombatMath.damageTo(me, combat), 4 + 6, "unblocked: the double striker deals 2 twice");
+        combat.addBlocker(bears, elves);
+        assertEquals(forge.llm.action.CombatMath.damageTo(me, combat), 3 + 6, "blocked by a 1/1 it still tramples for 1, then 2");
+        combat.addBlocker(wurm, myr);
+        assertEquals(forge.llm.action.CombatMath.damageTo(me, combat), 3, "a blocked attacker without trample deals nothing to the player");
+    }
+
+    private static DecisionAgent noBlocksFirstThenTheFirstBlock(List<AgentRequest> blockQuestions) {
+        return new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                if (request.kind() != DecisionKind.BLOCK) {
+                    return AgentChoice.of(request.options().get(0).id(), "");
+                }
+                blockQuestions.add(request);
+                return blockQuestions.size() == 1 ? AgentChoice.none("Blocking is the only way to live, so I block.")
+                        : AgentChoice.of(request.options().get(0).id(), "block it");
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return "";
+            }
+        };
+    }
+
+    /**
+     * A block answer that loses the game on the spot, when creatures left out could have prevented it, is put back
+     * once with the arithmetic. A model worked out that only a block saved it and then sent no blocks.
+     */
+    @Test
+    public void aBlockAnswerThatLosesTheGameWhenABlockWouldSaveItIsAskedAgain() {
+        final List<AgentRequest> blockQuestions = new ArrayList<>();
+        final Attack a = attackOnTheSeat(noBlocksFirstThenTheFirstBlock(blockQuestions), 2, List.of("Grizzly Bears"), List.of("Giant Spider"));
+
+        a.me().getController().declareBlockers(a.me(), a.combat());
+
+        assertEquals(blockQuestions.size(), 2, "asked again once");
+        assertTrue(blockQuestions.get(0).prompt().contains("your life goes from 2 to 0, and you lose the game"), blockQuestions.get(0).prompt());
+        assertTrue(blockQuestions.get(1).prompt().contains("With these blocks you take 2 combat damage"), blockQuestions.get(1).prompt());
+        assertTrue(blockQuestions.get(1).prompt().contains("you lose the game"), blockQuestions.get(1).prompt());
+        assertTrue(a.combat().getBlockers(a.attackers().get(0)).contains(a.blockers().get(0)), "the second answer, a block, stands");
+    }
+
+    /** When no block can save the seat, an answer that takes the damage is not questioned. */
+    @Test
+    public void aBlockAnswerIsNotQuestionedWhenNoBlockWouldSaveTheSeat() {
+        final List<AgentRequest> blockQuestions = new ArrayList<>();
+        final Attack a = attackOnTheSeat(noBlocksFirstThenTheFirstBlock(blockQuestions), 2,
+                List.of("Grizzly Bears", "Grizzly Bears"), List.of("Giant Spider"));
+
+        a.me().getController().declareBlockers(a.me(), a.combat());
+
+        assertEquals(blockQuestions.size(), 1, "one blocker cannot stop two attackers of 2 at 2 life");
+        assertTrue(a.combat().getBlockers(a.attackers().get(0)).isEmpty() && a.combat().getBlockers(a.attackers().get(1)).isEmpty());
+    }
+
     private static forge.game.player.Player llmSeat(Game game) {
         return game.getPlayers().stream().filter(p -> p.getName().equals("LLM")).findFirst().orElseThrow();
     }

@@ -80,6 +80,12 @@ The stub agents (no model needed) drive the tests.
   log lines, current board, new options).
 * **After the turn:** the transcript is compressed (`DecisionAgent.summarize`) into `previousTurnSummary`,
   replacing the previous one (which is handed to the summarizer so memory carries forward).
+  The turn plan itself stays in the prompts, as "Plan from your last turn", until the seat's next turn begins:
+  what it says about blocking and about what to keep is too fine for a 120-word summary.
+* **Blocks:** the block question says what the attack deals if nothing blocks and, after each option, which of
+  the two creatures dies (`CombatMath`: power, toughness, marked damage, first strike, double strike,
+  deathtouch, trample, indestructible; nothing else). A block answer that loses the game while creatures left
+  out could have prevented it is put back once.
 * **Opponents' turns:** responses use a separate session whose context is the last-turn summary. Instant-
   speed activity is logged separately.
 * **When the next own turn begins:** that instant-speed log is compressed into `instantSummary`; both

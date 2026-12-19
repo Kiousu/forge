@@ -45,6 +45,8 @@ public final class ContextManager {
     private String gamePlan = "";
     private boolean gamePlanAsked;
     private String turnPlan = "";
+    /** The plan of the last own turn: what it says about the opponents' turns holds until the next own turn begins. */
+    private String lastTurnPlan = "";
     private int turnPlanTurn = -1;
     private int plansMade;
 
@@ -54,7 +56,7 @@ public final class ContextManager {
     }
 
     public Memory memory() {
-        return new Memory(previousTurnSummary, instantSummary, gamePlan, turnPlan, List.copyOf(seen));
+        return new Memory(previousTurnSummary, instantSummary, gamePlan, turnPlan, lastTurnPlan, List.copyOf(seen));
     }
 
     public int summariesMade() {
@@ -142,6 +144,7 @@ public final class ContextManager {
         closeCurrentSession();
         turnTranscript.clear();
         turnPlan = "";
+        lastTurnPlan = "";
         if (instantTranscript.isEmpty()) {
             instantSummary = "";
             return;
@@ -153,6 +156,7 @@ public final class ContextManager {
     /** The player's turn is over: compress it into the memory for next time. */
     public void onOwnTurnEnded() {
         closeCurrentSession();
+        lastTurnPlan = turnPlan; // the summary below is 120 words: what the plan says about blocking does not survive it
         turnPlan = "";
         if (turnTranscript.isEmpty() && instantSummary.isEmpty()) {
             return; // nothing happened that is worth a model call; last turn's summary stays as it was

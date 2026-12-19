@@ -180,6 +180,25 @@ public class ContextManagerTest {
         assertTrue(ctx.needsTurnPlan(5));
     }
 
+    /**
+     * A turn plan also says what to do on the opponents' turns that follow (what to block with, what to keep). When
+     * the turn ends it stays in memory as the plan of the last turn, until the player's next turn begins.
+     */
+    @Test
+    public void aTurnPlanStaysAsTheLastTurnsPlanUntilThePlayersNextTurn() {
+        ctx.makeTurnPlan(3, "board");
+        assertEquals(ctx.memory().lastTurnPlan(), "", "during its own turn it is the plan for this turn only");
+
+        ctx.onOwnTurnEnded();
+        assertEquals(ctx.memory().turnPlan(), "");
+        assertEquals(ctx.memory().lastTurnPlan(), "P(TURN@3)", "kept for the opponents' turns");
+        ctx.onOtherTurnEnded();
+        assertEquals(ctx.memory().lastTurnPlan(), "P(TURN@3)", "through every opponent's turn");
+
+        ctx.onOwnTurnBegan();
+        assertEquals(ctx.memory().lastTurnPlan(), "", "the next own turn gets a plan of its own");
+    }
+
     @Test
     public void aFailedPlanIsNoPlanAndIsNotAskedForAgainThatTurn() {
         agent.failPlans = true;

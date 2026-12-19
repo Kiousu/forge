@@ -59,6 +59,7 @@ import forge.item.PaperCard;
 import forge.llm.action.ActionSet;
 import forge.llm.action.AttackAction;
 import forge.llm.action.BlockAction;
+import forge.llm.action.CombatMath;
 import forge.llm.action.ChoiceOption;
 import forge.llm.action.CombatActionEnumerator;
 import forge.llm.action.GameAction.TargetKind;
@@ -557,9 +558,11 @@ public class PlayerControllerLlm extends AnsweringController {
         if (consultationsThisTurn >= cfg.maxConsultationsPerTurn) {
             return false;
         }
+        lethalBlocksPutBack = false;
         final AgentChoice choice = consult(DecisionKind.BLOCK, set,
                 "Declare blockers. Choose any number of the 'Block' options below (each of your creatures blocks "
-                        + "at most one attacker; several creatures may gang-block one attacker), or NONE to not block.",
+                        + "at most one attacker; several creatures may gang-block one attacker), or NONE to not block."
+                        + ifNothingBlocks(combat),
                 c -> applyBlocks(set, c, combat));
         if (choice == null) {
             undoAllBlocks(combat);
@@ -599,7 +602,69 @@ public class PlayerControllerLlm extends AnsweringController {
             undo(combat, added);
             return "That block declaration breaks a rule: " + error;
         }
+        final String deadly = lethalBlocksProblem(set, combat, usedBlockers);
+        if (deadly != null) {
+            undo(combat, added);
+            return deadly;
+        }
         return null;
+    }
+
+    /** Set once a block answer that loses the game was put back to the model: its next answer stands. */
+    private boolean lethalBlocksPutBack;
+
+    /** What the attack deals if nothing blocks, by the game's own arithmetic, for the block question. */
+    private String ifNothingBlocks(Combat combat) {
+        final int life = player.getLife();
+        final int after = life - CombatMath.damageTo(player, combat);
+        return " If you block nothing, the attackers deal " + (life - after) + " combat damage to you: your life goes from "
+                + life + " to " + after + (after <= 0 ? ", and you lose the game." : ".")
+                + " After each option is what happens if that creature blocks that attacker alone. These figures are plain"
+                + " arithmetic of power, toughness, damage already marked, first strike, double strike, deathtouch, trample"
+                + " and indestructible; other effects are not counted.";
+    }
+
+    /**
+     * The problem to put back if the blocks just added leave the seat dead while creatures it left out could have kept
+     * it alive; null otherwise, and after one such answer was put back. "Could have" is the best case, each creature
+     * left out stopping the largest attacker it is able to block.
+     */
+    private String lethalBlocksProblem(ActionSet set, Combat combat, Set<Card> usedBlockers) {
+        if (lethalBlocksPutBack) {
+            return null;
+        }
+        {
+            final int life = player.getLife();
+            final int after = life - CombatMath.damageTo(player, combat);
+            if (after > 0) {
+                return null;
+            }
+            final List<Card> unblocked = new ArrayList<>();
+            for (Card attacker : combat.getAttackers()) {
+                if (player.equals(combat.getDefenderByAttacker(attacker)) && combat.getBlockers(attacker).isEmpty()) {
+                    unblocked.add(attacker);
+                }
+            }
+            unblocked.sort((a, b) -> CombatMath.damageIfUnblocked(b) - CombatMath.damageIfUnblocked(a));
+            final Set<Card> free = new HashSet<>();
+            int saved = 0;
+            for (Card attacker : unblocked) {
+                for (GameAction a : set.actions()) {
+                    if (a instanceof BlockAction b && b.attacker().equals(attacker) && !usedBlockers.contains(b.blocker())
+                            && free.add(b.blocker())) {
+                        saved += CombatMath.damageIfUnblocked(attacker);
+                        break;
+                    }
+                }
+            }
+            if (after + saved <= 0) {
+                return null; // no block would have saved the seat: taking the damage is no slip
+            }
+            lethalBlocksPutBack = true;
+            return "With these blocks you take " + (life - after) + " combat damage and go from " + life + " to " + after
+                    + ": you lose the game. Creatures you left out can block and keep you alive. Answer again with the blocks"
+                    + " you mean to make.";
+        }
     }
 
     private static void undo(Combat combat, List<BlockAction> added) {

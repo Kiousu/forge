@@ -14,6 +14,13 @@ public final class BlockAction extends GameAction {
         this.minBlockers = minBlockers;
     }
 
+    /** What happens if this creature blocks this attacker alone, by {@link CombatMath}. */
+    private String outcome() {
+        final CombatMath.Duel duel = CombatMath.duel(attacker, blocker);
+        return " => one on one: your blocker " + (duel.blockerDies() ? "dies" : "survives") + ", the attacker "
+                + (duel.attackerDies() ? "dies" : "survives");
+    }
+
     @Override
     public Type type() {
         return Type.BLOCK;
@@ -32,7 +39,7 @@ public final class BlockAction extends GameAction {
         return "Block " + PriorityActionEnumerator.cardLabel(attacker) + " " + attacker.getNetPower() + "/"
                 + attacker.getNetToughness() + PriorityActionEnumerator.keywordNote(attacker) + " with "
                 + PriorityActionEnumerator.cardLabel(blocker) + " " + blocker.getNetPower() + "/" + blocker.getNetToughness()
-                + PriorityActionEnumerator.keywordNote(blocker)
+                + PriorityActionEnumerator.keywordNote(blocker) + outcome()
                 + (minBlockers > 1 ? " [that attacker can only be blocked by " + minBlockers + " or more creatures together]" : "");
     }
 
