@@ -220,6 +220,9 @@ public final class TieredAgent implements ModelAgent {
             final String state = snapshot(request);
             final JevDecider.Decision d = decider.decide(request, state, settings.timeout(Tier.DECIDER));
             stats.inputTokens.get(Tier.DECIDER).addAndGet(d.inputTokens());
+            if (!Double.isNaN(d.costUsd())) {
+                stats.reportedDeciderMicroUsd.addAndGet(Math.round(d.costUsd() * 1_000_000));
+            }
             final int n = d.choice().actionIds().size();
             if (d.confidence() >= settings.jevConfidenceThreshold && n >= request.minPicks() && n <= request.maxPicks()) {
                 return new DeciderOutcome(d.choice(), null);

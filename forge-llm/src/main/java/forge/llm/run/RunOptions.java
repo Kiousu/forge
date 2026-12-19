@@ -32,7 +32,8 @@ import forge.llm.tier.TieredAgent;
  * Agent:   --agent tiered|heuristic|pass         --decision-timeout &lt;s&gt;   --max-log-lines N   --max-consultations N
  *          --max-retries N   --retries N (failed model calls, default 10)   --retry-delay &lt;ms&gt; (first wait, doubling)
  *          --on-failure ask|default|concede (after the retries: ask the person running the game, by default)
- * Tiered:  --jev on|off   --jev-provider typesafe|aiml   --jev-threshold 0.7   --wait-for-model
+ * Tiered:  --jev on|off   --jev-provider typesafe|aiml|openrouter   --jev-base-url URL   --jev-path /v1/systemone
+ *          --jev-model M   --jev-threshold 0.7   --wait-for-model
  *          --strategist-model M   --strategist-effort E   --reviewer-model M   --reviewer-effort E
  *          --first-tier priority=decider,attack=reviewer,...   --stack-tier strategist|reviewer|decider
  *          Keys: ANTHROPIC_API_KEY, and JEV_API_KEY or TYPESAFE_API_KEY, from the environment.
@@ -153,7 +154,16 @@ public final class RunOptions {
             s.jevApiKey = opts.get("jev-api-key");
         }
         if (opts.containsKey("jev-provider")) {
-            s.useJevProvider(TierSettings.JevProvider.parse(opts.get("jev-provider")));
+            s.useJevProviderWithKey(TierSettings.JevProvider.parse(opts.get("jev-provider")));
+        }
+        if (opts.containsKey("jev-base-url")) {
+            s.jevBaseUrl = opts.get("jev-base-url");
+        }
+        if (opts.containsKey("jev-path")) {
+            s.jevPath = opts.get("jev-path");
+        }
+        if (opts.containsKey("jev-model")) {
+            s.jevModel = opts.get("jev-model");
         }
         if (opts.containsKey("jev")) {
             s.jevEnabled = !"off".equalsIgnoreCase(opts.get("jev")) && !"false".equalsIgnoreCase(opts.get("jev"));

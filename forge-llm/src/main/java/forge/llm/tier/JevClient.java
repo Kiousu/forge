@@ -38,7 +38,12 @@ public final class JevClient {
      */
     public record Answer(String type, String choice, double probability, double confidence) { }
 
-    public record Result(Map<String, Answer> answers, long inputTokens) { }
+    /** @param costUsd what the provider says the request cost (OpenRouter's {@code usage.cost}), or NaN if it did not say */
+    public record Result(Map<String, Answer> answers, long inputTokens, double costUsd) {
+        public Result(Map<String, Answer> answers, long inputTokens) {
+            this(answers, inputTokens, Double.NaN);
+        }
+    }
 
     public static final class JevException extends RuntimeException {
         public JevException(String message) {
@@ -76,6 +81,12 @@ public final class JevClient {
             jq.addProperty("instructions", q.instructions());
             if (q.criteria() != null) {
                 jq.add("criteria", gson.toJsonTree(q.criteria()));
+            } else if ("noul".equals(q.type())) {
+                // the System One schema (OpenRouter's at least) wants guidance for both answers of a yes/no question
+                final JsonObject c = new JsonObject();
+                c.addProperty("true", "Yes.");
+                c.addProperty("false", "No.");
+                jq.add("criteria", c);
             }
             qs.add(e.getKey(), jq);
         }
@@ -125,6 +136,7 @@ public final class JevClient {
             out.put(key, answer(a.getAsJsonObject(), questions.get(key).type()));
         }
         long inputTokens = 0;
+        double cost = Double.NaN;
         if (root.has("usage") && root.get("usage").isJsonObject()) {
             final JsonObject u = root.getAsJsonObject("usage");
             for (String k : new String[] {"input_tokens", "prompt_tokens"}) {
@@ -133,8 +145,11 @@ public final class JevClient {
                     break;
                 }
             }
+            if (u.has("cost") && u.get("cost").isJsonPrimitive()) {
+                cost = u.get("cost").getAsDouble();
+            }
         }
-        return new Result(out, inputTokens);
+        return new Result(out, inputTokens, cost);
     }
 
     private static Answer answer(JsonObject a, String type) {

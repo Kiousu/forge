@@ -98,7 +98,15 @@ fallback (`fallbacks: "default"`), so a declined request is retried on another m
 the end-of-turn summaries.
 
 Keys come from the environment: `ANTHROPIC_API_KEY`, and `JEV_API_KEY` (or `TYPESAFE_API_KEY`). Without a Jev key,
-or with `--jev off`, Haiku takes Jev's place. Options: `--jev-provider typesafe|aiml`, `--jev-threshold`,
+or with `--jev off`, Haiku takes Jev's place.
+
+Jev through OpenRouter (an OpenRouter API key, no waitlist): `--jev-provider openrouter` (or `jev-provider = openrouter`
+in `llm.properties`) sends Jev's questions to `https://openrouter.ai/api/v1/systemone` with the model
+`typesafe/jev-1.14`; the key is `JEV_API_KEY`, or `OPENROUTER_API_KEY` if that is unset (or `jev-api-key` in the file).
+OpenRouter reports what each call cost, and that figure replaces the estimate. `--jev-base-url`, `--jev-path` and
+`--jev-model` point Jev anywhere else.
+
+Options: `--jev-provider typesafe|aiml|openrouter`, `--jev-threshold`,
 `--strategist-model/-effort`, `--reviewer-model/-effort`, `--first-tier priority=decider,attack=reviewer,...`,
 `--stack-tier`, `--wait-for-model`.
 

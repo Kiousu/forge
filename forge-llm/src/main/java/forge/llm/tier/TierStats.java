@@ -25,6 +25,8 @@ public final class TierStats {
     /** Opponent stack items sent straight to the strategist. */
     public final AtomicLong stackResponses = new AtomicLong();
     public final AtomicLong summaries = new AtomicLong();
+    /** Dollars the decider's provider reported (OpenRouter does), in millionths; 0 if none reported. */
+    public final AtomicLong reportedDeciderMicroUsd = new AtomicLong();
     public final AtomicLong plans = new AtomicLong();
 
     /**
@@ -39,6 +41,10 @@ public final class TierStats {
             final long read = cacheReadTokens.get(t).get();
             final long write = cacheWriteTokens.get(t).get();
             if (in + out + read + write == 0) {
+                continue;
+            }
+            if (t == Tier.DECIDER && reportedDeciderMicroUsd.get() > 0) {
+                total += reportedDeciderMicroUsd.get() / 1_000_000.0; // what the provider billed, not an estimate
                 continue;
             }
             final Pricing p = Pricing.of(modelOf(t, settings));

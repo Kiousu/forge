@@ -11,7 +11,7 @@ import forge.llm.agent.DecisionKind;
  * threshold, per-tier deadlines and which tier each kind of decision goes to first.
  *
  * Keys come from settings or, if unset, from the environment: {@code ANTHROPIC_API_KEY} and {@code JEV_API_KEY}
- * (or {@code TYPESAFE_API_KEY}).
+ * (or {@code TYPESAFE_API_KEY}, or {@code OPENROUTER_API_KEY} for Jev through OpenRouter).
  */
 public final class TierSettings {
 
@@ -20,7 +20,9 @@ public final class TierSettings {
         /** TypeSafe's own API. */
         TYPESAFE("https://api.typesafe.ai", "/v1/systemone", "jev-latest"),
         /** The AI/ML API gateway. */
-        AIML("https://api.aimlapi.com", "/v1/decisions", "typesafe/jev-1.14");
+        AIML("https://api.aimlapi.com", "/v1/decisions", "typesafe/jev-1.14"),
+        /** OpenRouter's System One endpoint: an OpenRouter API key, no waitlist. */
+        OPENROUTER("https://openrouter.ai/api", "/v1/systemone", "typesafe/jev-1.14");
 
         public final String baseUrl;
         public final String path;
@@ -84,6 +86,15 @@ public final class TierSettings {
         s.anthropicApiKey = System.getenv("ANTHROPIC_API_KEY");
         s.jevApiKey = firstNonBlank(System.getenv("JEV_API_KEY"), System.getenv("TYPESAFE_API_KEY"));
         return s;
+    }
+
+    /** As {@link #useJevProvider}, and for OpenRouter the key from {@code OPENROUTER_API_KEY} when no Jev key is set. */
+    public TierSettings useJevProviderWithKey(JevProvider p) {
+        useJevProvider(p);
+        if (p == JevProvider.OPENROUTER && (jevApiKey == null || jevApiKey.isBlank())) {
+            jevApiKey = System.getenv("OPENROUTER_API_KEY");
+        }
+        return this;
     }
 
     public TierSettings useJevProvider(JevProvider p) {

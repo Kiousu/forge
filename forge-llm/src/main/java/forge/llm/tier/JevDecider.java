@@ -30,7 +30,12 @@ public final class JevDecider {
     static final int MAX_CRITERIA = 255;
 
     /** The decision model's answer and how sure it was. */
-    public record Decision(AgentChoice choice, double confidence, long inputTokens) { }
+    /** @param costUsd what the provider reported the call cost, NaN if it did not say */
+    public record Decision(AgentChoice choice, double confidence, long inputTokens, double costUsd) {
+        public Decision(AgentChoice choice, double confidence, long inputTokens) {
+            this(choice, confidence, inputTokens, Double.NaN);
+        }
+    }
 
     /** The decision cannot be put to the decision model in its question types. */
     public static final class Unexpressible extends RuntimeException {
@@ -74,7 +79,7 @@ public final class JevDecider {
         final JevClient.Result r = client.ask(state, Map.of("q", JevClient.Question.choice(instructions, criteria)), timeout);
         final JevClient.Answer a = r.answers().get("q");
         final List<Integer> ids = "none".equals(a.choice()) ? List.of() : List.of(idOf(a.choice(), request));
-        return new Decision(AgentChoice.of(ids, ""), a.confidence(), r.inputTokens());
+        return new Decision(AgentChoice.of(ids, ""), a.confidence(), r.inputTokens(), r.costUsd());
     }
 
     // ---- attacks ----
@@ -159,7 +164,7 @@ public final class JevDecider {
             }
             ids.add(id);
         }
-        return new Decision(AgentChoice.of(ids, ""), confidence, r.inputTokens());
+        return new Decision(AgentChoice.of(ids, ""), confidence, r.inputTokens(), r.costUsd());
     }
 
     // ---- several picks ----
@@ -187,7 +192,7 @@ public final class JevDecider {
         for (int i = 0; i < count; i++) {
             ids.add(idOf(ranked.get(i).getKey(), request));
         }
-        return new Decision(AgentChoice.of(ids, ""), confidence, r.inputTokens());
+        return new Decision(AgentChoice.of(ids, ""), confidence, r.inputTokens(), r.costUsd());
     }
 
     // ---- helpers ----
