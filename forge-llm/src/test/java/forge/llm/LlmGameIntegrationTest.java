@@ -412,6 +412,42 @@ public class LlmGameIntegrationTest {
         assertTrue(llmSeat(next).getController() instanceof forge.llm.control.PlayerControllerLlm);
     }
 
+    /** A board for the LLM seat: the named cards on its battlefield, and one card in its hand whose spell is returned. */
+    private static forge.game.spellability.SpellAbility spellWithLands(String spell, String... lands) {
+        Deck d1 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][0]));
+        Deck d2 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][1]));
+        Game game = GameLauncher.newMatch(List.of(
+                new RegisteredPlayer(d1).setPlayer(new LobbyPlayerLlm("LLM", new AuditingAgent(), testConfig())),
+                new RegisteredPlayer(d2).setPlayer(GamePlayerUtil.createAiPlayer("AI", 1)))).createGame();
+        game.setAge(forge.game.GameStage.Play);
+        forge.game.player.Player me = llmSeat(game);
+        for (String land : lands) {
+            me.getZone(forge.game.zone.ZoneType.Battlefield).add(
+                    forge.game.card.Card.fromPaperCard(FModel.getMagicDb().getCommonCards().getCard(land), me));
+        }
+        forge.game.card.Card card = forge.game.card.Card.fromPaperCard(FModel.getMagicDb().getCommonCards().getCard(spell), me);
+        me.getZone(forge.game.zone.ZoneType.Hand).add(card);
+        forge.game.spellability.SpellAbility sa = card.getFirstSpellAbility();
+        sa.setActivatingPlayer(me);
+        return sa;
+    }
+
+    /**
+     * The largest X the seat is told it can pay counts each land once. A land with two mana abilities (a dual land has
+     * one for each of its land types, a pain land one for colorless and one for its colors) still taps for one mana.
+     */
+    @Test
+    public void theLargestXCountsALandWithTwoManaAbilitiesOnce() {
+        forge.game.spellability.SpellAbility basics = spellWithLands("Braingeyser", "Island", "Island", "Island", "Island");
+        assertEquals(forge.llm.bridge.ManaPlanner.maxX(basics, basics.getActivatingPlayer()), 2, "four Islands pay {U}{U} and X = 2");
+
+        forge.game.spellability.SpellAbility duals = spellWithLands("Braingeyser", "Tundra", "Tundra", "Tundra", "Tundra");
+        assertEquals(forge.llm.bridge.ManaPlanner.maxX(duals, duals.getActivatingPlayer()), 2, "four dual lands are four mana, not eight");
+
+        forge.game.spellability.SpellAbility pain = spellWithLands("Braingeyser", "Adarkar Wastes", "Adarkar Wastes", "Island");
+        assertEquals(forge.llm.bridge.ManaPlanner.maxX(pain, pain.getActivatingPlayer()), 1, "three lands, one of them a pain land twice");
+    }
+
     private static forge.game.player.Player llmSeat(Game game) {
         return game.getPlayers().stream().filter(p -> p.getName().equals("LLM")).findFirst().orElseThrow();
     }

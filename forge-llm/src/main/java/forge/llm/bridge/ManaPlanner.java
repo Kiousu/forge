@@ -300,9 +300,15 @@ public final class ManaPlanner {
     public static int maxX(SpellAbility sa, Player player) {
         final ManaCostBeingPaid base = costOf(sa, player, 0);
         int total = player.getManaPool().totalMana();
+        // a source is used once, whichever of its mana abilities is taken: count the best one of each card
+        final Map<Card, Integer> bestOfSource = new LinkedHashMap<>();
         for (SpellAbility ma : manaAbilities(player)) {
             final int costCmc = ma.getPayCosts().hasManaCost() ? ma.getPayCosts().getTotalMana().getCMC() : 0;
-            total += Math.max(0, Math.max(1, ma.totalAmountOfManaGenerated(sa, true)) - costCmc);
+            bestOfSource.merge(ma.getHostCard(), Math.max(0, Math.max(1, ma.totalAmountOfManaGenerated(sa, true)) - costCmc),
+                    Math::max);
+        }
+        for (int mana : bestOfSource.values()) {
+            total += mana;
         }
         int perX = 1;
         for (ManaCostShard s : base.getUnpaidShards()) {
