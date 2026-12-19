@@ -961,9 +961,25 @@ public class PlayerControllerLlm extends AnsweringController {
      * Pays a mana cost the way a human does, one mana ability at a time, with the model choosing which abilities to
      * use and which color each makes. Mana in the pool is offered too. Choosing nothing cancels the payment.
      */
+    /** How deep payments may nest (paying for a Signet while paying for a spell): beyond this a payment gives up. */
+    private static final int MAX_PAYMENT_DEPTH = 3;
+    private int paymentDepth;
+
     @Override
     public boolean applyManaToCost(ManaCostBeingPaid toPay, SpellAbility ability, String prompt, ManaConversionMatrix matrix,
                                    boolean effect) {
+        if (paymentDepth >= MAX_PAYMENT_DEPTH) {
+            return false;
+        }
+        paymentDepth++;
+        try {
+            return payMana(toPay, ability);
+        } finally {
+            paymentDepth--;
+        }
+    }
+
+    private boolean payMana(ManaCostBeingPaid toPay, SpellAbility ability) {
         for (int round = 0; round < MAX_MANA_ROUNDS && !toPay.isPaid(); round++) {
             final List<ManaOption> options = ManaPlanner.options(player, ability, toPay);
             if (options.isEmpty()) {
@@ -978,7 +994,7 @@ public class PlayerControllerLlm extends AnsweringController {
                 final String hint = plan == null ? "" : " One way that pays: " + plan.size() + " options marked [1].";
                 return pick("Pay " + toPay + about(ability),
                         "Pay " + toPay + " for" + about(ability).replace(" (", " ").replace(")", "")
-                                + ": choose the mana to use, in the order to use it (a source picked twice is used once). Picking nothing cancels"
+                                + ": choose the mana to use (a source picked twice is used once). Mana for the colors the cost needs is used first. Picking nothing cancels"
                                 + " the payment." + hint, choices, 0, choices.size());
             }, () -> plan == null ? List.of() : plan);
             if (picked.isEmpty()) {
@@ -987,14 +1003,26 @@ public class PlayerControllerLlm extends AnsweringController {
             stats.manaPayments.incrementAndGet();
             boolean progressed = false;
             final Set<Card> used = new HashSet<>();
-            for (ManaOption o : picked) {
-                if (toPay.isPaid()) {
-                    break;
+            // step by step: first mana for a color the cost still needs, then a source that costs mana itself (paid
+            // from what is still untapped), then the rest
+            final ManaPool pool = player.getManaPool();
+            final List<ManaOption> left = new ArrayList<>(picked);
+            while (!left.isEmpty() && !toPay.isPaid()) {
+                ManaOption next = null;
+                for (int rank = 0; rank < 3 && next == null; rank++) {
+                    for (ManaOption o : left) {
+                        final int r = o.costCmc() > 0 ? 1 : toPay.needsColor(o.color(), pool) ? 0 : 2;
+                        if (r == rank) {
+                            next = o;
+                            break;
+                        }
+                    }
                 }
-                if (!o.fromPool() && !used.add(o.source())) {
+                left.remove(next);
+                if (!next.fromPool() && !used.add(next.source())) {
                     continue; // a second color of a source already used: each source makes its mana once
                 }
-                progressed |= useMana(o, toPay, ability);
+                progressed |= useMana(next, toPay, ability);
             }
             if (!progressed) {
                 return false;

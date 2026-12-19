@@ -163,8 +163,9 @@ are asked.
 
 Mana is paid the way a human pays it: the agent is shown every mana ability that could help, one option per color it
 can make, plus mana already in the pool, with one way that pays marked, and picks what to use in order. It is asked
-again until the cost is paid; picking nothing cancels the payment. Sources that need mana themselves (filter lands,
-Signets) are not offered.
+again until the cost is paid; picking nothing cancels the payment. Sources that need mana themselves (Signets, filter
+lands) are offered too; using one asks for its own cost as a payment of its own. The picks are used in this order:
+mana for a color the cost still needs, then sources that cost mana (paid from what is still untapped), then the rest.
 
 ## The engine's other questions
 
@@ -255,9 +256,9 @@ games; with a 16k local model the compact-prompt restart will fire often.
 
 ## MVP limitations (by design, listed so they are not surprises)
 
-* Mana: sources that need mana to make mana (filter lands, Signets) are not offered, and the "can you afford it"
-  check that filters the action list is an estimate (each source counted as one mana of one color it can make). A
-  spell that then cannot be paid is taken back by the engine and not offered again that turn.
+* Mana: the "can you afford it" check that filters the action list is an estimate (each source counted as making its
+  mana in one color it can make; a Signet or filter land for what it adds beyond its own cost). A spell that then
+  cannot be paid is taken back by the engine and not offered again that turn.
 * Card names ("name a card"): only cards the seat has seen in the game, and its own library, are offered.
 * Sideboarding between games is not done.
 * Only Constructed and Commander are set up by the runner/launcher (Oathbreaker, Brawl, Planechase, ... are not). Teams are not supported.

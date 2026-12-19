@@ -471,6 +471,24 @@ public class LlmGameIntegrationTest {
         assertEquals(p.stats().defaults.get(), 0, ctx);
     }
 
+    /**
+     * Mana sources that cost mana themselves (here two Azorius Signets) are offered when paying, and paying with one
+     * asks for its own {1} in a payment of its own.
+     */
+    @Test
+    public void signetsAreOfferedAndPaidFor() {
+        AuditingAgent agent = new AuditingAgent();
+        Played p = play(agent, testConfig(), new String[] {"Azorius Guild Kit.dck", "Boros Guild Kit.dck"}, 5);
+        String ctx = p.stats().toString();
+        assertTrue(agent.requests.stream().anyMatch(r -> r.prompt().contains("choose the mana to use")
+                && r.options().stream().anyMatch(o -> o.describe().startsWith("Azorius Signet"))), "a Signet was offered - " + ctx);
+        assertTrue(agent.requests.stream().anyMatch(r -> r.prompt().contains("Pay {1} for Azorius Signet")),
+                "using a Signet asked for its own {1} - " + ctx);
+        assertEquals(p.stats().failedExecutions.get(), 0, "no cast failed for want of mana - " + ctx);
+        assertEquals(p.stats().invalidAnswers.get(), 0, ctx);
+        assertEquals(p.stats().defaults.get(), 0, ctx);
+    }
+
     /** The comparison plays the same games for every variant and reports each one's totals. */
     @Test
     public void theComparisonPlaysEachVariantOnTheSameGames() {

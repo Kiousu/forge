@@ -25,27 +25,40 @@ import forge.game.zone.ZoneType;
  * a hint for the model and as the fixed default when the model gives no answer.
  *
  * <p>The payability check is an estimate: each source is counted as making its mana in one color it can produce,
- * and colored shards are matched first, most constrained first. Conditional mana, mana that only some spells can
- * spend and sources that need mana themselves can make it wrong; a cast that then fails is rolled back by the engine.
+ * and colored shards are matched first, most constrained first. A source that needs mana itself (a Signet, a filter
+ * land) is counted for what it adds beyond what it costs, its cost as generic mana. Conditional mana and mana that only
+ * some spells can spend can make the estimate wrong; a cast that then fails is rolled back by the engine.
  */
 public final class ManaPlanner {
     private ManaPlanner() {
     }
 
-    /** Something that adds mana toward a cost: an ability of a source with one chosen color, or mana already in the pool. */
-    public record ManaOption(Card source, SpellAbility ability, byte color, int amount, boolean fromPool) {
+    /**
+     * Something that adds mana toward a cost: an ability of a source (with the color asked for when it can make
+     * several), or mana already in the pool.
+     *
+     * @param amount  how much mana the ability makes
+     * @param costCmc how much mana the ability itself costs to activate (a Signet: 1), counted as generic
+     * @param makes   what the ability makes, as printed ("W U"), when it makes a fixed set of mana
+     */
+    public record ManaOption(Card source, SpellAbility ability, byte color, int amount, int costCmc, String makes, boolean fromPool) {
         public String describe() {
-            final String mana = color == (byte) ManaAtom.COLORLESS ? "{C}" : "{" + MagicColor.toShortString(color) + "}";
-            final String what = amount > 1 ? amount + " x " + mana : mana;
+            final String mana = symbol(color);
             if (fromPool) {
                 return "Spend " + mana + " from your mana pool";
             }
-            return source.getName() + " (#" + source.getId() + "): " + ability.getDescription().trim() + " - for " + what;
+            final String what = makes != null ? "makes " + makes : "for " + (amount > 1 ? amount + " x " + mana : mana);
+            final String cost = costCmc > 0 ? " (it costs mana itself: you pay that next)" : "";
+            return source.getName() + " (#" + source.getId() + "): " + ability.getDescription().trim() + " - " + what + cost;
         }
 
         public String key() {
             return fromPool ? "pool" + color : "m" + source.getId() + "-" + ability.getId() + "-" + color;
         }
+    }
+
+    private static String symbol(byte color) {
+        return color == (byte) ManaAtom.COLORLESS ? "{C}" : "{" + MagicColor.toShortString(color) + "}";
     }
 
     private static final byte[] COLORS = {MagicColor.WHITE, MagicColor.BLUE, MagicColor.BLACK, MagicColor.RED,
@@ -67,28 +80,54 @@ public final class ManaPlanner {
         return out;
     }
 
-    /** Ways to put mana toward {@code toPay}: mana in the pool, then each usable ability once per useful color. */
+    /**
+     * Ways to put mana toward {@code toPay}: mana in the pool, then each usable ability - once per useful color when
+     * it lets you choose the color, once when it makes a fixed set of mana. The source being paid for is left out (a
+     * Signet cannot pay for itself).
+     */
     public static List<ManaOption> options(Player player, SpellAbility paidFor, ManaCostBeingPaid toPay) {
         final List<ManaOption> out = new ArrayList<>();
         final ManaPool pool = player.getManaPool();
         for (byte color : COLORS) {
             if (pool.getAmountOfColor(color) > 0 && toPay.isAnyPartPayableWith(color, pool)) {
-                out.add(new ManaOption(null, null, color, pool.getAmountOfColor(color), true));
+                out.add(new ManaOption(null, null, color, pool.getAmountOfColor(color), 0, null, true));
             }
         }
+        final Card payingHost = paidFor != null && paidFor.isManaAbility() ? paidFor.getHostCard() : null;
         for (SpellAbility ma : manaAbilities(player)) {
-            if (ma.getPayCosts().hasManaCost()) {
-                continue; // filters and signets would have to be paid for first; left out to keep the question simple
+            if (payingHost != null && ma.getHostCard().equals(payingHost)) {
+                continue;
             }
             final int amount = Math.max(1, ma.totalAmountOfManaGenerated(paidFor, true));
+            final int costCmc = ma.getPayCosts().hasManaCost() ? ma.getPayCosts().getTotalMana().getCMC() : 0;
+            if (costCmc >= amount) {
+                continue; // it adds nothing toward the cost
+            }
+            final boolean choosesColor = ma.getManaPart() != null && (ma.getManaPart().isAnyMana() || ma.getManaPart().isComboMana());
+            final String makes = choosesColor || ma.getManaPart() == null ? null : printed(ma.getManaPart().getOrigProduced());
             for (byte color : COLORS) {
                 if (ma.canProduce(MagicColor.toShortString(color)) && toPay.isAnyPartPayableWith(color, pool)
                         && ma.isManaAbilityFor(paidFor, color)) {
-                    out.add(new ManaOption(ma.getHostCard(), ma, color, amount, false));
+                    out.add(new ManaOption(ma.getHostCard(), ma, color, amount, costCmc, makes, false));
+                    if (!choosesColor) {
+                        break; // a fixed set of mana: one option
+                    }
                 }
             }
         }
         return out;
+    }
+
+    /** "W U" printed as "{W}{U}". */
+    private static String printed(String produced) {
+        if (produced == null || produced.isBlank()) {
+            return null;
+        }
+        final StringBuilder sb = new StringBuilder();
+        for (String part : produced.trim().split("\\s+")) {
+            sb.append(part.startsWith("{") ? part : "{" + part + "}");
+        }
+        return sb.toString();
     }
 
     /**
@@ -96,11 +135,12 @@ public final class ManaPlanner {
      * least flexible source first, then generic. Each source is used once.
      */
     public static List<ManaOption> simplePlan(List<ManaOption> options, ManaCostBeingPaid toPay) {
-        final List<ManaCostShard> shards = new ArrayList<>(toPay.getUnpaidShards());
-        shards.removeIf(s -> s == ManaCostShard.X);
         final List<ManaCostShard> colored = new ArrayList<>();
         int generic = 0;
-        for (ManaCostShard s : shards) {
+        for (ManaCostShard s : toPay.getUnpaidShards()) {
+            if (s == ManaCostShard.X) {
+                continue;
+            }
             if (s.isGeneric()) {
                 generic += 1;
             } else {
@@ -111,50 +151,47 @@ public final class ManaPlanner {
         colored.sort((a, b) -> Integer.compare(Integer.bitCount(a.getColorMask() & 0xff), Integer.bitCount(b.getColorMask() & 0xff)));
 
         final Map<Card, List<ManaOption>> bySource = new LinkedHashMap<>();
-        final List<ManaOption> pool = new ArrayList<>();
+        final Map<Byte, Integer> poolLeft = new LinkedHashMap<>();
         for (ManaOption o : options) {
             if (o.fromPool()) {
-                pool.add(o);
+                poolLeft.merge(o.color(), o.amount(), Integer::sum);
             } else {
                 bySource.computeIfAbsent(o.source(), k -> new ArrayList<>()).add(o);
             }
         }
         final List<ManaOption> plan = new ArrayList<>();
         final Set<Card> used = new HashSet<>();
-        final Map<Byte, Integer> poolLeft = new LinkedHashMap<>();
-        for (ManaOption p : pool) {
-            poolLeft.put(p.color(), p.amount());
-        }
-        int carry = 0; // mana left over from a source that makes more than one
+        int carry = 0;    // mana a source makes beyond the shard it was picked for
+        int costDebt = 0; // what the picked sources that cost mana need, paid by sources that do not
+
         for (ManaCostShard shard : colored) {
-            if (carry > 0 && shard.isOr2Generic()) {
-                carry--;
-                continue;
-            }
             ManaOption pick = null;
             for (Map.Entry<Byte, Integer> e : poolLeft.entrySet()) {
                 if (e.getValue() > 0 && shard.canBePaidWithManaOfColor(e.getKey())) {
                     e.setValue(e.getValue() - 1);
-                    pick = new ManaOption(null, null, e.getKey(), 1, true);
+                    pick = new ManaOption(null, null, e.getKey(), 1, 0, null, true);
                     break;
                 }
             }
             if (pick == null) {
-                int flex = Integer.MAX_VALUE;
+                long flex = Long.MAX_VALUE;
                 for (Map.Entry<Card, List<ManaOption>> e : bySource.entrySet()) {
                     if (used.contains(e.getKey())) {
                         continue;
                     }
                     for (ManaOption o : e.getValue()) {
-                        if (shard.canBePaidWithManaOfColor(o.color()) && e.getValue().size() < flex) {
+                        // fewer colors first; a source that costs mana only when nothing else pays the shard
+                        final long rank = e.getValue().size() + (o.costCmc() > 0 ? 100L : 0L);
+                        if (pays(o, shard) && rank < flex) {
                             pick = o;
-                            flex = e.getValue().size();
+                            flex = rank;
                         }
                     }
                 }
                 if (pick != null) {
                     used.add(pick.source());
                     carry += pick.amount() - 1;
+                    costDebt += pick.costCmc();
                 }
             }
             if (pick == null) {
@@ -165,25 +202,75 @@ public final class ManaPlanner {
             }
             plan.add(pick);
         }
-        generic -= carry;
+
+        // what is left: the spell's generic mana (part of it covered by extra mana already made) and the costs of the
+        // sources that need mana, which only sources that need none can pay
+        int needGeneric = Math.max(0, generic - carry);
+        int needForCosts = costDebt;
         for (Map.Entry<Byte, Integer> e : poolLeft.entrySet()) {
-            while (generic > 0 && e.getValue() > 0) {
+            while (e.getValue() > 0 && (needForCosts > 0 || needGeneric > 0)) {
                 e.setValue(e.getValue() - 1);
-                generic--;
-                plan.add(new ManaOption(null, null, e.getKey(), 1, true));
+                if (needForCosts > 0) {
+                    needForCosts--;
+                } else {
+                    needGeneric--;
+                    plan.add(new ManaOption(null, null, e.getKey(), 1, 0, null, true));
+                }
             }
         }
+        final List<ManaOption> free = new ArrayList<>();
+        final List<ManaOption> costly = new ArrayList<>();
         for (Map.Entry<Card, List<ManaOption>> e : bySource.entrySet()) {
-            if (generic <= 0) {
+            if (!used.contains(e.getKey())) {
+                final ManaOption o = e.getValue().get(0);
+                (o.costCmc() > 0 ? costly : free).add(o);
+            }
+        }
+        int freeUsed = 0;
+        for (ManaOption o : free) {
+            if (needForCosts <= 0 && needGeneric <= 0) {
                 break;
             }
-            if (used.add(e.getKey())) {
-                final ManaOption o = e.getValue().get(0);
+            used.add(o.source());
+            freeUsed++;
+            int made = o.amount();
+            final int toCosts = Math.min(made, needForCosts);
+            needForCosts -= toCosts; // left untapped now, tapped while paying for a source that costs mana
+            made -= toCosts;
+            needGeneric -= made;
+            if (made > 0) {
                 plan.add(o);
-                generic -= o.amount();
             }
         }
-        return generic > 0 ? null : plan;
+        // a source that costs mana adds (what it makes - its cost), paid by one of the sources counted above
+        for (ManaOption o : costly) {
+            if (needGeneric <= 0 || needForCosts > 0 || freeUsed < o.costCmc()) {
+                break;
+            }
+            used.add(o.source());
+            plan.add(o);
+            needGeneric -= o.amount() - o.costCmc();
+        }
+        if (needGeneric > 0 || needForCosts > 0) {
+            return null;
+        }
+        return plan;
+    }
+
+    /** Whether the option's mana can pay the shard: for a fixed set of mana (a Signet), any color in that set. */
+    private static boolean pays(ManaOption o, ManaCostShard shard) {
+        if (shard.canBePaidWithManaOfColor(o.color())) {
+            return true;
+        }
+        if (o.ability() == null || o.makes() == null) {
+            return false;
+        }
+        for (byte color : COLORS) {
+            if (o.ability().canProduce(MagicColor.toShortString(color)) && shard.canBePaidWithManaOfColor(color)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The mana cost of an ability as it would be paid now (cost changes applied, X counted as {@code x}). */
@@ -214,9 +301,8 @@ public final class ManaPlanner {
         final ManaCostBeingPaid base = costOf(sa, player, 0);
         int total = player.getManaPool().totalMana();
         for (SpellAbility ma : manaAbilities(player)) {
-            if (!ma.getPayCosts().hasManaCost()) {
-                total += Math.max(1, ma.totalAmountOfManaGenerated(sa, true));
-            }
+            final int costCmc = ma.getPayCosts().hasManaCost() ? ma.getPayCosts().getTotalMana().getCMC() : 0;
+            total += Math.max(0, Math.max(1, ma.totalAmountOfManaGenerated(sa, true)) - costCmc);
         }
         int perX = 1;
         for (ManaCostShard s : base.getUnpaidShards()) {
