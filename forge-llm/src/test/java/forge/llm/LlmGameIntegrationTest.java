@@ -617,6 +617,20 @@ public class LlmGameIntegrationTest {
         assertEquals(p.stats().failedExecutions.get(), 0);
     }
 
+    /** A time limit of 0 is no limit: the game is played to its end. */
+    @Test
+    public void aGameWithNoTimeLimitIsPlayedToItsEnd() {
+        MyRandom.setRandom(new java.util.Random(9));
+        Deck d1 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[1][0]));
+        Deck d2 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[1][1]));
+        GameLauncher.Result result = GameLauncher.play(GameLauncher.newMatch(List.of(
+                new RegisteredPlayer(d1).setPlayer(new LobbyPlayerLlm("LLM", new PassOnlyStubAgent(), testConfig())),
+                new RegisteredPlayer(d2).setPlayer(GamePlayerUtil.createAiPlayer("AI", 1)))), 0);
+        assertFalse(result.timedOut(), "no limit was set");
+        assertNotNull(result.game().getOutcome());
+        assertFalse(result.game().getOutcome().isDraw(), "the game was played out");
+    }
+
     @Test
     public void theConsultationBudgetCapsModelCalls() {
         AuditingAgent agent = new AuditingAgent();
@@ -688,6 +702,7 @@ public class LlmGameIntegrationTest {
             assertNull(r.error(), r.toString());
             assertEquals(r.games(), 1);
             assertTrue(r.llmWins() + r.draws() <= 1, r.toString());
+            assertEquals(r.timedOut(), 0, r.toString());
             assertEquals(r.costPerGame(), 0.0, "stub agents cost nothing");
         }
         assertTrue(results.get(0).consultations() > 0, results.get(0).toString());

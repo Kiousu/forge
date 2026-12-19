@@ -35,14 +35,18 @@ public final class GameLauncher {
         return new Match(rules, players, "LLM test");
     }
 
-    /** Plays one game to the end (or until the time limit, which counts as a draw). */
+    /**
+     * Plays one game to the end, or until the time limit, which ends it as a draw and is reported in the result.
+     * A limit of 0 (or less) is no limit.
+     */
     public static Result play(Match match, int timeoutSeconds) {
         final Game game = match.createGame();
         game.setNoGUIUser();
         final long start = System.currentTimeMillis();
         boolean timedOut = false;
         try {
-            TimeLimitedCodeBlock.runWithTimeout(() -> match.startGame(game), timeoutSeconds, TimeUnit.SECONDS);
+            TimeLimitedCodeBlock.runWithTimeout(() -> match.startGame(game),
+                    timeoutSeconds <= 0 ? Integer.MAX_VALUE : timeoutSeconds, TimeUnit.SECONDS);
         } catch (TimeoutException e) {
             timedOut = true;
         } catch (Exception | StackOverflowError e) {

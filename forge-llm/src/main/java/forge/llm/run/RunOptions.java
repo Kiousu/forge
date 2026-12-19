@@ -130,6 +130,19 @@ public final class RunOptions {
 
     // ---- agent -----------------------------------------------------------------------------------------
 
+    /**
+     * The time limit for one game in seconds; 0 is no limit. {@code --timeout} sets it. Without it, a game played by a
+     * stub agent gets the given limit (a stuck game must not hang a test run), and a game in which real models decide
+     * gets none: every decision waits for a model there, so such a game can take an hour, and a limit that stops it
+     * halfway scores a game that was paid for as a draw.
+     */
+    public int gameTimeoutSeconds(int limitForStubAgents) {
+        if (has("timeout")) {
+            return Math.max(0, getInt("timeout", 0));
+        }
+        return "tiered".equals(agentKind()) ? 0 : limitForStubAgents;
+    }
+
     public String agentKind() {
         return opts.getOrDefault("agent", "heuristic");
     }

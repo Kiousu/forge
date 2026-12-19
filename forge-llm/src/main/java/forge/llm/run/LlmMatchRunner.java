@@ -21,7 +21,7 @@ import forge.util.MyRandom;
  *
  * <pre>
  * Usage: LlmMatchRunner [--format constructed|commander] [--seats llm,ai,ai,ai] [--deck1 &lt;file|name|random&gt; ... --deckN ...]
- *          [--games N] [--seed S] [--timeout &lt;seconds per game&gt;] [--transcript &lt;dir&gt;] [--log] [--log-dir &lt;dir&gt;]
+ *          [--games N] [--seed S] [--timeout &lt;seconds per game; default 600 for a stub agent, none for tiered&gt;] [--transcript &lt;dir&gt;] [--log] [--log-dir &lt;dir&gt;]
  *          [--agent heuristic|pass|tiered] [--opponent llm]   (the latter is shorthand for --seats llm,llm)
  *          plus the agent options listed in {@link RunOptions}
  * </pre>
@@ -49,7 +49,7 @@ public final class LlmMatchRunner {
         final long seed = options.has("seed") ? Long.parseLong(options.get("seed")) : System.nanoTime();
         MyRandom.setRandom(new Random(seed));
         final int games = options.getInt("games", 1);
-        final int timeoutSec = options.getInt("timeout", 600);
+        final int timeoutSec = options.gameTimeoutSeconds(600);
         final boolean printLog = options.has("log");
 
         final List<Seat> seats = MatchSetup.seats(options, format, kinds);
@@ -75,7 +75,8 @@ public final class LlmMatchRunner {
                 }
                 final String turn = "turn " + game.getPhaseHandler().getTurn() + ", " + result.millis() + " ms";
                 if (game.getOutcome() == null || game.getOutcome().isDraw()) {
-                    System.out.println("Game " + (i + 1) + ": draw" + (result.timedOut() ? " (timed out)" : "") + ", " + turn);
+                    System.out.println("Game " + (i + 1) + ": " + (result.timedOut()
+                            ? "cut off by the time limit (--timeout), no result" : "draw") + ", " + turn);
                 } else {
                     final String winner = game.getOutcome().getWinningLobbyPlayer().getName();
                     wins.merge(winner, 1, Integer::sum);

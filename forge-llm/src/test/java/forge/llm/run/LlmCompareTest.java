@@ -31,13 +31,22 @@ public class LlmCompareTest {
     @Test
     public void theTableShowsRatesCostAndVariantsThatCouldNotRun() {
         String t = LlmCompare.table(List.of(
-                new LlmCompare.Result("jev-first", 4, 3, 0, 200, 10, 2.0, null),
-                new LlmCompare.Result("odd-model", 2, 1, 1, 50, 0, Double.NaN, null),
-                new LlmCompare.Result("haiku-only", 0, 0, 0, 0, 0, 0, "no Anthropic API key")));
+                new LlmCompare.Result("jev-first", 4, 3, 0, 0, 200, 10, 2.0, null),
+                new LlmCompare.Result("odd-model", 2, 1, 1, 0, 50, 0, Double.NaN, null),
+                new LlmCompare.Result("haiku-only", 0, 0, 0, 0, 0, 0, 0, "no Anthropic API key")));
         assertTrue(t.contains("75%"), t);
         assertTrue(t.contains("5.0%"), t);
         assertTrue(t.contains("0.500"), t);
         assertTrue(t.contains("unknown"), t);
         assertTrue(t.contains("haiku-only       not run: no Anthropic API key"), t);
+    }
+
+    /** A game stopped by the time limit is no draw: the table counts it in a column of its own. */
+    @Test
+    public void theTableCountsGamesCutOffByTheTimeLimitApartFromDraws() {
+        String t = LlmCompare.table(List.of(new LlmCompare.Result("slow", 5, 1, 0, 3, 100, 0, 1.0, null)));
+        String[] lines = t.split("\\R");
+        assertTrue(lines[0].contains("draws") && lines[0].contains("cut off"), lines[0]);
+        assertEquals(lines[1].trim().split("\\s+"), new String[] {"slow", "5", "20%", "0", "3", "0.0%", "0.200"}, lines[1]);
     }
 }

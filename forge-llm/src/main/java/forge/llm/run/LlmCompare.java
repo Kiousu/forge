@@ -39,7 +39,7 @@ public final class LlmCompare {
     }
 
     /** One variant's totals over its games. */
-    public record Result(String name, int games, int llmWins, int draws, int consultations, int fallbacks,
+    public record Result(String name, int games, int llmWins, int draws, int timedOut, int consultations, int fallbacks,
                          double costUsd, String error) {
         public double winRate() {
             return games == 0 ? 0 : (double) llmWins / games;
@@ -74,7 +74,6 @@ public final class LlmCompare {
         final List<Seat.Kind> kinds = options.seatKinds(format.isCommander() ? "llm,ai,ai,ai" : "llm,ai");
         final long seed = options.has("seed") ? Long.parseLong(options.get("seed")) : System.nanoTime();
         final int games = options.getInt("games", 2);
-        final int timeoutSec = options.getInt("timeout", 900);
 
         MyRandom.setRandom(new Random(seed));
         final List<Seat> seats = MatchSetup.seats(options, format, kinds); // the same decks for every variant
@@ -87,28 +86,32 @@ public final class LlmCompare {
             if (options.has("log-dir")) { // each variant gets its own folder of game logs
                 overrides.put("log-dir", java.nio.file.Path.of(options.get("log-dir"), v.getKey()).toString());
             }
-            results.add(playVariant(v.getKey(), options.with(overrides), format, seats, games, seed, timeoutSec));
+            results.add(playVariant(v.getKey(), options.with(overrides), format, seats, games, seed));
         }
         return results;
     }
 
     private static Result playVariant(String name, RunOptions options, Format format, List<Seat> seats, int games,
-                                      long seed, int timeoutSec) {
+                                      long seed) {
+        final int timeoutSec = options.gameTimeoutSeconds(900); // per variant: one may use real models, another a stub
         final DecisionAgent agent;
         try {
             agent = options.createAgent();
         } catch (RuntimeException e) {
-            return new Result(name, 0, 0, 0, 0, 0, 0, e.getMessage());
+            return new Result(name, 0, 0, 0, 0, 0, 0, 0, e.getMessage());
         }
         try {
             final MatchSetup.Table table = MatchSetup.table(format, seats, seat -> agent, options::playerConfig);
             int wins = 0;
             int draws = 0;
+            int timedOut = 0;
             for (int i = 0; i < games; i++) {
                 MyRandom.setRandom(new Random(seed + i));
                 final GameLauncher.Result r = GameLauncher.play(GameLauncher.newMatch(table.players(), format), timeoutSec);
                 final Game game = r.game();
-                if (game.getOutcome() == null || game.getOutcome().isDraw()) {
+                if (r.timedOut()) {
+                    timedOut++; // stopped by the time limit: not a result
+                } else if (game.getOutcome() == null || game.getOutcome().isDraw()) {
                     draws++;
                 } else if (game.getOutcome().getWinningLobbyPlayer() instanceof LobbyPlayerLlm) {
                     wins++;
@@ -126,7 +129,7 @@ public final class LlmCompare {
             if (agent instanceof TieredAgent t) {
                 System.out.println(name + " tiers:\n" + t.stats());
             }
-            return new Result(name, games, wins, draws, consultations, fallbacks, cost, null);
+            return new Result(name, games, wins, draws, timedOut, consultations, fallbacks, cost, null);
         } finally {
             if (agent instanceof AutoCloseable closeable) {
                 try {
@@ -144,8 +147,11 @@ public final class LlmCompare {
     }
 
     private static String outcome(Game game, GameLauncher.Result r) {
+        if (r.timedOut()) {
+            return "cut off by the time limit (--timeout), no result";
+        }
         if (game.getOutcome() == null || game.getOutcome().isDraw()) {
-            return r.timedOut() ? "draw (timed out)" : "draw";
+            return "draw";
         }
         return game.getOutcome().getWinningLobbyPlayer().getName() + " wins";
     }
@@ -185,15 +191,15 @@ public final class LlmCompare {
 
     /** The results as a plain-text table. */
     public static String table(List<Result> results) {
-        final StringBuilder sb = new StringBuilder(String.format(Locale.ROOT, "%-16s %6s %9s %7s %10s %12s%n",
-                "variant", "games", "LLM wins", "draws", "fallbacks", "$ per game"));
+        final StringBuilder sb = new StringBuilder(String.format(Locale.ROOT, "%-16s %6s %9s %7s %8s %10s %12s%n",
+                "variant", "games", "LLM wins", "draws", "cut off", "fallbacks", "$ per game"));
         for (Result r : results) {
             if (r.error() != null) {
                 sb.append(String.format(Locale.ROOT, "%-16s not run: %s%n", r.name(), r.error()));
                 continue;
             }
-            sb.append(String.format(Locale.ROOT, "%-16s %6d %8.0f%% %7d %9.1f%% %12s%n", r.name(), r.games(),
-                    100 * r.winRate(), r.draws(), 100 * r.fallbackRate(),
+            sb.append(String.format(Locale.ROOT, "%-16s %6d %8.0f%% %7d %8d %9.1f%% %12s%n", r.name(), r.games(),
+                    100 * r.winRate(), r.draws(), r.timedOut(), 100 * r.fallbackRate(),
                     Double.isNaN(r.costPerGame()) ? "unknown" : String.format(Locale.ROOT, "%.3f", r.costPerGame())));
         }
         return sb.toString();

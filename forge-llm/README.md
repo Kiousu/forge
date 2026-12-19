@@ -224,7 +224,8 @@ llm compare --variants "jev-first:agent=tiered;haiku-only:agent=tiered,jev=off;o
 
 The default compares `jev-first` (the tiered agent as configured) with `haiku-only` (`jev=off`). A variant is
 `name:key=value,...` with the same keys as the options above; variants are separated by `;`. `--games` defaults to 2,
-`--timeout` (seconds per game) to 900. A setting that cannot start (a missing key) is listed as "not run" with the
+`--timeout` (seconds per game) to no limit for a variant that uses real models and to 900 for a stub agent; a game
+stopped by the limit is counted under "cut off", not as a draw. A setting that cannot start (a missing key) is listed as "not run" with the
 reason. The cost is estimated from the token counts and the prices in `forge.llm.tier.Pricing`; it reads "unknown"
 when a model in use has no price there.
 

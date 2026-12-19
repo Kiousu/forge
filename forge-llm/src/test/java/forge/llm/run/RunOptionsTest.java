@@ -15,6 +15,19 @@ import forge.util.Localizer;
 
 public class RunOptionsTest {
 
+    /**
+     * A game in which every decision waits for a model takes far longer than one played by a stub: a limit set for
+     * the stubs would stop it halfway and score it as a draw.
+     */
+    @Test
+    public void aGameAgainstRealModelsHasNoTimeLimitUnlessOneIsGiven() {
+        assertEquals(RunOptions.of(java.util.Map.of("agent", "tiered")).gameTimeoutSeconds(600), 0, "0 is no limit");
+        assertEquals(RunOptions.of(java.util.Map.of("agent", "tiered", "timeout", "1200")).gameTimeoutSeconds(600), 1200);
+        assertEquals(RunOptions.of(java.util.Map.of("agent", "heuristic")).gameTimeoutSeconds(600), 600);
+        assertEquals(RunOptions.of(java.util.Map.of()).gameTimeoutSeconds(900), 900, "the stub agent is the default");
+        assertEquals(RunOptions.of(java.util.Map.of("timeout", "30")).gameTimeoutSeconds(900), 30);
+    }
+
     // PhaseType carries localized display names, so the Localizer must be loaded before the player config is made
     @BeforeClass
     public void loadLocalizer() {
