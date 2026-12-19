@@ -707,6 +707,231 @@ public class LlmGameIntegrationTest {
         assertTrue(waiting.contains("copy that spell"), "a trigger that waits: " + waiting);
     }
 
+    private static boolean offers(List<GameAction> actions, forge.game.card.Card card) {
+        return actions.stream().anyMatch(a -> a.describe().contains("(#" + card.getId() + ")"));
+    }
+
+    /**
+     * Another card can forbid an activation ("activated abilities of artifacts can't be activated"). The engine
+     * refuses such an activation when it is tried, so a mana source under such a ban must not be offered as mana.
+     */
+    @Test
+    public void aManaSourceWhoseAbilityIsForbiddenIsNotOfferedAsMana() {
+        Game game = gameInTheSeatsMainPhase(new AuditingAgent());
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        final forge.game.zone.ZoneType field = forge.game.zone.ZoneType.Battlefield;
+        forge.game.card.Card mox = put(game, me, field, "Mox Emerald");
+        forge.game.card.Card forest = put(game, me, field, "Forest");
+        assertTrue(forge.llm.bridge.ManaPlanner.manaAbilities(me).stream().anyMatch(a -> a.getHostCard().equals(mox)), "a Mox makes mana");
+
+        put(game, opponent, field, "Clarion Conqueror");
+        game.getAction().checkStaticAbilities();
+        List<forge.game.spellability.SpellAbility> usable = forge.llm.bridge.ManaPlanner.manaAbilities(me);
+        assertFalse(usable.stream().anyMatch(a -> a.getHostCard().equals(mox)), "the Mox's ability can't be activated now");
+        assertTrue(usable.stream().anyMatch(a -> a.getHostCard().equals(forest)), "a land is not under the ban");
+    }
+
+    /**
+     * Another card can forbid a cast ("each player can't cast more than one spell each turn"). A spell the engine
+     * would refuse for that reason is not among the offered actions.
+     */
+    @Test
+    public void aSpellAnotherCardForbidsIsNotOffered() {
+        Game game = gameInTheSeatsMainPhase(new AuditingAgent());
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card first = put(game, me, forge.game.zone.ZoneType.Hand, "Mox Ruby");
+        forge.game.card.Card second = put(game, me, forge.game.zone.ZoneType.Hand, "Mox Pearl");
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Archon of Emeria");
+        game.getAction().checkStaticAbilities();
+        final forge.llm.action.PriorityActionEnumerator offered = new forge.llm.action.PriorityActionEnumerator();
+        assertTrue(offers(offered.enumerate(me, Set.of()).actions(), second), "the first spell of the turn may be cast");
+
+        forge.game.spellability.SpellAbility cast = first.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+        assertTrue(me.getController().playChosenSpellAbility(cast), "the first Mox is cast");
+        game.getStack().resolveStack();
+        game.getAction().checkStaticAbilities();
+        assertFalse(offers(offered.enumerate(me, Set.of()).actions(), second), "a second spell this turn is forbidden by the Archon");
+    }
+
+    /** An optional cost the seat has no mana for (a kicker of a color it cannot make) is not offered. */
+    @Test
+    public void anOptionalCostThatCannotBePaidIsNotOffered() {
+        final List<AgentRequest> asked = new ArrayList<>();
+        final DecisionAgent everything = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                asked.add(request);
+                return new AgentChoice(request.options().stream().map(GameAction::id).toList(), "all of it");
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return "";
+            }
+        };
+        Game game = gameInTheSeatsMainPhase(everything);
+        forge.game.player.Player me = llmSeat(game);
+        for (int i = 0; i < 3; i++) {
+            put(game, me, forge.game.zone.ZoneType.Battlefield, "Wastes");
+        }
+        forge.game.card.Card mage = put(game, me, forge.game.zone.ZoneType.Hand, "Wastescape Battlemage");
+        forge.game.spellability.SpellAbility cast = mage.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+        List<forge.game.spellability.OptionalCostValue> kickers = forge.game.GameActionUtil.getOptionalCostValues(cast);
+        assertEquals(kickers.size(), 2, "kicker {G} and kicker {1}{U}");
+
+        assertTrue(me.getController().chooseOptionalCosts(cast, kickers).isEmpty(), "three Wastes make neither green nor blue");
+        assertTrue(asked.isEmpty(), "nothing payable, nothing to ask");
+
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest");
+        List<forge.game.spellability.OptionalCostValue> chosen = me.getController().chooseOptionalCosts(cast, kickers);
+        assertEquals(asked.size(), 1);
+        assertEquals(asked.get(0).options().size(), 1, "only the green kicker can be paid: " + asked.get(0).options());
+        assertEquals(chosen.size(), 1);
+        assertTrue(chosen.get(0).toString().contains("{G}"), chosen.toString());
+
+        // an optional cost that is not mana: Bargain needs an artifact, enchantment or token to sacrifice
+        asked.clear();
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Mountain");
+        forge.game.card.Card torch = put(game, me, forge.game.zone.ZoneType.Hand, "Torch the Tower");
+        forge.game.spellability.SpellAbility burn = torch.getFirstSpellAbility();
+        burn.setActivatingPlayer(me);
+        List<forge.game.spellability.OptionalCostValue> bargain = forge.game.GameActionUtil.getOptionalCostValues(burn);
+        assertEquals(bargain.size(), 1, "Bargain");
+        assertTrue(me.getController().chooseOptionalCosts(burn, bargain).isEmpty(), "nothing to sacrifice");
+        assertTrue(asked.isEmpty(), "nothing payable, nothing to ask");
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Ornithopter");
+        assertEquals(me.getController().chooseOptionalCosts(burn, bargain).size(), 1, "an artifact can be sacrificed");
+    }
+
+    /**
+     * "Pay this any number of times" comes from the engine with no upper limit. The question must stay small: it is
+     * bounded by what the seat can pay, and a number question over a huge range narrows it down in steps.
+     */
+    @Test
+    public void aCostPaidAnyNumberOfTimesIsAskedWithinWhatCanBePaid() {
+        final List<AgentRequest> asked = new ArrayList<>();
+        final DecisionAgent last = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                asked.add(request);
+                return AgentChoice.of(request.options().get(request.options().size() - 1).id(), "the most");
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return "";
+            }
+        };
+        Game game = gameInTheSeatsMainPhase(last);
+        forge.game.player.Player me = llmSeat(game);
+        for (int i = 0; i < 4; i++) {
+            put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        }
+        forge.game.card.Card consign = put(game, me, forge.game.zone.ZoneType.Hand, "Consign to Memory");
+        forge.game.spellability.SpellAbility cast = consign.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+
+        int times = me.getController().chooseNumberForKeywordCost(cast, new forge.game.cost.Cost("1", false), null, null, Integer.MAX_VALUE);
+        assertEquals(times, 3, "{U} for the spell leaves three Islands: Replicate {1} three times at most");
+        assertEquals(asked.size(), 1);
+        assertEquals(asked.get(0).options().size(), 4, "0, 1, 2 or 3 times");
+
+        asked.clear();
+        Integer huge = ((forge.llm.control.PlayerControllerLlm) me.getController()).number("A number", "Choose a number.", 0, Integer.MAX_VALUE);
+        assertEquals(huge.intValue(), Integer.MAX_VALUE, "the last option every time ends at the top of the range");
+        assertTrue(asked.size() <= 8, "narrowed down in a few steps, not listed: " + asked.size());
+        assertTrue(asked.stream().allMatch(r -> r.options().size() <= 41), "no list longer than 41");
+    }
+
+    /**
+     * A Phyrexian mana symbol can be paid with 2 life. A seat with no mana of that color must be offered the life, or
+     * a spell it was offered ("Mutagenic Growth", {G/P}) can never be cast.
+     */
+    @Test
+    public void aPhyrexianManaSymbolCanBePaidWithLife() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        final DecisionAgent agent = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                if (request.prompt().contains("choose the mana to use")) {
+                    manaQuestions.add(request);
+                    return new AgentChoice(request.options().stream().map(GameAction::id).toList(), "all of it");
+                }
+                return AgentChoice.of(request.options().get(0).id(), "");
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return "";
+            }
+        };
+        Game game = gameInTheSeatsMainPhase(agent);
+        forge.game.player.Player me = llmSeat(game);
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Mountain");
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Grizzly Bears");
+        forge.game.card.Card growth = put(game, me, forge.game.zone.ZoneType.Hand, "Mutagenic Growth");
+        forge.game.spellability.SpellAbility cast = growth.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+        final int life = me.getLife();
+
+        assertTrue(me.getController().playChosenSpellAbility(cast), "the spell is cast");
+
+        assertEquals(game.getStack().size(), 1, "it is on the stack");
+        assertEquals(me.getLife(), life - 2, "paid with 2 life: a Mountain makes no green");
+        assertTrue(manaQuestions.get(0).options().stream().anyMatch(o -> o.describe().contains("Pay 2 life")),
+                "the life was offered: " + manaQuestions.get(0).options());
+    }
+
+    private static boolean castOffered(forge.game.player.Player me, forge.game.card.Card card) {
+        me.getGame().getAction().checkStaticAbilities();
+        return offers(new forge.llm.action.PriorityActionEnumerator().enumerate(me, Set.of()).actions(), card);
+    }
+
+    /**
+     * Whether a spell is offered rests on an estimate of the mana the seat can make and of what the spell costs.
+     * Three ways that estimate was too generous, each of which had the engine refuse an offered cast.
+     */
+    @Test
+    public void aSpellTheSeatCannotPayForIsNotOffered() {
+        final forge.game.zone.ZoneType field = forge.game.zone.ZoneType.Battlefield;
+        final forge.game.zone.ZoneType hand = forge.game.zone.ZoneType.Hand;
+
+        // a land that makes one mana for each artifact makes none without an artifact
+        Game game = gameInTheSeatsMainPhase(new AuditingAgent());
+        forge.game.player.Player me = llmSeat(game);
+        put(game, me, field, "Tolarian Academy");
+        forge.game.card.Card key = put(game, me, hand, "Manifold Key");
+        assertFalse(castOffered(me, key), "Tolarian Academy with no artifact makes no mana");
+        put(game, me, field, "Ornithopter");
+        assertTrue(castOffered(me, key), "with one artifact it makes {U}");
+
+        // a card cannot pay for itself with the mana ability it has in hand
+        game = gameInTheSeatsMainPhase(new AuditingAgent());
+        me = llmSeat(game);
+        put(game, me, field, "Forest");
+        forge.game.card.Card guide = put(game, me, hand, "Elvish Spirit Guide");
+        put(game, me, hand, "Elvish Spirit Guide");
+        assertFalse(castOffered(me, guide), "a Forest and the other Guide are two mana for a spell that costs three");
+        put(game, me, field, "Forest");
+        assertTrue(castOffered(me, guide), "two Forests and the other Guide pay {2}{G}");
+
+        // a cost another card raises
+        game = gameInTheSeatsMainPhase(new AuditingAgent());
+        me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(llmSeat(p.getGame()))).findFirst().orElseThrow();
+        put(game, opponent, field, "Thorn of Amethyst");
+        for (int i = 0; i < 3; i++) {
+            put(game, me, field, "Island");
+        }
+        forge.game.card.Card divination = put(game, me, hand, "Divination");
+        assertFalse(castOffered(me, divination), "{2}{U} costs {3}{U} under Thorn of Amethyst: three Islands are not enough");
+        put(game, me, field, "Island");
+        assertTrue(castOffered(me, divination), "four Islands pay it");
+    }
+
     /** The opponent attacks the LLM seat with the named creatures; the seat has the named creatures to block with. */
     private record Attack(Game game, forge.game.player.Player me, forge.game.combat.Combat combat,
                           List<forge.game.card.Card> attackers, List<forge.game.card.Card> blockers) {

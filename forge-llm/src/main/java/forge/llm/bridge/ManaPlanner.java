@@ -11,6 +11,7 @@ import forge.card.MagicColor;
 import forge.card.mana.ManaAtom;
 import forge.card.mana.ManaCostShard;
 import forge.game.card.Card;
+import forge.game.cost.Cost;
 import forge.game.cost.CostAdjustment;
 import forge.game.cost.CostPayment;
 import forge.game.mana.ManaCostBeingPaid;
@@ -42,7 +43,17 @@ public final class ManaPlanner {
      * @param makes   what the ability makes, as printed ("W U"), when it makes a fixed set of mana
      */
     public record ManaOption(Card source, SpellAbility ability, byte color, int amount, int costCmc, String makes, boolean fromPool) {
+        /** Not mana at all: 2 life for one Phyrexian mana symbol of the cost. */
+        public static final ManaOption LIFE = new ManaOption(null, null, (byte) 0, 1, 0, null, false);
+
+        public boolean isLife() {
+            return source == null && !fromPool;
+        }
+
         public String describe() {
+            if (isLife()) {
+                return "Pay 2 life for one Phyrexian mana symbol of the cost, instead of mana";
+            }
             final String mana = symbol(color);
             if (fromPool) {
                 return "Spend " + mana + " from your mana pool";
@@ -53,7 +64,7 @@ public final class ManaPlanner {
         }
 
         public String key() {
-            return fromPool ? "pool" + color : "m" + source.getId() + "-" + ability.getId() + "-" + color;
+            return isLife() ? "life" : fromPool ? "pool" + color : "m" + source.getId() + "-" + ability.getId() + "-" + color;
         }
     }
 
@@ -71,7 +82,8 @@ public final class ManaPlanner {
             for (Card c : player.getCardsIn(zone)) {
                 for (SpellAbility ma : c.getManaAbilities()) {
                     ma.setActivatingPlayer(player);
-                    if (ma.canPlay() && CostPayment.canPayAdditionalCosts(ma.getPayCosts(), ma, false, player)) {
+                    if (ma.canPlay() && Rules.allowedByOtherCards(ma, player)
+                            && CostPayment.canPayAdditionalCosts(ma.getPayCosts(), ma, false, player)) {
                         out.add(ma);
                     }
                 }
@@ -95,10 +107,13 @@ public final class ManaPlanner {
         }
         final Card payingHost = paidFor != null && paidFor.isManaAbility() ? paidFor.getHostCard() : null;
         for (SpellAbility ma : manaAbilities(player)) {
-            if (payingHost != null && ma.getHostCard().equals(payingHost)) {
+            if (payingHost != null && ma.getHostCard().equals(payingHost) || isTheSpellItself(ma, paidFor)) {
                 continue;
             }
-            final int amount = Math.max(1, ma.totalAmountOfManaGenerated(paidFor, true));
+            final int amount = ma.totalAmountOfManaGenerated(paidFor, true);
+            if (amount <= 0) {
+                continue; // "add {U} for each artifact you control" with no artifact: no mana at all
+            }
             final int costCmc = ma.getPayCosts().hasManaCost() ? ma.getPayCosts().getTotalMana().getCMC() : 0;
             if (costCmc >= amount) {
                 continue; // it adds nothing toward the cost
@@ -273,9 +288,25 @@ public final class ManaPlanner {
         return false;
     }
 
+    /**
+     * True if the mana ability belongs to the very card that is being cast: a card in hand cannot pay for itself with
+     * "exile this card from your hand: add {G}".
+     */
+    private static boolean isTheSpellItself(SpellAbility ma, SpellAbility paidFor) {
+        return paidFor != null && paidFor.isSpell() && ma.getHostCard().equals(paidFor.getHostCard());
+    }
+
     /** The mana cost of an ability as it would be paid now (cost changes applied, X counted as {@code x}). */
     public static ManaCostBeingPaid costOf(SpellAbility sa, Player player, int x) {
-        final ManaCostBeingPaid cost = new ManaCostBeingPaid(sa.getPayCosts().getTotalMana());
+        Cost costs = sa.getPayCosts();
+        if (sa.getActivatingPlayer() != null) {
+            try {
+                costs = CostAdjustment.adjust(costs, sa, false); // what other cards add ("noncreature spells cost {1} more")
+            } catch (RuntimeException e) {
+                // judged by the cost without them
+            }
+        }
+        final ManaCostBeingPaid cost = new ManaCostBeingPaid(costs.getTotalMana());
         if (sa.getPayCosts().hasXInAnyCostPart() && x > 0) {
             cost.setXManaCostPaid(x, sa.getXColor());
         }
@@ -299,17 +330,7 @@ public final class ManaPlanner {
     /** The most X the player looks able to pay now for the ability, from its usable sources and pool. */
     public static int maxX(SpellAbility sa, Player player) {
         final ManaCostBeingPaid base = costOf(sa, player, 0);
-        int total = player.getManaPool().totalMana();
-        // a source is used once, whichever of its mana abilities is taken: count the best one of each card
-        final Map<Card, Integer> bestOfSource = new LinkedHashMap<>();
-        for (SpellAbility ma : manaAbilities(player)) {
-            final int costCmc = ma.getPayCosts().hasManaCost() ? ma.getPayCosts().getTotalMana().getCMC() : 0;
-            bestOfSource.merge(ma.getHostCard(), Math.max(0, Math.max(1, ma.totalAmountOfManaGenerated(sa, true)) - costCmc),
-                    Math::max);
-        }
-        for (int mana : bestOfSource.values()) {
-            total += mana;
-        }
+        final int total = manaAvailable(sa, player);
         int perX = 1;
         for (ManaCostShard s : base.getUnpaidShards()) {
             if (s == ManaCostShard.X) {
@@ -318,6 +339,29 @@ public final class ManaPlanner {
         }
         perX = Math.max(1, perX - 1);
         return Math.max(0, (total - base.getConvertedManaCost()) / perX);
+    }
+
+    /** The mana the player would have left after paying for the ability as it stands (never below 0). */
+    public static int manaLeftAfter(SpellAbility sa, Player player) {
+        return Math.max(0, manaAvailable(sa, player) - costOf(sa, player, 0).getConvertedManaCost());
+    }
+
+    /** All the mana the player can make now for the ability: the pool, and each usable source once. */
+    private static int manaAvailable(SpellAbility sa, Player player) {
+        int total = player.getManaPool().totalMana();
+        // a source is used once, whichever of its mana abilities is taken: count the best one of each card
+        final Map<Card, Integer> bestOfSource = new LinkedHashMap<>();
+        for (SpellAbility ma : manaAbilities(player)) {
+            if (isTheSpellItself(ma, sa)) {
+                continue;
+            }
+            final int costCmc = ma.getPayCosts().hasManaCost() ? ma.getPayCosts().getTotalMana().getCMC() : 0;
+            bestOfSource.merge(ma.getHostCard(), Math.max(0, ma.totalAmountOfManaGenerated(sa, true) - costCmc), Math::max);
+        }
+        for (int mana : bestOfSource.values()) {
+            total += mana;
+        }
+        return total;
     }
 
 }

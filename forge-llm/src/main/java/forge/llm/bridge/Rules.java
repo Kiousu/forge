@@ -126,12 +126,22 @@ public final class Rules {
         }
     }
 
-    /** Pure engine legality of timing + zone + restrictions (no AI opinion). */
+    /**
+     * Pure engine legality of timing + zone + restrictions (no AI opinion), and the bans other cards put on it
+     * ("can't cast more than one spell each turn", "activated abilities of artifacts can't be activated"). The engine
+     * checks those bans apart from the ability's own rules, when the ability is played; an action listed without that
+     * check is one the engine then refuses.
+     */
     public static boolean canPlayNow(SpellAbility sa) {
-        if (sa instanceof Spell sp) {
-            return sp.canPlayFromHost() != null;
+        if (sa instanceof Spell sp ? sp.canPlayFromHost() == null : !sa.canPlay()) {
+            return false;
         }
-        return sa.canPlay();
+        return allowedByOtherCards(sa, sa.getActivatingPlayer());
+    }
+
+    /** False if a static ability of some card forbids this player to cast or activate it now. */
+    public static boolean allowedByOtherCards(SpellAbility sa, Player player) {
+        return player == null || sa.isLandAbility() || sa.checkRestrictions(player);
     }
 
     /** Whether the player looks able to pay the ability's mana cost now (see {@link ManaPlanner#canPay}). */

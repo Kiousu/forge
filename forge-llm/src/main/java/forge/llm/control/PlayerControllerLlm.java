@@ -21,6 +21,7 @@ import forge.card.mana.ManaCostShard;
 import forge.deck.Deck;
 import forge.deck.DeckSection;
 import forge.game.Game;
+import forge.game.GameActionUtil;
 import forge.game.GameEntity;
 import forge.game.GameObject;
 import forge.game.card.Card;
@@ -33,6 +34,7 @@ import forge.game.cost.CostDecisionMakerBase;
 import forge.game.cost.CostPart;
 import forge.game.cost.CostPartMana;
 import forge.game.cost.CostPartWithList;
+import forge.game.cost.CostPayment;
 import forge.game.event.GameEventTurnBegan;
 import forge.game.event.GameEventTurnEnded;
 import forge.game.keyword.Keyword;
@@ -882,25 +884,53 @@ public class PlayerControllerLlm extends AnsweringController {
         if (optionalCostValues == null || optionalCostValues.isEmpty()) {
             return optionalCostValues;
         }
+        // only what the seat has the mana for: a kicker of a color it cannot make would sink the whole cast
+        final List<OptionalCostValue> payable = new ArrayList<>();
+        for (OptionalCostValue v : optionalCostValues) {
+            if (canPayWith(chosen, List.of(v))) {
+                payable.add(v);
+            }
+        }
+        if (payable.isEmpty()) {
+            return List.of();
+        }
         return ask("optional costs", () -> {
             final List<ChoiceOption<OptionalCostValue>> options = new ArrayList<>();
-            for (int i = 0; i < optionalCostValues.size(); i++) {
-                final OptionalCostValue v = optionalCostValues.get(i);
+            for (int i = 0; i < payable.size(); i++) {
+                final OptionalCostValue v = payable.get(i);
                 options.add(ChoiceLabels.plain(v, v.toString(), "o" + i));
             }
             return pick("Optional costs of " + PriorityActionEnumerator.subject(chosen),
                     "You may pay optional costs for " + PriorityActionEnumerator.subject(chosen) + " (kicker and the like).",
-                    options, 0, options.size());
+                    options, 0, options.size(),
+                    picked -> picked.size() < 2 || canPayWith(chosen, picked) ? null : "You cannot pay for all of these together.");
         }, List::of);
+    }
+
+    /**
+     * Whether the seat can pay for the spell with these optional costs added: the mana, and what is not mana
+     * (Bargain needs something to sacrifice).
+     */
+    private boolean canPayWith(SpellAbility chosen, List<OptionalCostValue> costs) {
+        try {
+            final SpellAbility with = GameActionUtil.addOptionalCosts(chosen, costs);
+            with.setActivatingPlayer(player);
+            return ManaPlanner.canPay(with, player) && CostPayment.canPayAdditionalCosts(with.getPayCosts(), with, false, player);
+        } catch (RuntimeException e) {
+            return true; // cannot tell: leave it to the payment
+        }
     }
 
     @Override
     public int chooseNumberForKeywordCost(SpellAbility sa, Cost cost, KeywordInterface keyword, String prompt, int max) {
-        if (max <= 0) {
+        // "any number of times" arrives with no upper limit: the mana left after the spell itself sets one
+        final int each = cost != null && cost.hasManaCost() ? cost.getTotalMana().getCMC() : 0;
+        final int most = each > 0 ? Math.min(max, ManaPlanner.manaLeftAfter(sa, player) / each) : max;
+        if (most <= 0) {
             return 0;
         }
         return ask("a keyword cost", () -> number("Keyword cost" + about(sa),
-                (prompt == null || prompt.isBlank() ? "How many times do you pay " + cost + "?" : prompt.trim()) + about(sa), 0, max), () -> 0);
+                (prompt == null || prompt.isBlank() ? "How many times do you pay " + cost + "?" : prompt.trim()) + about(sa), 0, most), () -> 0);
     }
 
     @Override
@@ -1026,17 +1056,27 @@ public class PlayerControllerLlm extends AnsweringController {
 
     private boolean payMana(ManaCostBeingPaid toPay, SpellAbility ability) {
         for (int round = 0; round < MAX_MANA_ROUNDS && !toPay.isPaid(); round++) {
-            final List<ManaOption> options = ManaPlanner.options(player, ability, toPay);
-            if (options.isEmpty()) {
+            final List<ManaOption> sources = ManaPlanner.options(player, ability, toPay);
+            final boolean lifeForPhyrexian = toPay.containsPhyrexianMana() && player.canPayLife(2, false, ability);
+            if (sources.isEmpty() && !lifeForPhyrexian) {
                 return toPay.isPaid();
             }
             final Set<Card> aimedAt = targetsOf(ability);
-            final Set<Card> attackers = sourcesThatCouldAttack(options);
-            final List<ManaOption> plan = sparingPlan(options, toPay, aimedAt, attackers);
+            final Set<Card> attackers = sourcesThatCouldAttack(sources);
+            final List<ManaOption> sourcePlan = sparingPlan(sources, toPay, aimedAt, attackers);
+            final List<ManaOption> options = new ArrayList<>(sources);
+            final List<ManaOption> plan = sourcePlan == null ? null : new ArrayList<>(sourcePlan);
+            if (lifeForPhyrexian) {
+                // a Phyrexian symbol is paid with mana of its color or with 2 life: the life is an option like a source
+                options.add(ManaOption.LIFE);
+                if (plan != null && !paysAPhyrexianSymbol(sources, toPay)) {
+                    plan.add(ManaOption.LIFE); // the marked way to pay leaves that symbol to life
+                }
+            }
             final List<ManaOption> asked = ask("mana payment", () -> {
                 final List<ChoiceOption<ManaOption>> choices = new ArrayList<>();
                 for (ManaOption o : options) {
-                    final String note = o.fromPool() ? ""
+                    final String note = o.fromPool() || o.isLife() ? ""
                             : aimedAt.contains(o.source()) ? " [the target of what you are paying for: if it is tapped for mana it stays tapped]"
                             : attackers.contains(o.source()) ? " [could attack this turn: tapped for mana, it cannot]" : "";
                     choices.add(new ChoiceOption<>(o, o.describe() + note, o.key(), TargetKind.NONE, plan != null && plan.contains(o) ? 1 : 0));
@@ -1060,9 +1100,9 @@ public class PlayerControllerLlm extends AnsweringController {
             final List<ManaOption> left = new ArrayList<>(picked);
             while (!left.isEmpty() && !toPay.isPaid()) {
                 ManaOption next = null;
-                for (int rank = 0; rank < 3 && next == null; rank++) {
+                for (int rank = 0; rank < 4 && next == null; rank++) {
                     for (ManaOption o : left) {
-                        final int r = o.costCmc() > 0 ? 1 : toPay.needsColor(o.color(), pool) ? 0 : 2;
+                        final int r = o.isLife() ? 3 : o.costCmc() > 0 ? 1 : toPay.needsColor(o.color(), pool) ? 0 : 2;
                         if (r == rank) {
                             next = o;
                             break;
@@ -1070,6 +1110,13 @@ public class PlayerControllerLlm extends AnsweringController {
                     }
                 }
                 left.remove(next);
+                if (next.isLife()) { // last of all: only for a Phyrexian symbol that the mana picked did not pay
+                    if (toPay.containsPhyrexianMana() && player.canPayLife(2, false, ability) && toPay.payPhyrexian()) {
+                        player.payLife(2, ability, false);
+                        progressed = true;
+                    }
+                    continue;
+                }
                 if (!next.fromPool() && !used.add(next.source())) {
                     continue; // a second color of a source already used: each source makes its mana once
                 }
@@ -1113,10 +1160,25 @@ public class PlayerControllerLlm extends AnsweringController {
         return out;
     }
 
+    /** True if one of the mana options makes a color that pays a Phyrexian symbol still owed. */
+    private static boolean paysAPhyrexianSymbol(List<ManaOption> sources, ManaCostBeingPaid toPay) {
+        for (ManaCostShard shard : toPay.getUnpaidShards()) {
+            if (!shard.isPhyrexian()) {
+                continue;
+            }
+            for (ManaOption o : sources) {
+                if (shard.canBePaidWithManaOfColor(o.color())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static List<ManaOption> without(List<ManaOption> options, Set<Card> sources) {
         final List<ManaOption> out = new ArrayList<>();
         for (ManaOption o : options) {
-            if (o.fromPool() || !sources.contains(o.source())) {
+            if (o.fromPool() || o.isLife() || !sources.contains(o.source())) {
                 out.add(o);
             }
         }
@@ -1150,7 +1212,9 @@ public class PlayerControllerLlm extends AnsweringController {
             return picked;
         }
         final List<ManaOption> rest = without(picked, aimedAt);
-        return rest.size() < picked.size() && ManaPlanner.simplePlan(rest, toPay) != null ? rest : picked;
+        final List<ManaOption> mana = new ArrayList<>(rest);
+        mana.removeIf(ManaOption::isLife); // the planner counts mana sources only
+        return rest.size() < picked.size() && ManaPlanner.simplePlan(mana, toPay) != null ? rest : picked;
     }
 
     /** Adds one option's mana to the payment, as the engine does when a human clicks a source; true if anything was paid. */
@@ -1161,7 +1225,7 @@ public class PlayerControllerLlm extends AnsweringController {
         }
         final SpellAbility ma = o.ability();
         ma.setActivatingPlayer(player);
-        if (!ma.canPlay()) {
+        if (!ma.canPlay() || !Rules.allowedByOtherCards(ma, player)) {
             return false;
         }
         ma.setManaExpressChoice(ColorSet.fromMask(o.color() == (byte) ManaAtom.COLORLESS ? 0 : o.color()));
@@ -1439,27 +1503,28 @@ public class PlayerControllerLlm extends AnsweringController {
         if (min == max) {
             return min;
         }
-        int lo = min;
-        int hi = max;
-        if (hi - lo + 1 > NUMBERS_IN_ONE_LIST) {
-            final int step = (int) Math.ceil((hi - lo + 1) / (double) (NUMBERS_IN_ONE_LIST - 1));
+        // long arithmetic: a range up to Integer.MAX_VALUE must neither overflow nor be listed number by number
+        long lo = min;
+        long hi = max;
+        while (hi - lo + 1 > NUMBERS_IN_ONE_LIST) {
+            final long step = (long) Math.ceil((hi - lo + 1) / (double) (NUMBERS_IN_ONE_LIST - 1));
             final List<ChoiceOption<Integer>> ranges = new ArrayList<>();
-            for (int from = lo; from <= hi; from += step) {
-                final int to = Math.min(hi, from + step - 1);
-                ranges.add(ChoiceLabels.plain(from, from == to ? String.valueOf(from) : from + " to " + to, "r" + from));
+            for (long from = lo; from <= hi; from += step) {
+                final long to = Math.min(hi, from + step - 1);
+                ranges.add(ChoiceLabels.plain((int) from, from == to ? String.valueOf(from) : from + " to " + to, "r" + from));
             }
             final List<Integer> range = pick(subject, question + " First, which range is your number in?", ranges, 1, 1);
             if (range == null) {
                 return null;
             }
             lo = range.get(0);
-            hi = Math.min(max, lo + step - 1);
+            hi = Math.min(hi, lo + step - 1);
             if (lo == hi) {
-                return lo;
+                return (int) lo;
             }
         }
         final List<ChoiceOption<Integer>> options = new ArrayList<>();
-        for (int n = lo; n <= hi; n++) {
+        for (int n = (int) lo; n <= hi && n >= lo; n++) {
             options.add(ChoiceLabels.plain(n, String.valueOf(n), "n" + n));
         }
         final List<Integer> picked = pick(subject, question, options, 1, 1);
