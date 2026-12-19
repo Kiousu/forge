@@ -62,7 +62,7 @@ public final class TierSettings {
     public String jevPath = JevProvider.TYPESAFE.path;
     public String jevModel = JevProvider.TYPESAFE.model;
     /** Below this confidence the decider's answer goes to the reviewer instead. */
-    public double jevConfidenceThreshold = 0.7;
+    public double jevConfidenceThreshold = 0.8;
 
     // ---- deadlines ----
     public Duration jevTimeout = Duration.ofSeconds(3);

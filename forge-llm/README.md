@@ -99,7 +99,7 @@ Three models play one seat:
 | Tier | Model | Gets |
 |------|-------|------|
 | Decider | TypeSafe Jev (`jev-latest`, or `typesafe/jev-1.14` through AI/ML API) | every decision first, as typed questions over a self-contained snapshot of the game |
-| Reviewer | `claude-haiku-5-5`, low effort | what Jev is unsure of (below the confidence threshold, default 0.7), cannot express, or misses its 3 s deadline on; and priority with an opponent's spell or ability on the stack, which skips Jev (`--stack-tier strategist` sends those straight to the strategist) |
+| Reviewer | `claude-haiku-5-5`, low effort | what Jev is unsure of (below the confidence threshold, default 0.8), cannot express, or misses its 3 s deadline on; and priority with an opponent's spell or ability on the stack, which skips Jev (`--stack-tier strategist` sends those straight to the strategist) |
 | Strategist | `claude-opus-5-5`, xhigh effort (output limit 64,000 tokens, thinking included) | the game plan and the turn plans, whatever Haiku passes up or fails on (20 s deadline), and re-asks of rejected answers |
 
 If Opus fails or misses its 300 s deadline, that try of the decision has failed, and it is tried again as described above. `--wait-for-model` removes every

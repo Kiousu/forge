@@ -211,6 +211,23 @@ public class TieredAgentTest {
         assertEquals(agent.stats().escalations.get(), 1);
     }
 
+    /**
+     * The decider answers alone only when it is quite sure. In real games it sacrificed a creature for one damage at
+     * confidence 0.73 and 0.76, a play the reviewer refused every time it was shown it: such answers now go to review.
+     */
+    @Test
+    public void aDeciderAnswerBelowPointEightGoesToTheReviewer() {
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o1", 0.76)));
+        haikuAnswers.add("{\"ids\":[0],\"escalate\":false,\"reason\":\"not worth a creature\"}");
+        final TieredAgent agent = agent(true);
+        assertEquals(agent.decide(priority("s", true, "P", 0, false)).actionIds(), List.of(0));
+        assertEquals(anthropicBodies(HAIKU).size(), 1, "0.76 is not sure enough to stand alone");
+
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o1", 0.80)));
+        assertEquals(agent.decide(priority("s", false, "P2", 0, false)).actionIds(), List.of(1));
+        assertEquals(anthropicBodies(HAIKU).size(), 1, "0.80 stands");
+    }
+
     @Test
     public void anOpponentsSpellOnTheStackSkipsTheDeciderAndGoesToTheReviewer() {
         haikuAnswers.add("{\"ids\":[0],\"escalate\":false,\"reason\":\"nothing to answer it with\"}");

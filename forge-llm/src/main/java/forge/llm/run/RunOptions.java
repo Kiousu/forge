@@ -34,7 +34,7 @@ import forge.llm.tier.TieredAgent;
  *          --max-retries N   --retries N (failed model calls, default 10)   --retry-delay &lt;ms&gt; (first wait, doubling)
  *          --on-failure ask|default|concede (after the retries: ask the person running the game, by default)
  * Tiered:  --jev on|off   --jev-provider typesafe|aiml|openrouter   --jev-base-url URL   --jev-path /v1/systemone
- *          --jev-model M   --jev-threshold 0.7   --wait-for-model
+ *          --jev-model M   --jev-threshold 0.8   --wait-for-model
  *          --strategist-model M   --strategist-effort E   --reviewer-model M   --reviewer-effort E
  *          --first-tier priority=decider,attack=reviewer,...   --stack-tier strategist|reviewer|decider
  *          Keys: ANTHROPIC_API_KEY, and JEV_API_KEY or TYPESAFE_API_KEY, from the environment.
