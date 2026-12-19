@@ -522,6 +522,14 @@ public abstract class GameLobby implements IHasGameType {
     }
 
     /** Formats one "name: problem" line, indenting any card list the problem appends. */
+    /** Records the window a seat is played from. A seat the computer plays (the built-in AI, an LLM) has none. */
+    static void rememberWindow(final Map<RegisteredPlayer, IGuiGame> guis, final RegisteredPlayer rp,
+                               final LobbySlotType type, final IGuiGame gui) {
+        if (!type.isComputer()) {
+            guis.put(rp, gui);
+        }
+    }
+
     private static String legalityProblemEntry(final String name, final String problem) {
         return name + ": " + problem.replace("\n", "\n    ");
     }
@@ -736,9 +744,7 @@ public abstract class GameLobby implements IHasGameType {
             rp.setTeamNumber(team);
             players.add(rp.setPlayer(lobbyPlayer));
 
-            if (!isAI) {
-                guis.put(rp, gui);
-            }
+            rememberWindow(guis, rp, slot.getType(), gui);
             playerToSlot.put(rp, slot);
         }
 
