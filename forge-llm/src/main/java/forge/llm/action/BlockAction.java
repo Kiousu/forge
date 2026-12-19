@@ -30,8 +30,9 @@ public final class BlockAction extends GameAction {
     @Override
     public String describe() {
         return "Block " + PriorityActionEnumerator.cardLabel(attacker) + " " + attacker.getNetPower() + "/"
-                + attacker.getNetToughness() + " with " + PriorityActionEnumerator.cardLabel(blocker) + " "
-                + blocker.getNetPower() + "/" + blocker.getNetToughness()
+                + attacker.getNetToughness() + PriorityActionEnumerator.keywordNote(attacker) + " with "
+                + PriorityActionEnumerator.cardLabel(blocker) + " " + blocker.getNetPower() + "/" + blocker.getNetToughness()
+                + PriorityActionEnumerator.keywordNote(blocker)
                 + (minBlockers > 1 ? " [that attacker can only be blocked by " + minBlockers + " or more creatures together]" : "");
     }
 

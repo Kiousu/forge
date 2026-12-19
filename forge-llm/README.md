@@ -47,7 +47,9 @@ The stub agents (no model needed) drive the tests.
    legal target exists). Nothing legal besides passing -> pass automatically, **the model is never called**.
 3. **Gate.** `PriorityGate` decides whether the situation merits a call: all own-turn steps by default; on
    opponents' turns only when something of theirs is on the stack, or in the declare-attackers /
-   declare-blockers / end-step windows. A per-turn budget caps runaway calls.
+   declare-blockers / end-step windows. A per-turn budget caps runaway calls. On its own turn the seat is also
+   asked while its own spell or ability is on top of the stack and it could act first (`autoPassOnOwnStackItem`
+   in `LlmPlayerConfig` lets those resolve unasked).
 4. The prompt is built: the **numbered legal actions**, plus a **"CANNOT DO RIGHT NOW"** list with engine-
    derived reasons ("cannot pay {2}{B} (2 untapped mana sources...)", "sorcery-speed: only usable during your
    own main phase", "no legal target").
@@ -91,8 +93,8 @@ Three models play one seat:
 | Tier | Model | Gets |
 |------|-------|------|
 | Decider | TypeSafe Jev (`jev-latest`, or `typesafe/jev-1.14` through AI/ML API) | every decision first, as typed questions over a self-contained snapshot of the game |
-| Reviewer | `claude-haiku-5-5`, low effort | what Jev is unsure of (below the confidence threshold, default 0.7), cannot express, or misses its 3 s deadline on |
-| Strategist | `claude-opus-5-5`, xhigh effort (output limit 64,000 tokens, thinking included) | priority with an opponent's spell or ability on the stack, whatever Haiku passes up or fails on (20 s deadline), and re-asks of rejected answers |
+| Reviewer | `claude-haiku-5-5`, low effort | what Jev is unsure of (below the confidence threshold, default 0.7), cannot express, or misses its 3 s deadline on; and priority with an opponent's spell or ability on the stack, which skips Jev (`--stack-tier strategist` sends those straight to the strategist) |
+| Strategist | `claude-opus-5-5`, xhigh effort (output limit 64,000 tokens, thinking included) | the game plan and the turn plans, whatever Haiku passes up or fails on (20 s deadline), and re-asks of rejected answers |
 
 If Opus fails or misses its 300 s deadline, that try of the decision has failed, and it is tried again as described above. `--wait-for-model` removes every
 deadline. Haiku and Opus each keep one conversation per session; decisions another tier answered are replayed to

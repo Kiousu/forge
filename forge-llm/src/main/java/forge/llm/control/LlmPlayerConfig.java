@@ -55,10 +55,12 @@ public final class LlmPlayerConfig {
     public int decisionTimeoutSeconds = 360;
 
     /**
-     * When the top of the stack is the player's own spell/ability, do not ask the agent whether to respond to
-     * it - just let it resolve. Saves a model call after every spell cast.
+     * When the top of the stack is the player's own spell/ability, do not ask the agent whether to act before it
+     * resolves - just let it resolve. Off by default: acting in response to one's own trigger is sometimes the play
+     * (an ability that needs the creature's power as it is before a doubling resolves), and with this on the model is
+     * never given the chance. On saves a model call after every spell cast that leaves something the seat could do.
      */
-    public boolean autoPassOnOwnStackItem = true;
+    public boolean autoPassOnOwnStackItem = false;
 
     /** On an opponent's turn, consult the agent whenever something of the opponent's is on the stack. */
     public boolean respondToOpponentStackItems = true;

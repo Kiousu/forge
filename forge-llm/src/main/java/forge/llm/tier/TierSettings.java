@@ -74,8 +74,11 @@ public final class TierSettings {
     // ---- routing ----
     /** The tier each kind of decision is put to first. */
     public final Map<DecisionKind, Tier> firstTier = new EnumMap<>(DecisionKind.class);
-    /** Where a priority decision goes when an opponent's spell or ability is on top of the stack. */
-    public Tier opponentStackTier = Tier.STRATEGIST;
+    /**
+     * Where a priority decision goes when an opponent's spell or ability is on top of the stack. Most of these are
+     * a plain pass, so the reviewer takes them first; it passes the ones that matter up to the strategist.
+     */
+    public Tier opponentStackTier = Tier.REVIEWER;
 
     public TierSettings() {
         for (DecisionKind k : DecisionKind.values()) {

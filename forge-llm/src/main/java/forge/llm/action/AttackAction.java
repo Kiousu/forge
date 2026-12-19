@@ -32,7 +32,7 @@ public final class AttackAction extends GameAction {
     @Override
     public String describe() {
         return "Attack with " + PriorityActionEnumerator.cardLabel(attacker) + " " + attacker.getNetPower() + "/"
-                + attacker.getNetToughness() + " -> " + defenderLabel(defender)
+                + attacker.getNetToughness() + PriorityActionEnumerator.keywordNote(attacker) + " -> " + defenderLabel(defender)
                 + (mustAttack ? " [this creature must attack this turn if it can]" : "");
     }
 

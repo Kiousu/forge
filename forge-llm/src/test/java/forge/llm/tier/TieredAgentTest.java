@@ -212,7 +212,19 @@ public class TieredAgentTest {
     }
 
     @Test
-    public void anOpponentsSpellOnTheStackGoesStraightToTheStrategist() {
+    public void anOpponentsSpellOnTheStackSkipsTheDeciderAndGoesToTheReviewer() {
+        haikuAnswers.add("{\"ids\":[0],\"escalate\":false,\"reason\":\"nothing to answer it with\"}");
+        final TieredAgent agent = agent(true);
+        assertEquals(agent.decide(priority("r", true, "RESPONSE PROMPT", 0, true)).actionIds(), List.of(0));
+        assertEquals(jev.received.size(), 0);
+        assertEquals(anthropicBodies(HAIKU).size(), 1);
+        assertEquals(anthropicBodies(OPUS).size(), 0, "the strategist is not asked for a plain pass");
+        assertEquals(agent.stats().stackResponses.get(), 1);
+    }
+
+    @Test
+    public void anOpponentsSpellOnTheStackCanBeSentStraightToTheStrategist() {
+        settings.opponentStackTier = Tier.STRATEGIST;
         opusAnswers.add("{\"ids\":[1],\"reason\":\"counter it\"}");
         final TieredAgent agent = agent(true);
         assertEquals(agent.decide(priority("r", true, "RESPONSE PROMPT", 0, true)).actionIds(), List.of(1));
@@ -263,6 +275,7 @@ public class TieredAgentTest {
     @Test
     public void theStrategistLearnsWhatTheReviewerDecided() {
         settings.jevEnabled = false;
+        settings.opponentStackTier = Tier.STRATEGIST;
         haikuAnswers.add("{\"ids\":[2],\"escalate\":false,\"reason\":\"a\"}");
         opusAnswers.add("{\"ids\":[1],\"reason\":\"respond\"}");
         final TieredAgent agent = agent(false);

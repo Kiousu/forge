@@ -214,6 +214,11 @@ public class PlayerControllerLlm extends AnsweringController {
         }
     }
 
+    private static String stackTopLabel(Game game) {
+        final SpellAbility top = game.getStack().peekAbility();
+        return top == null || top.getHostCard() == null ? "the top item" : PriorityActionEnumerator.cardLabel(top.getHostCard());
+    }
+
     private List<SpellAbility> choosePriorityAction(int replans) {
         final Game game = getGame();
         final PhaseHandler ph = game.getPhaseHandler();
@@ -242,7 +247,10 @@ public class PlayerControllerLlm extends AnsweringController {
             return null;
         }
 
-        final String headline = ownTurn
+        final String headline = topMine
+                ? "Your own spell or ability (" + stackTopLabel(game) + ") is on top of the stack. Pass (id 0) to let it resolve;"
+                        + " choose another action only if acting before it resolves gains you something. Choose ONE action."
+                : ownTurn
                 ? "You have priority. Choose ONE action (id 0 passes)."
                 : "An opponent's turn: you have priority and could respond. Choose ONE action (id 0 passes).";
         final AgentChoice choice = consult(DecisionKind.PRIORITY, set, headline, c -> validateSingle(set, c));
@@ -1006,11 +1014,16 @@ public class PlayerControllerLlm extends AnsweringController {
             if (options.isEmpty()) {
                 return toPay.isPaid();
             }
-            final List<ManaOption> plan = ManaPlanner.simplePlan(options, toPay);
-            final List<ManaOption> picked = ask("mana payment", () -> {
+            final Set<Card> aimedAt = targetsOf(ability);
+            final Set<Card> attackers = sourcesThatCouldAttack(options);
+            final List<ManaOption> plan = sparingPlan(options, toPay, aimedAt, attackers);
+            final List<ManaOption> asked = ask("mana payment", () -> {
                 final List<ChoiceOption<ManaOption>> choices = new ArrayList<>();
                 for (ManaOption o : options) {
-                    choices.add(new ChoiceOption<>(o, o.describe(), o.key(), TargetKind.NONE, plan != null && plan.contains(o) ? 1 : 0));
+                    final String note = o.fromPool() ? ""
+                            : aimedAt.contains(o.source()) ? " [the target of what you are paying for: if it is tapped for mana it stays tapped]"
+                            : attackers.contains(o.source()) ? " [could attack this turn: tapped for mana, it cannot]" : "";
+                    choices.add(new ChoiceOption<>(o, o.describe() + note, o.key(), TargetKind.NONE, plan != null && plan.contains(o) ? 1 : 0));
                 }
                 final String hint = plan == null ? "" : " One way that pays: " + plan.size() + " options marked [1].";
                 return pick("Pay " + toPay + about(ability),
@@ -1018,9 +1031,10 @@ public class PlayerControllerLlm extends AnsweringController {
                                 + ": choose the mana to use (a source picked twice is used once). Mana for the colors the cost needs is used first. Picking nothing cancels"
                                 + " the payment." + hint, choices, 0, choices.size());
             }, () -> plan == null ? List.of() : plan);
-            if (picked.isEmpty()) {
+            if (asked.isEmpty()) {
                 return false;
             }
+            final List<ManaOption> picked = sparingTheTarget(asked, toPay, aimedAt);
             stats.manaPayments.incrementAndGet();
             boolean progressed = false;
             final Set<Card> used = new HashSet<>();
@@ -1050,6 +1064,77 @@ public class PlayerControllerLlm extends AnsweringController {
             }
         }
         return toPay.isPaid();
+    }
+
+    /** The permanents the spell or ability being paid for is aimed at: tapping one of them for its own cost is rarely meant. */
+    private Set<Card> targetsOf(SpellAbility ability) {
+        final Set<Card> out = new HashSet<>();
+        if (chosenTarget instanceof Card c) {
+            out.add(c);
+        }
+        for (SpellAbility s = ability; s != null; s = s.getSubAbility()) {
+            if (s.usesTargeting() && s.getTargets() != null) {
+                for (Card c : s.getTargets().getTargetCards()) {
+                    out.add(c);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Mana sources that are creatures able to attack in this turn's combat, which a tap for mana would keep home. */
+    private Set<Card> sourcesThatCouldAttack(List<ManaOption> options) {
+        final Set<Card> out = new HashSet<>();
+        final PhaseHandler ph = getGame().getPhaseHandler();
+        if (!ph.isPlayerTurn(player) || ph.getPhase() == null || !ph.getPhase().isBefore(PhaseType.COMBAT_DECLARE_ATTACKERS)) {
+            return out;
+        }
+        for (ManaOption o : options) {
+            if (!o.fromPool() && o.source().isCreature() && CombatUtil.canAttack(o.source())) {
+                out.add(o.source());
+            }
+        }
+        return out;
+    }
+
+    private static List<ManaOption> without(List<ManaOption> options, Set<Card> sources) {
+        final List<ManaOption> out = new ArrayList<>();
+        for (ManaOption o : options) {
+            if (o.fromPool() || !sources.contains(o.source())) {
+                out.add(o);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The way to pay that is marked for the model: one that leaves the target of the ability and the creatures that
+     * could attack untapped if the rest can pay, else one that leaves the target untapped, else any.
+     */
+    private static List<ManaOption> sparingPlan(List<ManaOption> options, ManaCostBeingPaid toPay, Set<Card> aimedAt, Set<Card> attackers) {
+        final Set<Card> both = new HashSet<>(aimedAt);
+        both.addAll(attackers);
+        for (Set<Card> spared : List.of(both, aimedAt)) {
+            if (!spared.isEmpty()) {
+                final List<ManaOption> plan = ManaPlanner.simplePlan(without(options, spared), toPay);
+                if (plan != null) {
+                    return plan;
+                }
+            }
+        }
+        return ManaPlanner.simplePlan(options, toPay);
+    }
+
+    /**
+     * What the model picked, without the target of the ability if the rest of its pick pays: a model that offers every
+     * source it has must not lose the permanent it is aiming at to its own payment.
+     */
+    private static List<ManaOption> sparingTheTarget(List<ManaOption> picked, ManaCostBeingPaid toPay, Set<Card> aimedAt) {
+        if (aimedAt.isEmpty()) {
+            return picked;
+        }
+        final List<ManaOption> rest = without(picked, aimedAt);
+        return rest.size() < picked.size() && ManaPlanner.simplePlan(rest, toPay) != null ? rest : picked;
     }
 
     /** Adds one option's mana to the payment, as the engine does when a human clicks a source; true if anything was paid. */
@@ -1780,6 +1865,7 @@ public class PlayerControllerLlm extends AnsweringController {
         int invalid = 0;
         int failures = 0;
         boolean sessionStarted = false;
+        boolean contradictionPutBack = false;
         try {
             while (true) {
                 String problem = null;
@@ -1849,7 +1935,10 @@ public class PlayerControllerLlm extends AnsweringController {
                 if (choice == null) {
                     problem = "No answer was given.";
                 } else {
-                    problem = validator.apply(choice);
+                    // checked before the answer is applied, and once: the second answer stands, whatever its reason says
+                    final String contradiction = contradictionPutBack ? null : contradiction(kind, set, choice);
+                    contradictionPutBack |= contradiction != null;
+                    problem = contradiction != null ? contradiction : validator.apply(choice);
                     if (problem == null) {
                         log("answer", "ids", choice.actionIds(), "chosen", describeIds(set, choice.actionIds()),
                                 "reasoning", choice.reasoning(), "ms", System.currentTimeMillis() - askedAt);
@@ -1879,6 +1968,22 @@ public class PlayerControllerLlm extends AnsweringController {
                 session.rollback();
             }
         }
+    }
+
+    /**
+     * The problem to put back to the model if its reason says it passes and its id does something else; null if the
+     * answer is consistent (or is not a priority decision, the only kind with a pass).
+     */
+    private static String contradiction(DecisionKind kind, ActionSet set, AgentChoice choice) {
+        if (kind != DecisionKind.PRIORITY || choice.actionIds().size() != 1) {
+            return null;
+        }
+        final GameAction chosen = set.byId(choice.actionIds().get(0));
+        if (chosen == null || chosen instanceof PassAction || !Contradiction.saysPass(choice.reasoning())) {
+            return null;
+        }
+        return "Your reason says that you pass, but the id you chose does this: [" + chosen.id() + "] " + chosen.describe()
+                + ". Answer again with the id of what you mean to do; id 0 passes.";
     }
 
     /** Marks "try the model again" in {@link #askThePerson}; never returned from {@link #consult}. */

@@ -56,6 +56,15 @@ public class TierSettingsTest {
         org.testng.Assert.assertTrue(around > together, around + " s around a decision, " + together + " s for the models");
     }
 
+    /**
+     * Most answers to an opponent's spell are a plain pass: the reviewer takes them first and passes up the ones that
+     * need the strategist.
+     */
+    @Test
+    public void anOpponentsSpellOnTheStackGoesToTheReviewerFirst() {
+        assertEquals(new TierSettings().opponentStackTier, Tier.REVIEWER);
+    }
+
     /** An OpenRouter key set for other uses does not switch Jev on by itself. */
     @Test
     public void anOpenRouterKeyOfItsOwnDoesNotTurnJevOn() {

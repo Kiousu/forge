@@ -490,6 +490,176 @@ public class LlmGameIntegrationTest {
         assertFalse(second.prompt().contains("Lightning Bolt"), "and does not repeat what the session already has");
     }
 
+    /** A game in progress on the LLM seat's first main phase, with nothing on either battlefield. */
+    private static Game gameInTheSeatsMainPhase(DecisionAgent agent) {
+        Deck d1 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][0]));
+        Deck d2 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][1]));
+        Game game = GameLauncher.newMatch(List.of(
+                new RegisteredPlayer(d1).setPlayer(new LobbyPlayerLlm("LLM", agent, testConfig())),
+                new RegisteredPlayer(d2).setPlayer(GamePlayerUtil.createAiPlayer("AI", 1)))).createGame();
+        game.setAge(forge.game.GameStage.Play);
+        game.getPhaseHandler().devModeSet(forge.game.phase.PhaseType.MAIN1, llmSeat(game));
+        return game;
+    }
+
+    private static forge.game.card.Card put(Game game, forge.game.player.Player owner, forge.game.zone.ZoneType zone, String name) {
+        forge.game.card.Card card = forge.game.card.Card.fromPaperCard(FModel.getMagicDb().getCommonCards().getCard(name), owner);
+        owner.getZone(zone).add(card);
+        card.setSickness(false);
+        return card;
+    }
+
+    private static String lineOf(String text, forge.game.card.Card card) {
+        for (String line : text.split("\\R")) {
+            if (line.contains("(#" + card.getId() + ")")) {
+                return line;
+            }
+        }
+        return "";
+    }
+
+    /**
+     * What a creature can do right now is on the board and in the combat options: keywords it was printed with and
+     * keywords an effect gave it this turn. A blocker chosen without knowing the attacker has double strike and
+     * trample is chosen blind.
+     */
+    @Test
+    public void aCreaturesCurrentKeywordsAreShownOnTheBoardAndInTheCombatOptions() {
+        Game game = gameInTheSeatsMainPhase(new AuditingAgent());
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        forge.game.card.Card bears = put(game, opponent, forge.game.zone.ZoneType.Battlefield, "Grizzly Bears");
+        bears.addChangedCardKeywords(List.of("Double Strike", "Trample"), null, false, game.getNextTimestamp(), null);
+        forge.game.card.Card spider = put(game, me, forge.game.zone.ZoneType.Battlefield, "Giant Spider");
+
+        String board = new forge.llm.state.GameStateRenderer().render(me).board();
+        assertTrue(lineOf(board, bears).toLowerCase().contains("double strike"), "a granted keyword: " + lineOf(board, bears));
+        assertTrue(lineOf(board, bears).toLowerCase().contains("trample"), lineOf(board, bears));
+        assertTrue(lineOf(board, spider).toLowerCase().contains("reach"), "a printed keyword: " + lineOf(board, spider));
+
+        forge.game.combat.Combat combat = new forge.game.combat.Combat(opponent);
+        combat.addAttacker(bears, me);
+        List<GameAction> blocks = new forge.llm.action.CombatActionEnumerator().blocks(me, combat).actions();
+        assertEquals(blocks.size(), 1, String.valueOf(blocks));
+        String block = blocks.get(0).describe().toLowerCase();
+        assertTrue(block.contains("double strike") && block.contains("trample") && block.contains("reach"), block);
+
+        forge.game.combat.Combat mine = new forge.game.combat.Combat(me);
+        String attack = new forge.llm.action.CombatActionEnumerator().attacks(me, mine).actions().get(0).describe().toLowerCase();
+        assertTrue(attack.contains("reach"), attack);
+    }
+
+    /**
+     * Paying for an ability must not tap the permanent the ability is aimed at when other mana can pay: a land about
+     * to become a hasty creature is no attacker once it is tapped. The model here offers every source it has, the
+     * target among the first, as the fast model did in a real game.
+     */
+    @Test
+    public void payingForAnAbilityLeavesItsTargetUntappedWhenOtherManaCanPay() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        final int[] targetId = new int[1];
+        final DecisionAgent everySource = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                if (request.prompt().contains("choose the mana to use")) {
+                    manaQuestions.add(request);
+                    return new AgentChoice(request.options().stream().map(GameAction::id).toList(), "all of it");
+                }
+                for (GameAction option : request.options()) {
+                    if (option.describe().contains("(#" + targetId[0] + ")")) {
+                        return AgentChoice.of(option.id(), "the land to earthbend");
+                    }
+                }
+                return AgentChoice.of(request.options().get(0).id(), "");
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return "";
+            }
+        };
+        Game game = gameInTheSeatsMainPhase(everySource);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card target = put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest");
+        targetId[0] = target.getId();
+        for (int i = 0; i < 4; i++) {
+            put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest");
+        }
+        forge.game.card.Card city = put(game, me, forge.game.zone.ZoneType.Battlefield, "Ba Sing Se");
+        forge.game.spellability.SpellAbility earthbend = city.getSpellAbilities().stream()
+                .filter(a -> !a.isManaAbility() && a.usesTargeting()).findFirst().orElseThrow();
+        earthbend.setActivatingPlayer(me);
+
+        me.getController().playChosenSpellAbility(earthbend);
+
+        assertFalse(manaQuestions.isEmpty(), "the payment was put to the agent");
+        assertTrue(city.isTapped(), "the ability was paid for and used");
+        assertFalse(target.isTapped(), "three other Forests could pay: the targeted one stays untapped");
+        String targetOption = manaQuestions.get(0).options().stream().map(GameAction::describe)
+                .filter(d -> d.contains("(#" + target.getId() + ")")).findFirst().orElse("");
+        assertTrue(targetOption.contains("the target of what you are paying for"), "the payment says which source is the target: " + targetOption);
+    }
+
+    /**
+     * A model's reason says it passes, and the id it sent does something else: it is told so and asked once more,
+     * and its second answer stands.
+     */
+    @Test
+    public void anAnswerWhoseReasonSaysPassButWhoseIdActsIsAskedAgain() {
+        final AuditingAgent inner = new AuditingAgent();
+        final List<AgentRequest> seen = new ArrayList<>();
+        final boolean[] slipped = new boolean[1];
+        final DecisionAgent slipping = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                seen.add(request);
+                if (!slipped[0] && request.kind() == DecisionKind.PRIORITY && AuditingAgent.hasRealOption(request)) {
+                    slipped[0] = true;
+                    final int acting = request.options().stream().filter(o -> o.type() != GameAction.Type.PASS).findFirst().orElseThrow().id();
+                    return AgentChoice.of(acting, "This is my engine, so I'll keep it and pass.");
+                }
+                return inner.decide(request);
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return inner.summarize(request);
+            }
+        };
+        Played p = play(slipping, testConfig(), DECK_PAIRS[0], 7);
+        assertTrue(slipped[0], "the agent got a priority decision with a real option");
+        int at = -1;
+        for (int i = 0; i < seen.size() && at < 0; i++) {
+            if (seen.get(i).prompt().contains("Your reason says that you pass")) {
+                at = i;
+            }
+        }
+        assertTrue(at > 0, "the contradiction was put back to the agent");
+        assertTrue(seen.get(at).prompt().startsWith("# YOUR PREVIOUS ANSWER WAS REJECTED"), seen.get(at).prompt());
+        assertEquals(p.stats().invalidAnswers.get(), 1, "asked again once: " + p.stats());
+        assertEquals(p.stats().defaults.get(), 0, p.stats().toString());
+    }
+
+    /**
+     * While its own spell or trigger is on the stack the seat is asked whether to act first, with a headline that says
+     * what is waiting to resolve.
+     */
+    @Test
+    public void theSeatIsAskedBeforeItsOwnSpellResolvesWhenItCouldAct() {
+        boolean asked = false;
+        for (long seed : new long[] {5, 7, 11, 13}) {
+            AuditingAgent agent = new AuditingAgent();
+            Played p = play(agent, testConfig(), new String[] {"Azorius Guild Kit.dck", "Boros Guild Kit.dck"}, seed);
+            assertEquals(p.stats().failedExecutions.get(), 0, p.stats().toString());
+            asked = agent.requests.stream().anyMatch(r -> r.kind() == DecisionKind.PRIORITY
+                    && r.prompt().contains("is on top of the stack. Pass (id 0) to let it resolve"));
+            if (asked) {
+                break;
+            }
+        }
+        assertTrue(asked, "in four games the seat never had its own spell on the stack with something it could do");
+    }
+
     private static forge.game.player.Player llmSeat(Game game) {
         return game.getPlayers().stream().filter(p -> p.getName().equals("LLM")).findFirst().orElseThrow();
     }

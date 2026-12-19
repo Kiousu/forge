@@ -36,11 +36,15 @@ public class PriorityGateTest {
         }
     }
 
+    /**
+     * The seat may want to act before its own spell or trigger resolves (an ability used in response to its own
+     * trigger): it is asked, unless the option says to let its own things resolve unasked.
+     */
     @Test
-    public void ownSpellOnTheStackIsLeftToResolve() {
-        assertFalse(consult(true, PhaseType.MAIN1, false, true, 0));
-        cfg.autoPassOnOwnStackItem = false;
+    public void theSeatIsAskedWhileItsOwnSpellIsOnTheStackUnlessToldNotTo() {
         assertTrue(consult(true, PhaseType.MAIN1, false, true, 0));
+        cfg.autoPassOnOwnStackItem = true;
+        assertFalse(consult(true, PhaseType.MAIN1, false, true, 0));
     }
 
     @Test

@@ -13,6 +13,7 @@ import forge.game.Game;
 import forge.game.GameObject;
 import forge.game.card.Card;
 import forge.game.keyword.Keyword;
+import forge.game.keyword.KeywordInterface;
 import forge.game.phase.PhaseHandler;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
@@ -256,6 +257,30 @@ public final class PriorityActionEnumerator {
 
     public static String cardLabel(Card c) {
         return c.getName() + " (#" + c.getId() + ")";
+    }
+
+    /**
+     * The keywords a card has right now ("Double strike, Trample"), printed or given by an effect; empty if it has
+     * none. The card text shown to the model is the printed one, so a keyword gained during the game appears only here.
+     */
+    public static String keywords(Card c) {
+        final Set<String> names = new java.util.LinkedHashSet<>();
+        for (KeywordInterface k : c.getKeywords()) {
+            String title = k.getTitle();
+            if (title == null || title.isBlank()) {
+                title = k.getOriginal();
+            }
+            if (title != null && !title.isBlank()) {
+                names.add(title.trim());
+            }
+        }
+        return String.join(", ", names);
+    }
+
+    /** {@link #keywords} in brackets after a leading space, for a creature named in an option; empty if it has none. */
+    public static String keywordNote(Card c) {
+        final String k = keywords(c);
+        return k.isEmpty() ? "" : " (" + k + ")";
     }
 
     /** How the prompt names an ability: the card, and for an activated ability its text. */

@@ -16,6 +16,7 @@ import forge.game.phase.PhaseHandler;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.zone.ZoneType;
+import forge.llm.action.PriorityActionEnumerator;
 
 /**
  * Turns the live game into text from one player's point of view. Only information that player is entitled
@@ -86,13 +87,14 @@ public final class GameStateRenderer {
             sb.append("\n## Combat\n");
             for (Card attacker : combat.getAttackers()) {
                 sb.append("- ").append(attacker.getName()).append(" (#").append(attacker.getId()).append(") ")
-                        .append(pt(attacker)).append(" attacks ").append(combat.getDefenderByAttacker(attacker));
+                        .append(pt(attacker)).append(PriorityActionEnumerator.keywordNote(attacker)).append(" attacks ")
+                        .append(combat.getDefenderByAttacker(attacker));
                 CardCollection blockers = combat.getBlockers(attacker);
                 if (blockers != null && !blockers.isEmpty()) {
                     sb.append(", blocked by ");
                     List<String> names = new ArrayList<>();
                     for (Card b : blockers) {
-                        names.add(b.getName() + " (#" + b.getId() + ") " + pt(b));
+                        names.add(b.getName() + " (#" + b.getId() + ") " + pt(b) + PriorityActionEnumerator.keywordNote(b));
                     }
                     sb.append(String.join(", ", names));
                 } else if (ph.getPhase().isAfter(forge.game.phase.PhaseType.COMBAT_DECLARE_BLOCKERS)) {
@@ -182,6 +184,10 @@ public final class GameStateRenderer {
             }
             sb.append(" [").append(c.getType()).append(']');
             sb.append(c.isTapped() ? " TAPPED" : " untapped");
+            final String keywords = PriorityActionEnumerator.keywords(c);
+            if (!keywords.isEmpty()) {
+                sb.append(", keywords now: ").append(keywords);
+            }
             if (c.isCreature() && c.isSick() && c.getController().equals(c.getGame().getPhaseHandler().getPlayerTurn())) {
                 sb.append(", summoning sick");
             }
