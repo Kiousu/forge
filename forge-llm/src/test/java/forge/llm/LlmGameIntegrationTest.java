@@ -367,6 +367,38 @@ public class LlmGameIntegrationTest {
         }
     }
 
+    /**
+     * An empty answer to "you have priority" can only mean a pass. It is read as one: refusing it had the next
+     * model up answer the same pass at many times the price.
+     */
+    @Test
+    public void anEmptyAnswerToAPriorityQuestionIsAPass() {
+        final AuditingAgent inner = new AuditingAgent();
+        final AtomicInteger emptyPasses = new AtomicInteger();
+        final DecisionAgent agent = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                final AgentChoice choice = inner.decide(request);
+                if (request.kind() == DecisionKind.PRIORITY && choice.actionIds().equals(List.of(0))) {
+                    emptyPasses.incrementAndGet();
+                    return AgentChoice.none("Nothing worth doing here, so I pass.");
+                }
+                return choice;
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return inner.summarize(request);
+            }
+        };
+        Played p = play(agent, testConfig(), DECK_PAIRS[0], 7);
+        assertTrue(emptyPasses.get() > 0, "the agent passed with an empty answer at least once");
+        assertEquals(p.stats().invalidAnswers.get(), 0, "an empty pass is not refused: " + p.stats());
+        assertEquals(p.stats().defaults.get(), 0, p.stats().toString());
+        assertTrue(inner.requests.stream().noneMatch(r -> r.prompt().startsWith("# YOUR PREVIOUS ANSWER WAS REJECTED")),
+                "and never asked again");
+    }
+
     @Test
     public void garbageAnswersAreRejectedRetriedAndThenReplacedByTheDefaults() {
         DecisionAgent garbage = new DecisionAgent() {

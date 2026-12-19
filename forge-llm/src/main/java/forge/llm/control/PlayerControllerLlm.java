@@ -439,6 +439,15 @@ public class PlayerControllerLlm extends AnsweringController {
         }
     }
 
+    /**
+     * An empty answer to "you have priority" can only mean a pass, and is read as one. Refusing it had the question
+     * put again one model up, which then answered the same pass.
+     */
+    private static AgentChoice emptyMeansPass(DecisionKind kind, ActionSet set, AgentChoice choice) {
+        final boolean emptyPriorityAnswer = kind == DecisionKind.PRIORITY && choice != null && choice.actionIds().isEmpty();
+        return emptyPriorityAnswer && set.byId(0) instanceof PassAction ? AgentChoice.pass(choice.reasoning()) : choice;
+    }
+
     private static String validateSingle(ActionSet set, AgentChoice choice) {
         if (choice.actionIds().size() != 1) {
             return "Choose exactly one id (or PASS).";
@@ -1956,8 +1965,8 @@ public class PlayerControllerLlm extends AnsweringController {
                         "options", String.join("\n", optionLines), "prompt", prompt);
                 final long askedAt = System.currentTimeMillis();
                 try {
-                    choice = agent.decide(new AgentRequest(session.key(), !sessionStarted && fresh, kind, prompt, set.actions(),
-                            minPicks, maxPicks, context.retry(invalid)));
+                    choice = emptyMeansPass(kind, set, agent.decide(new AgentRequest(session.key(), !sessionStarted && fresh,
+                            kind, prompt, set.actions(), minPicks, maxPicks, context.retry(invalid))));
                 } catch (ContextOverflowException e) {
                     if (compact) {
                         Logger.warn("LLM player {}: even a compact prompt does not fit the model's context ({})", player.getName(), e.getMessage());

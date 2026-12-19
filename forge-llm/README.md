@@ -64,6 +64,7 @@ The stub agents (no model needed) drive the tests.
    * A failure that trying again cannot fix (a rejected API key, a model name that does not exist, a request the
      server refuses, a reply cut off at the output limit) is not tried again: the person is asked at once.
    * An answer that breaks the rules is sent back with the problem spelled out, up to `--max-retries` times.
+     An empty answer to a priority question is not one of those: it is read as a pass.
    * After that, the person running the game is asked: try the model again (another round), make this one decision
      themselves, use the fixed rules-legal default (pass, no attack, the minimum, the first option), or concede. In
      Forge's window this is a dialog; in a headless run started from a terminal it is asked there. With nobody to ask
