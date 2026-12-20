@@ -188,6 +188,27 @@ public class ContextManagerTest {
         assertEquals(agent.plans.get(2).priorPlan(), "P(GAME@1)");
     }
 
+    /**
+     * In another player's turn the strategist writes one plan, at the first decision where the player can respond.
+     * It is kept for that turn only.
+     */
+    @Test
+    public void aResponsePlanIsMadeOncePerOpponentTurnAndKeptForThatTurnOnly() {
+        ctx.makeGamePlan(1, "situation");
+        assertTrue(ctx.needsResponsePlan(4));
+        assertEquals(ctx.makeResponsePlan(4, "their spell is on the stack"), "P(RESPONSE@4)");
+        assertFalse(ctx.needsResponsePlan(4), "one per turn");
+        assertEquals(ctx.memory().responsePlan(), "P(RESPONSE@4)");
+        assertEquals(agent.plans.get(1).kind(), PlanRequest.Kind.RESPONSE);
+        assertEquals(agent.plans.get(1).priorPlan(), "P(GAME@1)", "made with the game plan in view");
+
+        ctx.atTurn(4);
+        assertEquals(ctx.memory().responsePlan(), "P(RESPONSE@4)", "still that turn");
+        ctx.atTurn(5);
+        assertEquals(ctx.memory().responsePlan(), "", "another turn: the plan is gone");
+        assertTrue(ctx.needsResponsePlan(5), "an extra turn of the same opponent gets a plan of its own");
+    }
+
     @Test
     public void aTurnPlanCarriesTheGamePlanAndEndsWithItsTurn() {
         ctx.makeGamePlan(1, "situation");

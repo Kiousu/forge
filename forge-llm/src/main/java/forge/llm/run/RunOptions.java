@@ -38,6 +38,7 @@ import forge.llm.tier.TieredAgent;
  *          --strategist-model M   --strategist-effort E   --reviewer-model M   --reviewer-effort E
  *          --first-tier priority=decider,attack=reviewer,...   --stack-tier strategist|reviewer|decider
  *          --strategist-x-from N (a value for X that could be N or more is chosen by the strategist alone; default 5, 0 = never)
+ *          --plans on|off   --response-plans on|off (a strategist plan in another player's turn, at the seat's first response decision)
  *          Keys: ANTHROPIC_API_KEY, and JEV_API_KEY or TYPESAFE_API_KEY, from the environment.
  * </pre>
  */
@@ -259,6 +260,9 @@ public final class RunOptions {
                 throw new IllegalArgumentException("--on-failure must be ask, default or concede, not " + v);
             }
             config.onFailure = v;
+        }
+        if (opts.containsKey("response-plans")) {
+            config.responsePlans = isOn(opts.get("response-plans"));
         }
         if (opts.containsKey("plans")) {
             config.plans = isOn(opts.get("plans"));

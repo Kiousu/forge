@@ -1976,14 +1976,14 @@ public class PlayerControllerLlm extends AnsweringController {
         final boolean ownTurn = ph.isPlayerTurn(player);
         final String sessionKey = player.getName() + "-T" + ph.getTurn() + (ownTurn ? "-own" : "-resp");
         SessionState session = ctx.session(sessionKey);
-        final String newTurnPlan = makePlans(ph, ownTurn);
+        final String newPlanNotice = makePlans(ph, ownTurn, kind, set, headline);
 
         boolean compact = false;
         boolean fresh = session.isNew();
         session.checkpoint();
         String prompt = fresh
                 ? prompts.full(player, kind, set, ctx.memory(), session, headline, false)
-                : (newTurnPlan.isEmpty() ? "" : prompts.planNotice(newTurnPlan)) + prompts.delta(player, kind, set, ctx.memory(), session, headline);
+                : newPlanNotice + prompts.delta(player, kind, set, ctx.memory(), session, headline);
 
         consultationsThisTurn++;
         stats.consultations.incrementAndGet();
@@ -2203,13 +2203,21 @@ public class PlayerControllerLlm extends AnsweringController {
      * before the opening hand is dealt: a plan made there would not see the hand) and for the turn plan at the first
      * decision of an own turn, whichever step that is: a seat that decides something in its upkeep (an instant, a
      * value for X) decides it with a plan. A plan made before the first main phase did not see the card drawn, so it
-     * is asked for again at the first decision from the first main phase on. A plan made in the middle of an open
-     * session is returned, so the next prompt of that session can carry it; otherwise the full prompt does.
+     * is asked for again at the first decision from the first main phase on.
+     *
+     * <p>In another player's turn the seat has only the plan of its own last turn, written before that player did
+     * anything, and during that player's extra turns it never gets a turn of its own to plan in. So at its first
+     * priority decision of such a turn with something other than a pass to choose, the strategist writes a plan for
+     * the rest of that turn, with the decision and its options in view.</p>
+     *
+     * @return the notice of a plan made just now, to put in front of the next prompt of an open session (a full
+     *         prompt carries the plans itself), or an empty string
      */
-    private String makePlans(PhaseHandler ph, boolean ownTurn) {
+    private String makePlans(PhaseHandler ph, boolean ownTurn, DecisionKind kind, ActionSet set, String headline) {
         if (!cfg.plans) {
             return "";
         }
+        ctx.atTurn(ph.getTurn());
         if (ctx.needsGamePlan() && (ph.getTurn() > 0 || !player.getCardsIn(ZoneType.Hand).isEmpty())) {
             final String plan = ctx.makeGamePlan(ph.getTurn(), prompts.situation(player, ctx.memory()));
             if (!plan.isEmpty()) {
@@ -2222,7 +2230,15 @@ public class PlayerControllerLlm extends AnsweringController {
             final String plan = ctx.makeTurnPlan(ph.getTurn(), prompts.situation(player, ctx.memory()), afterDraw);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
-                return plan;
+                return prompts.planNotice(plan);
+            }
+        }
+        if (!ownTurn && phase != null && cfg.responsePlans && kind == DecisionKind.PRIORITY
+                && set.actions().stream().anyMatch(a -> a.type() != GameAction.Type.PASS) && ctx.needsResponsePlan(ph.getTurn())) {
+            final String plan = ctx.makeResponsePlan(ph.getTurn(), prompts.snapshot(player, kind, set, ctx.memory(), headline));
+            if (!plan.isEmpty()) {
+                stats.plans.incrementAndGet();
+                return prompts.responsePlanNotice(plan);
             }
         }
         return "";

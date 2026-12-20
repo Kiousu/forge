@@ -349,6 +349,28 @@ public class TieredAgentTest {
                 lastUserText(anthropicBodies(HAIKU).get(0)));
     }
 
+    /** The plan for another player's turn comes from the strategist, with instructions of its own, and is logged as such. */
+    @Test
+    public void aResponsePlanIsWrittenByTheStrategistWithItsOwnInstructions() throws Exception {
+        opusAnswers.add("Counter Time Vault with Force of Will.");
+        final java.nio.file.Path dir = Files.createTempDirectory("llm-response-plan");
+        final EventLog log = EventLog.to(dir);
+        log.beginStandalone("plans");
+        final TieredAgent agent = agent(false);
+        agent.log(log);
+        final String plan = agent.plan(new PlanRequest(PlanRequest.Kind.RESPONSE, "Alice", 5, "THE SITUATION", "THE GAME PLAN"));
+        log.close();
+        assertEquals(plan, "Counter Time Vault with Force of Will.");
+        final JsonObject body = anthropicBodies(OPUS).get(0);
+        assertTrue(body.toString().contains("another player's turn"), "the response-plan instructions are the system prompt");
+        final String user = lastUserText(body);
+        assertTrue(user.contains("THE GAME PLAN") && user.contains("THE SITUATION"), user);
+        assertTrue(user.contains("rest of this turn"), user);
+        final String written = String.join("\n", Files.readAllLines(Files.list(log.folder()).filter(f -> f.toString().endsWith(".jsonl"))
+                .findFirst().orElseThrow(), StandardCharsets.UTF_8));
+        assertTrue(written.contains("\"purpose\":\"response plan\""), written);
+    }
+
     /**
      * A turn plan is asked for at the first decision of the turn, which may be in the upkeep: its instructions must
      * not tell the strategist that it is the main phase.

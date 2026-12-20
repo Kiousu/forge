@@ -84,6 +84,22 @@ public final class TieredAgent implements ModelAgent {
             headings, no preamble.
             """;
 
+    static final String RESPONSE_PLAN_INSTRUCTIONS = """
+            You are the strategist of a Magic: The Gathering player. It is another player's turn, and the player has
+            its first chance in this turn to respond: the situation ends with that decision and its options. Read the
+            game plan, the memory, the recent events and the board, then write the plan for the rest of this turn.
+            Faster models carry it out, one decision at a time, and they see the real stack at each decision; you
+            see it only now.
+
+            Say what the opponent is doing this turn and what it could do next with what is on the table. Say which
+            of its spells or abilities must not resolve, and what the player answers each with and at what cost;
+            which may resolve; which of the player's own instant-speed actions to take and when (in response, or
+            when the turn ends); what to hold back. If an answer is needed and is not in hand but can be found now
+            (cards to draw, a search), say how. Give the answer to the decision in front of the player first.
+
+            Be concrete: name cards and players. At most 150 words of plain text, no headings, no preamble.
+            """;
+
     static final String TURN_PLAN_INSTRUCTIONS = """
             You are the strategist of a Magic: The Gathering player, at the player's first decision of the turn. The
             situation says which step it is: before the first main phase the card for this turn may not be drawn yet,
@@ -465,12 +481,21 @@ public final class TieredAgent implements ModelAgent {
     @Override
     public String plan(PlanRequest request) {
         final StringBuilder prompt = new StringBuilder();
-        if (request.kind() == PlanRequest.Kind.TURN) {
+        if (request.kind() != PlanRequest.Kind.GAME) {
             prompt.append("# GAME PLAN\n").append(blankAs(request.priorPlan(), "(none)")).append("\n\n");
         }
         prompt.append(request.situation() == null ? "" : request.situation());
-        prompt.append(request.kind() == PlanRequest.Kind.GAME ? "\n\nWrite the game plan." : "\n\nWrite the plan for turn " + request.turn() + ".");
-        final String instructions = request.kind() == PlanRequest.Kind.GAME ? GAME_PLAN_INSTRUCTIONS : TURN_PLAN_INSTRUCTIONS;
+        prompt.append(switch (request.kind()) {
+            case GAME -> "\n\nWrite the game plan.";
+            case TURN -> "\n\nWrite the plan for turn " + request.turn() + ".";
+            case RESPONSE -> "\n\nWrite the plan for the rest of this turn (turn " + request.turn() + ", another player's).";
+        });
+        final String instructions = switch (request.kind()) {
+            case GAME -> GAME_PLAN_INSTRUCTIONS;
+            case TURN -> TURN_PLAN_INSTRUCTIONS;
+            case RESPONSE -> RESPONSE_PLAN_INSTRUCTIONS;
+        };
+        final String purpose = request.kind().name().toLowerCase(Locale.ROOT) + " plan";
         final String out;
         final long at = System.currentTimeMillis();
         try {
@@ -478,12 +503,12 @@ public final class TieredAgent implements ModelAgent {
         } catch (RuntimeException e) {
             stats.failures.get(Tier.STRATEGIST).incrementAndGet();
             logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, null,
-                    "purpose", request.kind() == PlanRequest.Kind.GAME ? "game plan" : "turn plan", "outcome", "failed", "error", String.valueOf(e));
+                    "purpose", purpose, "outcome", "failed", "error", String.valueOf(e));
             throw e;
         }
         count(Tier.STRATEGIST, strategist);
         logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, strategist.lastUsage(),
-                "purpose", request.kind() == PlanRequest.Kind.GAME ? "game plan" : "turn plan", "shown", prompt.toString(), "plan", out);
+                "purpose", purpose, "shown", prompt.toString(), "plan", out);
         stats.plans.incrementAndGet();
         return out;
     }

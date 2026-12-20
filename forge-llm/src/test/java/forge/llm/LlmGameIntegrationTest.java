@@ -1229,6 +1229,66 @@ public class LlmGameIntegrationTest {
         assertEquals(agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.TURN).count(), 2L, "and no third");
     }
 
+    /**
+     * In another player's turn the strategist plans once, at the seat's first decision with something to respond
+     * with, and the prompt carries that plan. A seat whose only own turn lay before the opponent's extra turns let a
+     * game-winning artifact resolve twice with a counterspell in hand and a plan written before the artifact was shown.
+     */
+    @Test
+    public void theFirstResponseDecisionInAnOpponentsTurnGetsAPlan() {
+        AuditingAgent agent = new AuditingAgent();
+        Game game = gameInTheSeatsMainPhase(agent);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        put(game, me, forge.game.zone.ZoneType.Hand, "Opt");
+        game.getPhaseHandler().devModeSet(forge.game.phase.PhaseType.END_OF_TURN, opponent, 4);
+
+        me.getController().chooseSpellAbilityToPlay();
+        List<PlanRequest> responsePlans = agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.RESPONSE).toList();
+        assertEquals(responsePlans.size(), 1, "one plan at the first decision with a response to make");
+        assertEquals(responsePlans.get(0).turn(), 4);
+        assertTrue(responsePlans.get(0).situation().contains("Opt"), "the strategist sees the decision and its options");
+        AgentRequest asked = agent.requests.get(agent.requests.size() - 1);
+        assertTrue(asked.prompt().contains("PLAN-RESPONSE-T4"), "the decision is asked with the plan in the prompt: " + asked.prompt());
+
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        put(game, me, forge.game.zone.ZoneType.Hand, "Opt");
+        me.getController().chooseSpellAbilityToPlay();
+        assertEquals(agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.RESPONSE).count(), 1L, "one per turn");
+
+        game.getPhaseHandler().devModeSet(forge.game.phase.PhaseType.END_OF_TURN, opponent, 5);
+        me.getController().chooseSpellAbilityToPlay();
+        responsePlans = agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.RESPONSE).toList();
+        assertEquals(responsePlans.size(), 2, "the opponent's next turn, an extra one included, gets its own");
+        assertEquals(responsePlans.get(1).turn(), 5);
+        assertFalse(agent.planRequests.stream().anyMatch(r -> r.kind() == PlanRequest.Kind.TURN), "and no turn plan: it is not the seat's turn");
+    }
+
+    /** With response plans switched off, another player's turn asks the strategist for nothing. */
+    @Test
+    public void responsePlansCanBeSwitchedOff() {
+        AuditingAgent agent = new AuditingAgent();
+        Deck d1 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][0]));
+        Deck d2 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][1]));
+        LlmPlayerConfig cfg = testConfig();
+        cfg.responsePlans = false;
+        Game game = GameLauncher.newMatch(List.of(
+                new RegisteredPlayer(d1).setPlayer(new LobbyPlayerLlm("LLM", agent, cfg)),
+                new RegisteredPlayer(d2).setPlayer(GamePlayerUtil.createAiPlayer("AI", 1)))).createGame();
+        game.setAge(forge.game.GameStage.Play);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        put(game, me, forge.game.zone.ZoneType.Hand, "Opt");
+        game.getPhaseHandler().devModeSet(forge.game.phase.PhaseType.END_OF_TURN, opponent, 4);
+
+        me.getController().chooseSpellAbilityToPlay();
+
+        assertFalse(agent.requests.isEmpty(), "the seat was asked");
+        assertFalse(agent.planRequests.stream().anyMatch(r -> r.kind() == PlanRequest.Kind.RESPONSE));
+    }
+
     /** A game in the seat's declare-attackers step with a Juggernaut ("attacks each combat if able") and a Grizzly Bears. */
     private static forge.game.card.Card juggernautMustAttack(Game game) {
         forge.game.player.Player me = llmSeat(game);

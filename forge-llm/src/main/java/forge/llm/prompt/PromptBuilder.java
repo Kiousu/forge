@@ -176,6 +176,11 @@ public final class PromptBuilder {
         return "# YOUR PLAN FOR THIS TURN (made just now by your strategist)\n" + turnPlan.trim() + "\n\n";
     }
 
+    /** As {@link #planNotice}, for the plan made in another player's turn. */
+    public String responsePlanNotice(String plan) {
+        return "# YOUR PLAN FOR THE REST OF THIS OPPONENT'S TURN (made just now by your strategist)\n" + plan.trim() + "\n\n";
+    }
+
     private static void appendPlans(StringBuilder sb, Memory memory) {
         if (!memory.gamePlan().isBlank()) {
             sb.append("## Game plan (from your strategist; follow it unless the board has changed)\n")
@@ -183,6 +188,10 @@ public final class PromptBuilder {
         }
         if (!memory.turnPlan().isBlank()) {
             sb.append("## Plan for this turn (from your strategist)\n").append(memory.turnPlan().trim()).append('\n');
+        }
+        if (!memory.responsePlan().isBlank()) {
+            sb.append("## Plan for this opponent's turn (from your strategist, made at your first chance to respond in it)\n")
+                    .append(memory.responsePlan().trim()).append('\n');
         }
         if (!memory.lastTurnPlan().isBlank()) {
             sb.append("## Plan from your last turn (from your strategist; its steps are done or past, but what it says "

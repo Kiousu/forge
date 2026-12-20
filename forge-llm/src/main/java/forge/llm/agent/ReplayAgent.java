@@ -178,8 +178,8 @@ public final class ReplayAgent implements DecisionAgent {
 
     @Override
     public String plan(PlanRequest request) {
-        final Logged call = next(Type.PLAN, request.playerName(), request.kind() == PlanRequest.Kind.GAME ? "game plan" : "turn plan",
-                true, "a " + (request.kind() == PlanRequest.Kind.GAME ? "game" : "turn") + " plan for " + request.playerName());
+        final String kind = request.kind().name().toLowerCase(java.util.Locale.ROOT);
+        final Logged call = next(Type.PLAN, request.playerName(), kind + " plan", true, "a " + kind + " plan for " + request.playerName());
         if (call == null) {
             return live.plan(request);
         }

@@ -98,6 +98,18 @@ public class ReplayAgentTest {
     }
 
     @Test
+    public void aLoggedResponsePlanIsReplayedForAResponsePlanRequest() {
+        final Live live = new Live();
+        final List<String> problems = new ArrayList<>();
+        final ReplayAgent agent = new ReplayAgent(List.of(
+                "{\"seq\":1,\"kind\":\"model-call\",\"seat\":\"A\",\"purpose\":\"response plan\",\"plan\":\"counter the Vault\"}"),
+                5, live, problems::add);
+        assertEquals(agent.plan(new PlanRequest(PlanRequest.Kind.RESPONSE, "A", 4, "the situation", "")), "counter the Vault");
+        assertTrue(problems.isEmpty(), problems.toString());
+        assertTrue(live.calls.isEmpty(), live.calls.toString());
+    }
+
+    @Test
     public void aCallThatIsNotTheNextOneInTheLogIsReportedAndTheLiveAgentTakesOver() {
         final List<GameAction> options = options("Cast a flier");
         final Live live = new Live();

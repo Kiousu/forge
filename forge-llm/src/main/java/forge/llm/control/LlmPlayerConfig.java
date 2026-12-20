@@ -82,10 +82,17 @@ public final class LlmPlayerConfig {
     public Set<PhaseType> ownTurnWindows = EnumSet.allOf(PhaseType.class);
 
     /**
-     * Ask the agent for a game plan at the first decision and a turn plan at the first main-phase decision of each
-     * own turn. Agents that make no plans (the stubs) answer with nothing, at no cost.
+     * Ask the agent for a game plan at the first decision with cards in hand and a turn plan at the first decision of
+     * each own turn (again after the draw step if that decision came before it). Agents that make no plans (the stubs) answer with nothing, at no cost.
      */
     public boolean plans = true;
+
+    /**
+     * In another player's turn, ask the strategist for a plan for the rest of that turn at the seat's first priority
+     * decision with something to respond with. One strategist call per such turn; none where the seat can only pass.
+     * Off with {@link #plans}.
+     */
+    public boolean responsePlans = true;
 
     /** Longest match log (in lines) shown in a full prompt; 0 = unlimited. */
     public int maxLogLines = 0;

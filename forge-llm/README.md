@@ -202,11 +202,17 @@ The strategist writes a **game plan** at the seat's first decision with cards in
 plays first comes before the opening hand is dealt, so the plan waits for the mulligan decision and sees the hand)
 and a **turn plan** at the first decision of each own turn, whichever step that is, so a seat that acts in its upkeep
 acts with a plan. A plan made before the first main phase did not see the card drawn: it is made again at the first
-decision from the first main phase on, and the strategist is told so. Each is made from a
+decision from the first main phase on, and the strategist is told so. In another player's turn the seat would
+otherwise play from the plan of its own last turn, written before that player did anything (and through that player's
+extra turns it never gets a turn of its own to plan in): so at its first priority decision of such a turn with
+something other than a pass to choose, the strategist writes a **response plan** for the rest of that turn, with the
+decision and its options in view (`--response-plans off` turns these off). Each is made from a
 self-contained view of the game: the decklist, what is left in the library, memory, recent events and the board.
 Both go into every later prompt and into the state Jev reads, and the reviewer is told to follow them unless the
 board has changed. That costs one strategist call per game plus one per own turn, and a second one in each own turn that has a decision before its
-first main phase (about half the turns in the games played so far). `--plans off` (or `plans = off` in
+first main phase (about half the turns in the games played so far), and one in each turn of another player in which
+the seat has a response to choose (3 such turns in each logged one-on-one game, 16 in 31 table turns of a logged
+four-seat Commander game). `--plans off` (or `plans = off` in
 `llm.properties`) turns them off. A plan that fails is skipped, and play goes on without it.
 
 ## Playing spells, costs and mana

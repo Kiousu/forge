@@ -25,7 +25,8 @@ import forge.llm.agent.SummaryRequest;
  *
  * The strategist's plans live here too: a game plan made once, at the first decision with cards in hand, and a turn plan
  * made at the first decision of each own turn (and again after the draw step if that decision came before it) and
- * dropped when the turn ends. Both go into later prompts.
+ * dropped when the turn ends. Both go into later prompts. In another player's turn a response plan is made at the
+ * player's first decision with something to respond with, and kept for that turn.
  *
  * No game types in here: it deals in strings and the {@link DecisionAgent} so it can be tested in isolation.
  */
@@ -52,6 +53,9 @@ public final class ContextManager {
     /** The plan of the last own turn: what it says about the opponents' turns holds until the next own turn begins. */
     private String lastTurnPlan = "";
     private int turnPlanTurn = -1;
+    /** The plan for another player's turn, and the turn it was made in. */
+    private String responsePlan = "";
+    private int responsePlanTurn = -1;
     private boolean turnPlanAfterDraw;
     private int plansMade;
 
@@ -61,7 +65,7 @@ public final class ContextManager {
     }
 
     public Memory memory() {
-        return new Memory(previousTurnSummary, instantSummary, gamePlan, turnPlan, lastTurnPlan, List.copyOf(seen));
+        return new Memory(previousTurnSummary, instantSummary, gamePlan, turnPlan, lastTurnPlan, responsePlan, List.copyOf(seen));
     }
 
     public int summariesMade() {
@@ -120,6 +124,28 @@ public final class ContextManager {
             turnPlan = plan;
         }
         return plan;
+    }
+
+    /** True until a plan has been asked for in turn {@code turn} of another player. */
+    public boolean needsResponsePlan(int turn) {
+        return responsePlanTurn != turn;
+    }
+
+    /**
+     * Asks for the plan for the rest of another player's turn {@code turn}. Returns it, or an empty string if the agent
+     * made none. It is kept until {@link #atTurn} is told of another turn.
+     */
+    public String makeResponsePlan(int turn, String situation) {
+        responsePlanTurn = turn;
+        responsePlan = askPlan(new PlanRequest(PlanRequest.Kind.RESPONSE, playerName, turn, situation, gamePlan));
+        return responsePlan;
+    }
+
+    /** The game is in turn {@code turn}: a plan made for another player's earlier turn is dropped. */
+    public void atTurn(int turn) {
+        if (responsePlanTurn != turn) {
+            responsePlan = "";
+        }
     }
 
     private String askPlan(PlanRequest request) {
