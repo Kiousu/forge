@@ -1093,8 +1093,10 @@ public class PlayerControllerLlm extends AnsweringController {
                 final String hint = plan == null ? "" : " One way that pays: " + plan.size() + " options marked [1].";
                 return pick("Pay " + toPay + about(ability),
                         "Pay " + toPay + " for" + about(ability).replace(" (", " ").replace(")", "")
-                                + ": choose the mana to use (a source picked twice is used once). Mana for the colors the cost needs is used first. Picking nothing cancels"
-                                + " the payment." + hint, choices, 0, choices.size());
+                                + ": choose the mana to use (a source picked twice is used once). Your sources are used one at a time until the cost is paid, and"
+                                + " what is left of your pick stays untapped. A source that makes several mana at once is used last, so the one-mana sources you"
+                                + " pick with it pay too (a source that costs mana itself is used earlier). Picking nothing cancels the payment." + hint,
+                        choices, 0, choices.size());
             }, () -> plan == null ? List.of() : plan);
             if (asked.isEmpty()) {
                 return false;
@@ -1103,19 +1105,22 @@ public class PlayerControllerLlm extends AnsweringController {
             stats.manaPayments.incrementAndGet();
             boolean progressed = false;
             final Set<Card> used = new HashSet<>();
-            // step by step: first mana for a color the cost still needs, then a source that costs mana itself (paid
-            // from what is still untapped), then the rest
+            // step by step: first one mana of a color the cost still needs, then a source that costs mana itself (paid
+            // from what is still untapped), then the rest, the source that makes less mana first, and last a source
+            // that makes several mana of a color the cost needs. So every source the model picked gets to pay if it
+            // can: a Grim Monolith used first would pay all of {2}{C} with its three mana, and the Mox picked with it
+            // for its color would never be tapped
             final ManaPool pool = player.getManaPool();
             final List<ManaOption> left = new ArrayList<>(picked);
             while (!left.isEmpty() && !toPay.isPaid()) {
                 ManaOption next = null;
-                for (int rank = 0; rank < 4 && next == null; rank++) {
-                    for (ManaOption o : left) {
-                        final int r = o.isLife() ? 3 : o.costCmc() > 0 ? 1 : toPay.needsColor(o.color(), pool) ? 0 : 2;
-                        if (r == rank) {
-                            next = o;
-                            break;
-                        }
+                int best = Integer.MAX_VALUE;
+                for (ManaOption o : left) {
+                    final int step = o.isLife() ? 4 : o.costCmc() > 0 ? 1 : !toPay.needsColor(o.color(), pool) ? 2 : o.amount() > 1 ? 3 : 0;
+                    final int rank = step * 1000 + (step == 2 ? Math.min(o.amount(), 999) : 0);
+                    if (rank < best) {
+                        best = rank;
+                        next = o;
                     }
                 }
                 left.remove(next);
@@ -1593,7 +1598,8 @@ public class PlayerControllerLlm extends AnsweringController {
     public CardCollectionView tuckCardsViaMulligan(CardCollectionView hand, int cardsToReturn) {
         return ask("the mulligan bottom", () -> {
             final List<Card> bottom = pick("Put on the bottom after the mulligan",
-                    "You kept the hand. Choose " + plural(cardsToReturn, "card") + " to put on the bottom of your library.",
+                    "You took a mulligan and drew a new hand. Choose " + plural(cardsToReturn, "card") + " from it to put on the bottom of your"
+                            + " library. After that you are asked whether to keep what is left.",
                     cardOptions(hand, true), cardsToReturn, cardsToReturn);
             return bottom == null ? null : new CardCollection(bottom);
         }, () -> new CardCollection(hand.subList(0, Math.min(cardsToReturn, hand.size()))));
@@ -2158,15 +2164,16 @@ public class PlayerControllerLlm extends AnsweringController {
     }
 
     /**
-     * Asks for the game plan at the first decision of the game and for the turn plan at the first decision of an own
-     * turn from the first main phase on (so the plan sees the card drawn). A plan made in the middle of an open
+     * Asks for the game plan at the first decision at which the seat holds cards (the choice of who plays first comes
+     * before the opening hand is dealt: a plan made there would not see the hand) and for the turn plan at the first
+     * decision of an own turn from the first main phase on (so the plan sees the card drawn). A plan made in the middle of an open
      * session is returned, so the next prompt of that session can carry it; otherwise the full prompt does.
      */
     private String makePlans(PhaseHandler ph, boolean ownTurn) {
         if (!cfg.plans) {
             return "";
         }
-        if (ctx.needsGamePlan()) {
+        if (ctx.needsGamePlan() && (ph.getTurn() > 0 || !player.getCardsIn(ZoneType.Hand).isEmpty())) {
             final String plan = ctx.makeGamePlan(ph.getTurn(), prompts.situation(player, ctx.memory()));
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();

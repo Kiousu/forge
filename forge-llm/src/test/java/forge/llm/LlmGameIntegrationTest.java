@@ -917,6 +917,145 @@ public class LlmGameIntegrationTest {
                 "the life was offered: " + manaQuestions.get(0).options());
     }
 
+    /**
+     * The game plan is asked for once the seat holds its opening hand. The seat that chooses who plays first is asked
+     * that before any card is dealt; a plan made then would be written without the hand, as it was in real games.
+     */
+    @Test
+    public void theGamePlanIsWrittenWithTheOpeningHandInView() {
+        boolean choseWhoStarts = false;
+        for (long seed : new long[] {5, 11, 13, 17, 23, 29}) {
+            AuditingAgent agent = new AuditingAgent();
+            play(agent, testConfig(), DECK_PAIRS[0], seed);
+            choseWhoStarts |= agent.requests.stream().anyMatch(r -> r.prompt().contains("You choose who plays first"));
+            PlanRequest gamePlan = agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.GAME).findFirst().orElseThrow();
+            assertTrue(gamePlan.situation().contains("## Your hand"), gamePlan.situation());
+            assertFalse(gamePlan.situation().contains("## Your hand\n(empty)"),
+                    "seed " + seed + ": the game plan was asked for before the hand was dealt:\n" + gamePlan.situation());
+        }
+        assertTrue(choseWhoStarts, "in none of these games did the seat choose who starts: the test saw nothing");
+    }
+
+    /**
+     * After a mulligan Forge has the cards put on the bottom at once and only then asks whether to keep what is left.
+     * The question for the bottom cards must say so, not "You kept the hand".
+     */
+    @Test
+    public void theQuestionForTheBottomCardsDoesNotSayTheHandWasKept() {
+        final AuditingAgent inner = new AuditingAgent();
+        final List<AgentRequest> seen = new ArrayList<>();
+        final boolean[] mulliganed = new boolean[1];
+        final DecisionAgent oneMulligan = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                seen.add(request);
+                if (!mulliganed[0] && request.prompt().contains("Keep it, or mulligan")) {
+                    mulliganed[0] = true;
+                    return AgentChoice.of(request.options().stream().filter(o -> o.describe().contains("Mulligan")).findFirst().orElseThrow().id(),
+                            "one mulligan for the test");
+                }
+                return inner.decide(request);
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return inner.summarize(request);
+            }
+        };
+        play(oneMulligan, testConfig(), DECK_PAIRS[0], 5);
+
+        int bottom = -1;
+        for (int i = 0; i < seen.size(); i++) {
+            if (seen.get(i).prompt().contains("to put on the bottom of your library")) {
+                bottom = i;
+                break;
+            }
+        }
+        assertTrue(bottom >= 0, "a mulligan was taken, so cards go to the bottom");
+        String prompt = seen.get(bottom).prompt();
+        assertFalse(prompt.contains("You kept the hand"), prompt);
+        assertTrue(prompt.contains("You took a mulligan"), prompt);
+        assertTrue(seen.subList(bottom + 1, seen.size()).stream().anyMatch(r -> r.prompt().contains("Keep it, or mulligan")),
+                "the keep-or-mulligan question comes after the bottom cards, as the prompt says");
+    }
+
+    /** An agent that answers a mana payment with the sources named, in that order, and anything else with its first option. */
+    private static DecisionAgent payingWith(List<AgentRequest> manaQuestions, String... sourcesInOrder) {
+        return new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                if (request.prompt().contains("choose the mana to use")) {
+                    manaQuestions.add(request);
+                    final List<Integer> ids = new ArrayList<>();
+                    for (String name : sourcesInOrder) {
+                        request.options().stream().filter(o -> o.describe().startsWith(name) && !ids.contains(o.id()))
+                                .findFirst().ifPresent(o -> ids.add(o.id()));
+                    }
+                    return new AgentChoice(ids, "these, in this order");
+                }
+                return AgentChoice.of(request.options().get(0).id(), "");
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return "";
+            }
+        };
+    }
+
+    /**
+     * Every source the model picks is used when it can pay part of the cost. A model that pays {2}{C} with Grim
+     * Monolith and Mox Emerald wants green mana spent (Void Mirror counters a spell no colored mana was spent on); the
+     * Monolith's three colorless must not pay the whole cost and leave the Mox untapped, as happened in a real game.
+     */
+    @Test
+    public void everyPickedSourceIsUsedWhenItCanPayPartOfTheCost() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        Game game = gameInTheSeatsMainPhase(payingWith(manaQuestions, "Grim Monolith", "Mox Emerald"));
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card monolith = put(game, me, forge.game.zone.ZoneType.Battlefield, "Grim Monolith");
+        forge.game.card.Card emerald = put(game, me, forge.game.zone.ZoneType.Battlefield, "Mox Emerald");
+        forge.game.card.Card jet = put(game, me, forge.game.zone.ZoneType.Battlefield, "Mox Jet");
+        forge.game.card.Card raker = put(game, me, forge.game.zone.ZoneType.Hand, "Glaring Fleshraker");
+        forge.game.spellability.SpellAbility cast = raker.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+
+        assertTrue(me.getController().playChosenSpellAbility(cast), "the spell is cast");
+
+        assertTrue(monolith.isTapped(), "the Monolith pays the colorless symbol");
+        assertTrue(emerald.isTapped(), "the Mox was picked and can pay generic mana: it is used");
+        assertFalse(jet.isTapped(), "a source that was not picked is left alone");
+        String monolithOption = manaQuestions.get(0).options().stream().map(GameAction::describe)
+                .filter(d -> d.startsWith("Grim Monolith")).findFirst().orElse("");
+        assertTrue(monolithOption.contains("makes 3 x {C}"), "the option says how much the source makes: " + monolithOption);
+        assertTrue(manaQuestions.get(0).prompt().contains("A source that makes several mana at once is used last"),
+                "the payment says in which order the sources are used: " + manaQuestions.get(0).prompt());
+    }
+
+    /**
+     * A model that names every source it has loses nothing by it: sources are used until the cost is paid and the rest
+     * stay untapped.
+     */
+    @Test
+    public void sourcesBeyondTheCostStayUntapped() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        Game game = gameInTheSeatsMainPhase(payingWith(manaQuestions, "Forest", "Mountain", "Mountain", "Mountain"));
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card forest = put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest");
+        List<forge.game.card.Card> mountains = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            mountains.add(put(game, me, forge.game.zone.ZoneType.Battlefield, "Mountain"));
+        }
+        forge.game.card.Card bears = put(game, me, forge.game.zone.ZoneType.Hand, "Grizzly Bears");
+        forge.game.spellability.SpellAbility cast = bears.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+
+        assertTrue(me.getController().playChosenSpellAbility(cast), "the spell is cast");
+
+        assertTrue(forest.isTapped(), "the Forest pays the green symbol");
+        assertEquals(mountains.stream().filter(forge.game.card.Card::isTapped).count(), 1L, "one Mountain pays {1}, two stay untapped");
+    }
+
     private static boolean castOffered(forge.game.player.Player me, forge.game.card.Card card) {
         me.getGame().getAction().checkStaticAbilities();
         return offers(new forge.llm.action.PriorityActionEnumerator().enumerate(me, Set.of()).actions(), card);

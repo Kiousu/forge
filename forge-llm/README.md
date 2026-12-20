@@ -189,8 +189,10 @@ a ready-made table to Forge's `HostedMatch`.
 
 ## Plans
 
-The strategist (Opus) writes a **game plan** at the seat's first decision of the game and a **turn plan** at the
-first decision of each own turn from the first main phase on, so the plan sees the card drawn. Each is made from a
+The strategist (Opus) writes a **game plan** at the seat's first decision with cards in hand (the choice of who
+plays first comes before the opening hand is dealt, so the plan waits for the mulligan decision and sees the hand)
+and a **turn plan** at the first decision of each own turn from the first main phase on, so the plan sees the card
+drawn. Each is made from a
 self-contained view of the game: the decklist, what is left in the library, memory, recent events and the board.
 Both go into every later prompt and into the state Jev reads, and the reviewer is told to follow them unless the
 board has changed. That costs one Opus call per game plus one per own turn. `--plans off` (or `plans = off` in

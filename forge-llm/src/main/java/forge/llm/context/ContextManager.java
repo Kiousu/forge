@@ -23,7 +23,7 @@ import forge.llm.agent.SummaryRequest;
  *       {@code instantSummary}; both summaries then go into the first prompt of the new turn.</li>
  * </ul>
  *
- * The strategist's plans live here too: a game plan made once, at the first decision of the game, and a turn plan
+ * The strategist's plans live here too: a game plan made once, at the first decision with cards in hand, and a turn plan
  * made at the start of each own turn and dropped when the turn ends. Both go into later prompts.
  *
  * No game types in here: it deals in strings and the {@link DecisionAgent} so it can be tested in isolation.

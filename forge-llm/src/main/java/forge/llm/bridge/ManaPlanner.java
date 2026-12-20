@@ -58,9 +58,14 @@ public final class ManaPlanner {
             if (fromPool) {
                 return "Spend " + mana + " from your mana pool";
             }
-            final String what = makes != null ? "makes " + makes : "for " + (amount > 1 ? amount + " x " + mana : mana);
+            final String what = makes == null ? "for " + (amount > 1 ? amount + " x " + mana : mana)
+                    : "makes " + (amount > symbolsIn(makes) ? amount + " x " + makes : makes); // Grim Monolith: "Produced$ C", amount 3
             final String cost = costCmc > 0 ? " (it costs mana itself: you pay that next)" : "";
             return source.getName() + " (#" + source.getId() + "): " + ability.getDescription().trim() + " - " + what + cost;
+        }
+
+        private static int symbolsIn(String printed) {
+            return (int) printed.chars().filter(c -> c == '{').count();
         }
 
         public String key() {
