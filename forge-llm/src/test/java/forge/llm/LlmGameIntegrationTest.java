@@ -954,6 +954,43 @@ public class LlmGameIntegrationTest {
         assertEquals(forge.llm.bridge.ManaPlanner.maxX(castBallista, me), 1, "X of an artifact spell ({X}{X}) can");
     }
 
+    /**
+     * A source that takes its colors from another card (Chrome Mox: the colors of the card exiled with it) counts
+     * toward a cost and pays it. Left out, it had a seat with Plains, Cavern of Souls and a white Chrome Mox told for
+     * four turns that it could not pay {2}{W}.
+     */
+    @Test
+    public void aSourceThatTakesItsColorsFromAnotherCardCountsAndPays() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        Game game = gameInTheSeatsMainPhase(payingWith(manaQuestions, "Chrome Mox"));
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card mox = put(game, me, forge.game.zone.ZoneType.Battlefield, "Chrome Mox");
+        mox.addImprintedCard(put(game, me, forge.game.zone.ZoneType.Exile, "Savannah Lions"));
+        forge.game.card.Card lions = put(game, me, forge.game.zone.ZoneType.Hand, "Savannah Lions");
+        forge.game.card.Card bears = put(game, me, forge.game.zone.ZoneType.Hand, "Grizzly Bears");
+
+        assertTrue(castOffered(me, lions), "{W} can be paid with a Chrome Mox that holds a white card");
+        assertFalse(castOffered(me, bears), "{1}{G} cannot: the Mox makes one white mana");
+        forge.game.spellability.SpellAbility cast = lions.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+        assertTrue(me.getController().playChosenSpellAbility(cast), "the spell is cast");
+        assertTrue(mox.isTapped(), "and the Mox paid for it");
+    }
+
+    /** Reflecting Pool makes the colors the seat's other lands could make, and counts for those. */
+    @Test
+    public void aLandThatReflectsTheSeatsOtherLandsCountsForTheirColors() {
+        Game game = gameInTheSeatsMainPhase(new AuditingAgent());
+        forge.game.player.Player me = llmSeat(game);
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Reflecting Pool");
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest");
+        forge.game.card.Card bears = put(game, me, forge.game.zone.ZoneType.Hand, "Grizzly Bears");
+        forge.game.card.Card knight = put(game, me, forge.game.zone.ZoneType.Hand, "White Knight");
+
+        assertTrue(castOffered(me, bears), "{1}{G}: the Forest and the Pool");
+        assertFalse(castOffered(me, knight), "{W}{W}: the Pool reflects green only");
+    }
+
     /** A game in the seat's declare-attackers step with a Juggernaut ("attacks each combat if able") and a Grizzly Bears. */
     private static forge.game.card.Card juggernautMustAttack(Game game) {
         forge.game.player.Player me = llmSeat(game);

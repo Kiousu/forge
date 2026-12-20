@@ -10,7 +10,10 @@ import java.util.Set;
 import forge.card.MagicColor;
 import forge.card.mana.ManaAtom;
 import forge.card.mana.ManaCostShard;
+import forge.game.ability.AbilityUtils;
+import forge.game.ability.ApiType;
 import forge.game.card.Card;
+import forge.game.card.CardUtil;
 import forge.game.cost.Cost;
 import forge.game.cost.CostAdjustment;
 import forge.game.cost.CostPayment;
@@ -117,13 +120,24 @@ public final class ManaPlanner {
             if (payingHost != null && ma.getHostCard().equals(payingHost) || isTheSpellItself(ma, paidFor)) {
                 continue;
             }
-            final int amount = ma.totalAmountOfManaGenerated(paidFor, true);
+            final int amount = amountMade(ma, paidFor);
             if (amount <= 0) {
                 continue; // "add {U} for each artifact you control" with no artifact: no mana at all
             }
             final int costCmc = ma.getPayCosts().hasManaCost() ? ma.getPayCosts().getTotalMana().getCMC() : 0;
             if (costCmc >= amount) {
                 continue; // it adds nothing toward the cost
+            }
+            if (ma.getApi() == ApiType.ManaReflected) {
+                // its colors are those of another card (Chrome Mox: the exiled card; Reflecting Pool: your other lands)
+                final Set<String> reflected = CardUtil.getReflectableManaColors(ma);
+                for (byte color : COLORS) {
+                    if (reflected.contains(MagicColor.toLongString(color)) && toPay.isAnyPartPayableWith(color, pool)
+                            && (paidFor == null || paidFor.allowsPayingWithShard(ma.getHostCard(), color))) {
+                        out.add(new ManaOption(ma.getHostCard(), ma, color, amount, costCmc, null, false));
+                    }
+                }
+                continue;
             }
             final boolean choosesColor = ma.getManaPart() != null && (ma.getManaPart().isAnyMana() || ma.getManaPart().isComboMana());
             final String makes = choosesColor || ma.getManaPart() == null ? null : printed(ma.getManaPart().getOrigProduced());
@@ -138,6 +152,21 @@ public final class ManaPlanner {
             }
         }
         return out;
+    }
+
+    /**
+     * How much mana the ability makes toward {@code paidFor}. A source that takes its colors from another card makes
+     * its amount when that card gives it a color, and nothing otherwise (a Chrome Mox with no card exiled).
+     */
+    private static int amountMade(SpellAbility ma, SpellAbility paidFor) {
+        if (ma.getApi() != ApiType.ManaReflected) {
+            return ma.totalAmountOfManaGenerated(paidFor, true);
+        }
+        if (CardUtil.getReflectableManaColors(ma).isEmpty()
+                || ma.getManaPart() != null && paidFor != null && !ma.getManaPart().meetsManaRestrictions(paidFor)) {
+            return 0;
+        }
+        return ma.hasParam("Amount") ? AbilityUtils.calculateAmount(ma.getHostCard(), ma.getParam("Amount"), ma) : 1;
     }
 
     /**
@@ -380,7 +409,7 @@ public final class ManaPlanner {
                 continue;
             }
             final int costCmc = ma.getPayCosts().hasManaCost() ? ma.getPayCosts().getTotalMana().getCMC() : 0;
-            bestOfSource.merge(ma.getHostCard(), Math.max(0, ma.totalAmountOfManaGenerated(sa, true) - costCmc), Math::max);
+            bestOfSource.merge(ma.getHostCard(), Math.max(0, amountMade(ma, sa) - costCmc), Math::max);
         }
         for (int mana : bestOfSource.values()) {
             total += mana;
