@@ -349,6 +349,17 @@ public class TieredAgentTest {
                 lastUserText(anthropicBodies(HAIKU).get(0)));
     }
 
+    /**
+     * A turn plan is asked for at the first decision of the turn, which may be in the upkeep: its instructions must
+     * not tell the strategist that it is the main phase.
+     */
+    @Test
+    public void theTurnPlanInstructionsDoNotClaimTheMainPhase() {
+        assertFalse(TieredAgent.TURN_PLAN_INSTRUCTIONS.contains("at the start of the player's main phase"));
+        assertTrue(TieredAgent.TURN_PLAN_INSTRUCTIONS.contains("at the player's first decision of the turn"));
+        assertTrue(TieredAgent.TURN_PLAN_INSTRUCTIONS.contains("which step it is"));
+    }
+
     @Test
     public void aStrategistFailureReachesTheController() {
         final TieredAgent agent = agent(true);

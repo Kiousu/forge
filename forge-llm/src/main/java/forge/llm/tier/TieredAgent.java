@@ -85,8 +85,10 @@ public final class TieredAgent implements ModelAgent {
             """;
 
     static final String TURN_PLAN_INSTRUCTIONS = """
-            You are the strategist of a Magic: The Gathering player, at the start of the player's main phase. Read
-            the game plan, the memory and the board, then write the plan for this turn. Faster models carry it out,
+            You are the strategist of a Magic: The Gathering player, at the player's first decision of the turn. The
+            situation says which step it is: before the first main phase the card for this turn may not be drawn yet,
+            and you are asked again once it is. Read the game plan, the memory and the board, then write the plan for
+            this turn. Faster models carry it out,
             one decision at a time, and they see the real board at each decision; you see it only now.
 
             Before you write, work the turn through one event at a time: each land that enters, each spell cast and
