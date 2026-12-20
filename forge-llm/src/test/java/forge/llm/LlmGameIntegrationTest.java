@@ -918,6 +918,113 @@ public class LlmGameIntegrationTest {
     }
 
     /**
+     * Mana left in the pool that only some spells may spend (Mishra's Workshop: artifact spells only) does not count
+     * toward a spell that may not spend it, and is not offered as a way to pay for it. Counted, it had the seat offer
+     * casts the engine then refused.
+     */
+    @Test
+    public void manaInThePoolThatASpellMayNotSpendIsNeitherCountedNorOffered() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        Game game = gameInTheSeatsMainPhase(payingWith(manaQuestions, "Mishra's Workshop"));
+        forge.game.player.Player me = llmSeat(game);
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Mishra's Workshop");
+        forge.game.card.Card top = put(game, me, forge.game.zone.ZoneType.Hand, "Sensei's Divining Top");
+        forge.game.card.Card mimic = put(game, me, forge.game.zone.ZoneType.Hand, "Eldrazi Mimic");
+        forge.game.card.Card stone = put(game, me, forge.game.zone.ZoneType.Hand, "Mind Stone");
+        forge.game.card.Card endless = put(game, me, forge.game.zone.ZoneType.Hand, "Endless One");
+        forge.game.card.Card ballista = put(game, me, forge.game.zone.ZoneType.Hand, "Walking Ballista");
+        forge.game.spellability.SpellAbility cast = top.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+        assertTrue(me.getController().playChosenSpellAbility(cast), "the Top is cast with the Workshop");
+        game.getStack().resolveStack();
+        game.getAction().checkStaticAbilities();
+        assertEquals(me.getManaPool().totalMana(), 2, "two of the Workshop's three mana are left in the pool");
+
+        assertTrue(castOffered(me, stone), "an artifact for {2} can be paid with them");
+        assertFalse(castOffered(me, mimic), "a creature for {2} cannot: that mana pays for artifact spells only");
+        forge.game.spellability.SpellAbility castMimic = mimic.getFirstSpellAbility();
+        castMimic.setActivatingPlayer(me);
+        assertTrue(forge.llm.bridge.ManaPlanner.options(me, castMimic, forge.llm.bridge.ManaPlanner.costOf(castMimic, me, 0)).isEmpty(),
+                "and it is not offered as a way to pay for the creature");
+        forge.game.spellability.SpellAbility castEndless = endless.getFirstSpellAbility();
+        castEndless.setActivatingPlayer(me);
+        assertEquals(forge.llm.bridge.ManaPlanner.maxX(castEndless, me), 0, "X of a creature spell cannot be paid with it");
+        forge.game.spellability.SpellAbility castBallista = ballista.getFirstSpellAbility();
+        castBallista.setActivatingPlayer(me);
+        assertEquals(forge.llm.bridge.ManaPlanner.maxX(castBallista, me), 1, "X of an artifact spell ({X}{X}) can");
+    }
+
+    /** A game in the seat's declare-attackers step with a Juggernaut ("attacks each combat if able") and a Grizzly Bears. */
+    private static forge.game.card.Card juggernautMustAttack(Game game) {
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        forge.game.card.Card juggernaut = put(game, me, forge.game.zone.ZoneType.Battlefield, "Juggernaut");
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Grizzly Bears");
+        put(game, opponent, forge.game.zone.ZoneType.Battlefield, "Colossal Dreadmaw");
+        game.getAction().checkStaticAbilities();
+        game.getPhaseHandler().devModeSet(forge.game.phase.PhaseType.COMBAT_DECLARE_ATTACKERS, me);
+        return juggernaut;
+    }
+
+    /**
+     * When a creature has to attack, the question says so instead of offering "NONE", and an answer that leaves the
+     * creature home is refused with the creature's name.
+     */
+    @Test
+    public void aCreatureThatMustAttackIsNamedInTheQuestionAndInTheRefusal() {
+        final List<AgentRequest> attackQuestions = new ArrayList<>();
+        final DecisionAgent stayHomeThenObey = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                if (request.kind() != DecisionKind.ATTACK) {
+                    return AgentChoice.of(request.options().get(0).id(), "");
+                }
+                attackQuestions.add(request);
+                if (attackQuestions.size() == 1) {
+                    return new AgentChoice(List.of(), "everything stays home");
+                }
+                return AgentChoice.of(request.options().stream().filter(o -> o.describe().contains("Juggernaut")).findFirst().orElseThrow().id(),
+                        "the Juggernaut attacks");
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return "";
+            }
+        };
+        Game game = gameInTheSeatsMainPhase(stayHomeThenObey);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card juggernaut = juggernautMustAttack(game);
+        forge.game.combat.Combat combat = new forge.game.combat.Combat(me);
+
+        me.getController().declareAttackers(me, combat);
+
+        assertEquals(attackQuestions.size(), 2, "the first answer was refused and the question asked again");
+        String first = attackQuestions.get(0).prompt();
+        assertFalse(first.contains("or NONE to not attack"), "NONE is not a legal answer here: " + first);
+        assertTrue(first.contains("NONE is not allowed"), first);
+        String second = attackQuestions.get(1).prompt();
+        assertTrue(second.contains("Juggernaut (#" + juggernaut.getId() + ") must attack this turn and was left out"), second);
+        assertTrue(combat.isAttacking(juggernaut), "the second answer stands");
+    }
+
+    /** The stub that stands in for a model attacks with a creature that must attack, however unsafe that looks to it. */
+    @Test
+    public void theStubAttacksWithACreatureThatMust() {
+        Game game = gameInTheSeatsMainPhase(new forge.llm.agent.stub.HeuristicStubAgent());
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card juggernaut = juggernautMustAttack(game);
+        forge.game.combat.Combat combat = new forge.game.combat.Combat(me);
+
+        me.getController().declareAttackers(me, combat);
+
+        LlmStats stats = ((LobbyPlayerLlm) me.getLobbyPlayer()).stats();
+        assertTrue(combat.isAttacking(juggernaut), "the Juggernaut attacks");
+        assertEquals(stats.invalidAnswers.get(), 0, "and the stub's answer was accepted as given: " + stats);
+        assertEquals(stats.defaults.get(), 0, stats.toString());
+    }
+
+    /**
      * The game plan is asked for once the seat holds its opening hand. The seat that chooses who plays first is asked
      * that before any card is dealt; a plan made then would be written without the hand, as it was in real games.
      */

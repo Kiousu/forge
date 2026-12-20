@@ -79,7 +79,14 @@ public final class HeuristicStubAgent implements DecisionAgent {
         for (GameAction option : options) {
             AttackAction atk = (AttackAction) option;
             Card attacker = atk.attacker();
-            if (attacker.getNetPower() <= 0 || chosen.containsKey(attacker)) {
+            if (chosen.containsKey(attacker)) {
+                continue;
+            }
+            if (atk.mustAttack()) {
+                chosen.put(attacker, atk); // the rules leave no choice
+                continue;
+            }
+            if (attacker.getNetPower() <= 0) {
                 continue;
             }
             if (atk.defender() instanceof Player && safeToAttack(attacker)) {

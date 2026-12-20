@@ -14,6 +14,7 @@ import forge.game.card.Card;
 import forge.game.cost.Cost;
 import forge.game.cost.CostAdjustment;
 import forge.game.cost.CostPayment;
+import forge.game.mana.Mana;
 import forge.game.mana.ManaCostBeingPaid;
 import forge.game.mana.ManaPool;
 import forge.game.player.Player;
@@ -106,8 +107,9 @@ public final class ManaPlanner {
         final List<ManaOption> out = new ArrayList<>();
         final ManaPool pool = player.getManaPool();
         for (byte color : COLORS) {
-            if (pool.getAmountOfColor(color) > 0 && toPay.isAnyPartPayableWith(color, pool)) {
-                out.add(new ManaOption(null, null, color, pool.getAmountOfColor(color), 0, null, true));
+            final int usable = poolMana(pool, color, paidFor);
+            if (usable > 0 && toPay.isAnyPartPayableWith(color, pool)) {
+                out.add(new ManaOption(null, null, color, usable, 0, null, true));
             }
         }
         final Card payingHost = paidFor != null && paidFor.isManaAbility() ? paidFor.getHostCard() : null;
@@ -136,6 +138,20 @@ public final class ManaPlanner {
             }
         }
         return out;
+    }
+
+    /**
+     * How much mana of a color in the pool may be spent on {@code paidFor}: mana that only some spells may spend
+     * (Mishra's Workshop: artifact spells) is left out for the others.
+     */
+    private static int poolMana(ManaPool pool, byte color, SpellAbility paidFor) {
+        int n = 0;
+        for (Mana mana : pool) {
+            if (mana.getColor() == color && (paidFor == null || mana.meetsManaRestrictions(paidFor))) {
+                n++;
+            }
+        }
+        return n;
     }
 
     /** "W U" printed as "{W}{U}". */
@@ -353,7 +369,10 @@ public final class ManaPlanner {
 
     /** All the mana the player can make now for the ability: the pool, and each usable source once. */
     private static int manaAvailable(SpellAbility sa, Player player) {
-        int total = player.getManaPool().totalMana();
+        int total = 0;
+        for (byte color : COLORS) {
+            total += poolMana(player.getManaPool(), color, sa);
+        }
         // a source is used once, whichever of its mana abilities is taken: count the best one of each card
         final Map<Card, Integer> bestOfSource = new LinkedHashMap<>();
         for (SpellAbility ma : manaAbilities(player)) {

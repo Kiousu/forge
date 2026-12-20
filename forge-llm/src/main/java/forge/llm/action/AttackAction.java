@@ -29,6 +29,11 @@ public final class AttackAction extends GameAction {
         return defender;
     }
 
+    /** True if an effect makes this creature attack this turn if it can ("attacks each combat if able", goad). */
+    public boolean mustAttack() {
+        return mustAttack;
+    }
+
     @Override
     public String describe() {
         return "Attack with " + PriorityActionEnumerator.cardLabel(attacker) + " " + attacker.getNetPower() + "/"

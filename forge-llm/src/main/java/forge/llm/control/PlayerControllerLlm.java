@@ -505,10 +505,19 @@ public class PlayerControllerLlm extends AnsweringController {
         if (consultationsThisTurn >= cfg.maxConsultationsPerTurn) {
             return false;
         }
-        final AgentChoice choice = consult(DecisionKind.ATTACK, set,
-                "Declare attackers. Choose any number of the 'Attack' options below (at most one per creature), "
-                        + "or NONE to not attack. Creatures you leave out stay home as potential blockers.",
-                c -> applyAttacks(set, c, combat));
+        final Set<Card> forced = new HashSet<>();
+        for (GameAction a : set.actions()) {
+            if (((AttackAction) a).mustAttack()) {
+                forced.add(((AttackAction) a).attacker());
+            }
+        }
+        final String headline = forced.isEmpty()
+                ? "Declare attackers. Choose any number of the 'Attack' options below (at most one per creature), "
+                        + "or NONE to not attack. Creatures you leave out stay home as potential blockers."
+                : "Declare attackers. " + plural(forced.size(), "creature") + " must attack this turn (marked below): choose an 'Attack' option"
+                        + " for each of them, and any other attacks you want (at most one per creature). NONE is not allowed."
+                        + " The other creatures you leave out stay home as potential blockers.";
+        final AgentChoice choice = consult(DecisionKind.ATTACK, set, headline, c -> applyAttacks(set, c, combat));
         if (choice == null) {
             return false;
         }
@@ -537,7 +546,16 @@ public class PlayerControllerLlm extends AnsweringController {
         }
         if (!CombatUtil.validateAttackers(combat)) {
             combat.clearAttackers();
-            return "That attack declaration breaks a rule (for example a creature that must attack was left out).";
+            final List<String> leftOut = new ArrayList<>();
+            for (GameAction a : set.actions()) {
+                final AttackAction atk = (AttackAction) a;
+                final String name = atk.attacker().getName() + " (#" + atk.attacker().getId() + ")";
+                if (atk.mustAttack() && !seen.contains(atk.attacker()) && !leftOut.contains(name)) {
+                    leftOut.add(name);
+                }
+            }
+            return leftOut.isEmpty() ? "That attack declaration breaks a rule."
+                    : String.join(", ", leftOut) + " must attack this turn and was left out.";
         }
         return null;
     }
