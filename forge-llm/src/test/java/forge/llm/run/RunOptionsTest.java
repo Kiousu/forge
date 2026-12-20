@@ -120,7 +120,8 @@ public class RunOptionsTest {
         assertEquals(s.firstTier.get(forge.llm.agent.DecisionKind.PRIORITY), forge.llm.tier.Tier.DECIDER);
         assertEquals(s.opponentStackTier, forge.llm.tier.Tier.REVIEWER);
         assertEquals(s.reviewerEffort, "medium");
-        assertEquals(s.strategistModel, "claude-opus-5-5");
+        assertEquals(s.strategistModel, "claude-sonnet-5-5", "Sonnet plans unless another strategist is named");
+        assertEquals(parse("--strategist-model", "claude-opus-5-5").tierSettings().strategistModel, "claude-opus-5-5");
         assertEquals(parse("--wait-for-model").playerConfig().decisionTimeoutSeconds, 0);
         assertFalse(parse("--jev", "off").tierSettings().jevEnabled);
     }

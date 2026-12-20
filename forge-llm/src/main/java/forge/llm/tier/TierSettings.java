@@ -44,7 +44,8 @@ public final class TierSettings {
     public String anthropicApiKey;
     /** Null = the SDK's default (api.anthropic.com). */
     public String anthropicBaseUrl;
-    public String strategistModel = "claude-opus-5-5";
+    /** Sonnet by default: it plans well at half the price of Opus ({@code --strategist-model claude-opus-5-5} for Opus). */
+    public String strategistModel = "claude-sonnet-5-5";
     /** The strategist plans whole turns: at "high" it thought too little to count the triggers of a turn. */
     public String strategistEffort = "xhigh";
     /** A hard limit on thinking and answer together; at xhigh effort the thinking needs the room. */

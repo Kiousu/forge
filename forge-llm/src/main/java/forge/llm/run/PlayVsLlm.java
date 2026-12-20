@@ -39,7 +39,7 @@ import forge.util.MyRandom;
  *          plus the agent options listed in {@link RunOptions}
  *        PlayVsLlm --list-decks [--format commander]    lists the decks in your Forge deck library
  * </pre>
- * Defaults: Commander, seats {@code human,llm,ai,ai}, the LLM seat played by the tiered agent (Jev, Haiku and Opus;
+ * Defaults: Commander, seats {@code human,llm,ai,ai}, the LLM seat played by the tiered agent (Jev, Haiku and Sonnet;
  * see {@link RunOptions} for its keys and options). Exactly one seat
  * must be {@code human}. Run it from a directory next to forge-gui (e.g. forge-llm/).
  */

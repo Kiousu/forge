@@ -29,7 +29,7 @@ import forge.util.MyRandom;
  *          plus the agent options listed in {@link RunOptions}, which every variant starts from
  * </pre>
  * The default variants are {@code jev-first:agent=tiered;haiku-only:agent=tiered,jev=off}. With the tiered agent this
- * makes real, billed model calls: about one Opus call per own turn plus the per-decision calls, for every game of
+ * makes real, billed model calls: about one strategist call per own turn plus the per-decision calls, for every game of
  * every variant.
  */
 public final class LlmCompare {

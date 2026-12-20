@@ -21,6 +21,7 @@ public class PricingTest {
     @Test
     public void theCostOfAGameAddsUpEveryTiersTokens() {
         TierSettings settings = new TierSettings();
+        settings.strategistModel = "claude-opus-5-5"; // the figures below are Opus prices
         TierStats stats = new TierStats();
         stats.inputTokens.get(Tier.STRATEGIST).set(100_000);   // $0.40
         stats.outputTokens.get(Tier.STRATEGIST).set(10_000);   // $0.20

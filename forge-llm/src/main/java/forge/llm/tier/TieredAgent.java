@@ -30,7 +30,7 @@ import forge.llm.prompt.SystemPrompt;
  * <li>A priority decision with an opponent's spell or ability on top of the stack goes to the strategist.</li>
  * <li>Every other decision goes to the decider (Jev) first. If the decider is off, cannot express the decision,
  *     fails, misses its deadline or answers below the confidence threshold, the reviewer (Haiku) decides.</li>
- * <li>The reviewer may pass a decision up; the strategist (Opus) then decides. A reviewer failure also goes up.</li>
+ * <li>The reviewer may pass a decision up; the strategist (Sonnet by default) then decides. A reviewer failure also goes up.</li>
  * <li>An answer the game rejected is re-asked one tier higher.</li>
  * </ul>
  * The two Claude tiers keep one conversation per session. Prompts one tier never saw, because another answered

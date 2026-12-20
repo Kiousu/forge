@@ -56,6 +56,7 @@ public class TieredAgentTest {
         });
         client = AnthropicOkHttpClient.builder().apiKey("test").baseUrl(anthropic.url()).maxRetries(0).build();
         settings = new TierSettings();
+        settings.strategistModel = OPUS; // these tests tell the two Claude tiers apart by model name
         settings.jevApiKey = "jev-key";
         settings.jevBaseUrl = jev.url();
     }

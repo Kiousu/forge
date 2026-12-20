@@ -36,7 +36,7 @@ The stub agents (no model needed) drive the tests.
 | `control` | `PlayerControllerLlm` / `LobbyPlayerLlm` (the integration point), `AnsweringController` (the engine's other questions), `LlmCostDecision` (paying costs), `PriorityGate` (when is the model worth waking), the failure resolvers, `LlmPlayerConfig`, `LlmStats`. |
 | `bridge`  | `Rules` (rules questions the engine answers without any AI) and `ManaPlanner` (which mana sources can pay a cost). No forge-ai code decides anything. |
 | `log`     | `EventLog`: the per-game log written with `--log-dir` (below). |
-| `tier`    | `TieredAgent`: routes each decision between Jev (`JevClient`, `JevDecider`), Haiku and Opus (`ClaudeTier`), with `TierSettings` and `TierStats`. |
+| `tier`    | `TieredAgent`: routes each decision between Jev (`JevClient`, `JevDecider`), Haiku and the strategist (`ClaudeTier`), with `TierSettings` and `TierStats`. |
 | `lobby`   | `LlmSeatProvider`: the LLM seat in Forge's own lobby, set up from `llm.properties`. |
 | `run`     | `PlayVsLlm` (**play in the Forge GUI** against LLM opponents), `LlmMatchRunner` (headless games, modelled on `forge sim`), plus the shared `RunOptions`, `MatchSetup`, `DeckSource`, `Format`, `Seat`, `GameLauncher`. |
 
@@ -101,11 +101,11 @@ Three models play one seat:
 |------|-------|------|
 | Decider | TypeSafe Jev (`jev-latest`, or `typesafe/jev-1.14` through AI/ML API) | every decision first, as typed questions over a self-contained snapshot of the game |
 | Reviewer | `claude-haiku-5-5`, low effort | what Jev is unsure of (below the confidence threshold, default 0.8), cannot express, or misses its 3 s deadline on; and priority with an opponent's spell or ability on the stack, which skips Jev (`--stack-tier strategist` sends those straight to the strategist) |
-| Strategist | `claude-opus-5-5`, xhigh effort (output limit 64,000 tokens, thinking included) | the game plan and the turn plans, a value for X that could be 5 or more (`--strategist-x-from`; asked once, for the number, and played as answered; the reviewer decides if the strategist cannot be reached), whatever Haiku passes up or fails on (20 s deadline), and re-asks of rejected answers |
+| Strategist | `claude-sonnet-5-5` by default (`--strategist-model claude-opus-5-5` for Opus, at twice the price), xhigh effort (output limit 64,000 tokens, thinking included) | the game plan and the turn plans, a value for X that could be 5 or more (`--strategist-x-from`; asked once, for the number, and played as answered; the reviewer decides if the strategist cannot be reached), whatever Haiku passes up or fails on (20 s deadline), and re-asks of rejected answers |
 
-If Opus fails or misses its 300 s deadline, that try of the decision has failed, and it is tried again as described above. `--wait-for-model` removes every
-deadline. Haiku and Opus each keep one conversation per session; decisions another tier answered are replayed to
-them, with what was chosen, ahead of their next prompt. Opus requests opt in to the API's server-side refusal
+If the strategist fails or misses its 300 s deadline, that try of the decision has failed, and it is tried again as described above. `--wait-for-model` removes every
+deadline. Haiku and the strategist each keep one conversation per session; decisions another tier answered are replayed to
+them, with what was chosen, ahead of their next prompt. The strategist's requests opt in to the API's server-side refusal
 fallback (`fallbacks: "default"`), so a declined request is retried on another model by the API. Haiku also writes
 the end-of-turn summaries.
 
@@ -198,14 +198,14 @@ a ready-made table to Forge's `HostedMatch`.
 
 ## Plans
 
-The strategist (Opus) writes a **game plan** at the seat's first decision with cards in hand (the choice of who
+The strategist writes a **game plan** at the seat's first decision with cards in hand (the choice of who
 plays first comes before the opening hand is dealt, so the plan waits for the mulligan decision and sees the hand)
 and a **turn plan** at the first decision of each own turn, whichever step that is, so a seat that acts in its upkeep
 acts with a plan. A plan made before the first main phase did not see the card drawn: it is made again at the first
 decision from the first main phase on, and the strategist is told so. Each is made from a
 self-contained view of the game: the decklist, what is left in the library, memory, recent events and the board.
 Both go into every later prompt and into the state Jev reads, and the reviewer is told to follow them unless the
-board has changed. That costs one Opus call per game plus one per own turn, and a second one in each own turn that has a decision before its
+board has changed. That costs one strategist call per game plus one per own turn, and a second one in each own turn that has a decision before its
 first main phase (about half the turns in the games played so far). `--plans off` (or `plans = off` in
 `llm.properties`) turns them off. A plan that fails is skipped, and play goes on without it.
 

@@ -6,7 +6,7 @@ public enum Tier {
     DECIDER,
     /** The small LLM (Haiku): takes what the decider is unsure of, and can pass a decision up. */
     REVIEWER,
-    /** The strong LLM (Opus): plans, stack responses and everything passed up to it. */
+    /** The strong LLM (Sonnet by default): plans, stack responses and everything passed up to it. */
     STRATEGIST;
 
     /** The next tier up; the strategist is the top. */
