@@ -60,7 +60,7 @@ public final class ManaPlanner {
             }
             final String mana = symbol(color);
             if (fromPool) {
-                return "Spend " + mana + " from your mana pool";
+                return "Spend " + mana + " from your mana pool (" + amount + " there: pays as much of the cost as it can)";
             }
             final String what = makes == null ? "for " + (amount > 1 ? amount + " x " + mana : mana)
                     : "makes " + (amount > symbolsIn(makes) ? amount + " x " + makes : makes); // Grim Monolith: "Produced$ C", amount 3

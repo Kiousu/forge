@@ -1253,7 +1253,13 @@ public class PlayerControllerLlm extends AnsweringController {
     private boolean useMana(ManaOption o, ManaCostBeingPaid toPay, SpellAbility paidFor) {
         final ManaPool pool = player.getManaPool();
         if (o.fromPool()) {
-            return pool.tryPayCostWithColor(o.color(), paidFor, toPay, paidFor.getPayingMana());
+            // floating mana is lost when the step ends: a color picked from the pool pays as much of the cost as it can
+            boolean paid = false;
+            for (int spent = 0; spent < 1000 && !toPay.isPaid()
+                    && pool.tryPayCostWithColor(o.color(), paidFor, toPay, paidFor.getPayingMana()); spent++) {
+                paid = true;
+            }
+            return paid;
         }
         final SpellAbility ma = o.ability();
         ma.setActivatingPlayer(player);

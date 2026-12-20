@@ -1131,6 +1131,32 @@ public class LlmGameIntegrationTest {
         assertEquals(again, original, "and the same stub ends the game the same way");
     }
 
+    /**
+     * Mana of a color picked from the pool pays as much of the cost as it can, in one answer. Spent one mana per
+     * answer, a twenty-mana spell paid from a full pool took twenty questions, and the payment was given up after
+     * twelve: a seat with 27 blue mana floating could not cast its X spell.
+     */
+    @Test
+    public void manaPickedFromThePoolPaysAsMuchOfTheCostAsItCan() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        Game game = gameInTheSeatsMainPhase(payingWith(manaQuestions, "Spend {U}"));
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card source = put(game, me, forge.game.zone.ZoneType.Exile, "Island");
+        for (int i = 0; i < 18; i++) {
+            me.getManaPool().addMana(new forge.game.mana.Mana(forge.card.MagicColor.BLUE, source, null, me));
+        }
+        forge.game.card.Card draco = put(game, me, forge.game.zone.ZoneType.Hand, "Draco");
+        forge.game.spellability.SpellAbility cast = draco.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+
+        assertTrue(me.getController().playChosenSpellAbility(cast), "the sixteen-mana spell is cast from the pool");
+
+        assertEquals(manaQuestions.size(), 1, "with one answer");
+        assertEquals(me.getManaPool().totalMana(), 2, "and what the cost did not need is still floating");
+        String option = manaQuestions.get(0).options().get(0).describe();
+        assertTrue(option.contains("18 there") && option.contains("as much of the cost as it can"), option);
+    }
+
     /** A game in the seat's declare-attackers step with a Juggernaut ("attacks each combat if able") and a Grizzly Bears. */
     private static forge.game.card.Card juggernautMustAttack(Game game) {
         forge.game.player.Player me = llmSeat(game);
