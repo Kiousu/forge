@@ -203,7 +203,13 @@ public class LlmGameIntegrationTest {
         assertTrue(agent.planRequests.get(0).situation().contains("# YOUR DECK"), "a plan sees the deck");
         final List<PlanRequest> turnPlans = agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.TURN).toList();
         assertFalse(turnPlans.isEmpty(), "expected turn plans");
-        assertEquals(turnPlans.stream().map(PlanRequest::turn).distinct().count(), (long) turnPlans.size(), "one turn plan per turn");
+        for (int i = 0; i < turnPlans.size(); i++) {
+            final int turn = turnPlans.get(i).turn();
+            final List<PlanRequest> ofTurn = turnPlans.stream().filter(r -> r.turn() == turn).toList();
+            assertTrue(ofTurn.size() <= 2, "at most two plans in turn " + turn);
+            assertEquals(ofTurn.size() == 2, ofTurn.get(ofTurn.size() - 1).situation().contains("was made before your draw step"),
+                    "a second plan in a turn is the one made again after the draw (turn " + turn + ")");
+        }
         assertTrue(turnPlans.stream().allMatch(r -> r.priorPlan().startsWith("PLAN-GAME")), "turn plans see the game plan");
         assertTrue(agent.requests.stream().anyMatch(r -> r.prompt().contains("PLAN-GAME")), "prompts carry the game plan");
         assertTrue(agent.requests.stream().anyMatch(r -> r.prompt().contains("PLAN-TURN")), "prompts carry the turn plan");
@@ -1155,6 +1161,72 @@ public class LlmGameIntegrationTest {
         assertEquals(me.getManaPool().totalMana(), 2, "and what the cost did not need is still floating");
         String option = manaQuestions.get(0).options().get(0).describe();
         assertTrue(option.contains("18 there") && option.contains("as much of the cost as it can"), option);
+    }
+
+    /**
+     * A value for X that could be 5 or more is marked for the strategist and asked in one question with every number.
+     * In a real game the reviewer chose X = 3 and X = 8 for a draw spell with 40 and 50 mana to spend.
+     */
+    @Test
+    public void aLargeChoiceOfXIsMarkedForTheStrategistAndAskedInOneQuestion() {
+        AuditingAgent agent = new AuditingAgent();
+        Game game = gameInTheSeatsMainPhase(agent);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card zenith = put(game, me, forge.game.zone.ZoneType.Hand, "Blue Sun's Zenith");
+        forge.game.spellability.SpellAbility cast = zenith.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+        for (int i = 0; i < 6; i++) {
+            put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        }
+
+        me.getController().announceRequirements(cast, 0, Integer.MAX_VALUE, "X");
+        AgentRequest small = agent.requests.get(agent.requests.size() - 1);
+        assertEquals(small.options().size(), 4, "six Islands pay for X up to 3: " + small.prompt());
+        assertFalse(small.context().strategistFirst(), "a small X stays with the fast tiers");
+
+        for (int i = 0; i < 54; i++) {
+            put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        }
+        int before = agent.requests.size();
+        me.getController().announceRequirements(cast, 0, Integer.MAX_VALUE, "X");
+        assertEquals(agent.requests.size(), before + 1, "one question, not a range and then a number");
+        AgentRequest large = agent.requests.get(agent.requests.size() - 1);
+        assertEquals(large.options().size(), 58, "sixty Islands pay for X up to 57, each number an option");
+        assertTrue(large.context().strategistFirst(), "X could be 5 or more: for the strategist");
+    }
+
+    /**
+     * The plan for a turn is made at the first decision of the turn, whichever step that is, and made again at the
+     * first decision after the draw if the first one came before it. Made only from the main phase on, it left a
+     * seat choosing X for its biggest spell in the upkeep with no plan for the turn.
+     */
+    @Test
+    public void theTurnPlanIsMadeAtTheFirstDecisionOfTheTurnAndAgainAfterTheDraw() {
+        AuditingAgent agent = new AuditingAgent();
+        Game game = gameInTheSeatsMainPhase(agent);
+        forge.game.player.Player me = llmSeat(game);
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        put(game, me, forge.game.zone.ZoneType.Hand, "Opt");
+        game.getPhaseHandler().devModeSet(forge.game.phase.PhaseType.UPKEEP, me);
+
+        me.getController().chooseSpellAbilityToPlay();
+        List<PlanRequest> turnPlans = agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.TURN).toList();
+        assertEquals(turnPlans.size(), 1, "a decision in the upkeep has a plan for the turn");
+        assertFalse(turnPlans.get(0).situation().contains("before your draw step"), turnPlans.get(0).situation());
+
+        me.getController().chooseSpellAbilityToPlay();
+        assertEquals(agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.TURN).count(), 1L, "one plan before the draw");
+
+        game.getPhaseHandler().devModeSet(forge.game.phase.PhaseType.MAIN1, me);
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        put(game, me, forge.game.zone.ZoneType.Hand, "Opt");
+        me.getController().chooseSpellAbilityToPlay();
+        turnPlans = agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.TURN).toList();
+        assertEquals(turnPlans.size(), 2, "and one more at the first decision after the draw");
+        assertTrue(turnPlans.get(1).situation().contains("was made before your draw step"), turnPlans.get(1).situation());
+
+        me.getController().chooseSpellAbilityToPlay();
+        assertEquals(agent.planRequests.stream().filter(r -> r.kind() == PlanRequest.Kind.TURN).count(), 2L, "and no third");
     }
 
     /** A game in the seat's declare-attackers step with a Juggernaut ("attacks each combat if able") and a Grizzly Bears. */

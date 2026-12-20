@@ -166,6 +166,28 @@ public class ContextManagerTest {
         assertEquals(ctx.plansMade(), 1);
     }
 
+    /**
+     * A plan made for a decision before the draw step (in the upkeep) is made again at the first decision after the
+     * draw, with a note that the first one did not see the card drawn.
+     */
+    @Test
+    public void aTurnPlanMadeBeforeTheDrawIsMadeAgainAfterIt() {
+        ctx.makeGamePlan(1, "situation");
+        ctx.onOwnTurnBegan();
+        assertTrue(ctx.needsTurnPlan(3, false), "the first decision of the turn gets a plan, whatever its step");
+        ctx.makeTurnPlan(3, "the board in the upkeep", false);
+        assertFalse(ctx.needsTurnPlan(3, false), "one plan before the draw");
+        assertTrue(ctx.needsTurnPlan(3, true), "and one more once the card is drawn");
+        ctx.makeTurnPlan(3, "the board in the main phase", true);
+        assertFalse(ctx.needsTurnPlan(3, true));
+        assertFalse(ctx.needsTurnPlan(3, false));
+        assertEquals(agent.plans.size(), 3);
+        assertFalse(agent.plans.get(1).situation().contains("before your draw step"), agent.plans.get(1).situation());
+        assertTrue(agent.plans.get(2).situation().startsWith("the board in the main phase"), agent.plans.get(2).situation());
+        assertTrue(agent.plans.get(2).situation().contains("was made before your draw step"), agent.plans.get(2).situation());
+        assertEquals(agent.plans.get(2).priorPlan(), "P(GAME@1)");
+    }
+
     @Test
     public void aTurnPlanCarriesTheGamePlanAndEndsWithItsTurn() {
         ctx.makeGamePlan(1, "situation");

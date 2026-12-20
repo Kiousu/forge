@@ -24,12 +24,16 @@ import forge.llm.agent.SummaryRequest;
  * </ul>
  *
  * The strategist's plans live here too: a game plan made once, at the first decision with cards in hand, and a turn plan
- * made at the start of each own turn and dropped when the turn ends. Both go into later prompts.
+ * made at the first decision of each own turn (and again after the draw step if that decision came before it) and
+ * dropped when the turn ends. Both go into later prompts.
  *
  * No game types in here: it deals in strings and the {@link DecisionAgent} so it can be tested in isolation.
  */
 public final class ContextManager {
     private static final int FALLBACK_SUMMARY_CHARS = 1200;
+    private static final String MADE_BEFORE_THE_DRAW = "The plan for this turn shown above was made before your draw step."
+            + " Your draw step is over now: write the plan for the rest of the turn again, with the card drawn and what has"
+            + " happened since in view, and keep what still holds.";
 
     private final String playerName;
     private final DecisionAgent agent;
@@ -48,6 +52,7 @@ public final class ContextManager {
     /** The plan of the last own turn: what it says about the opponents' turns holds until the next own turn begins. */
     private String lastTurnPlan = "";
     private int turnPlanTurn = -1;
+    private boolean turnPlanAfterDraw;
     private int plansMade;
 
     public ContextManager(String playerName, DecisionAgent agent) {
@@ -73,9 +78,17 @@ public final class ContextManager {
         return !gamePlanAsked;
     }
 
-    /** True until a turn plan has been asked for in own turn {@code turn}. */
+    /** True until a turn plan has been asked for in own turn {@code turn} at a decision after the draw step. */
     public boolean needsTurnPlan(int turn) {
-        return turnPlanTurn != turn;
+        return needsTurnPlan(turn, true);
+    }
+
+    /**
+     * True if own turn {@code turn} has no plan yet, or has one made before the draw step and the draw is now past: a
+     * plan made for a decision in the upkeep did not see the card drawn, so it is made once more.
+     */
+    public boolean needsTurnPlan(int turn, boolean afterDraw) {
+        return turnPlanTurn != turn || afterDraw && !turnPlanAfterDraw;
     }
 
     /** Asks for the game plan (once per game). Returns it, or an empty string if the agent made none. */
@@ -85,11 +98,28 @@ public final class ContextManager {
         return gamePlan;
     }
 
-    /** Asks for the plan of own turn {@code turn}. Returns it, or an empty string if the agent made none. */
+    /** Asks for the plan of own turn {@code turn} at a decision after the draw step. */
     public String makeTurnPlan(int turn, String situation) {
+        return makeTurnPlan(turn, situation, true);
+    }
+
+    /**
+     * Asks for the plan of own turn {@code turn}. Returns it, or an empty string if the agent made none.
+     *
+     * @param afterDraw false for a plan made at a decision before the draw step is over; the plan is then asked for
+     *                  again at the first decision after it, and the agent is told that the earlier plan (which the
+     *                  situation shows) did not see the card drawn. If that second plan fails, the first one stays.
+     */
+    public String makeTurnPlan(int turn, String situation, boolean afterDraw) {
+        final boolean again = turnPlanTurn == turn && !turnPlan.isEmpty();
         turnPlanTurn = turn;
-        turnPlan = askPlan(new PlanRequest(PlanRequest.Kind.TURN, playerName, turn, situation, gamePlan));
-        return turnPlan;
+        turnPlanAfterDraw = afterDraw;
+        final String plan = askPlan(new PlanRequest(PlanRequest.Kind.TURN, playerName, turn,
+                again ? situation + "\n\n" + MADE_BEFORE_THE_DRAW : situation, gamePlan));
+        if (!again || !plan.isEmpty()) {
+            turnPlan = plan;
+        }
+        return plan;
     }
 
     private String askPlan(PlanRequest request) {

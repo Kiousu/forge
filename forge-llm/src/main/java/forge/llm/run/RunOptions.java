@@ -37,6 +37,7 @@ import forge.llm.tier.TieredAgent;
  *          --jev-model M   --jev-threshold 0.8   --wait-for-model
  *          --strategist-model M   --strategist-effort E   --reviewer-model M   --reviewer-effort E
  *          --first-tier priority=decider,attack=reviewer,...   --stack-tier strategist|reviewer|decider
+ *          --strategist-x-from N (a value for X that could be N or more is chosen by the strategist alone; default 5, 0 = never)
  *          Keys: ANTHROPIC_API_KEY, and JEV_API_KEY or TYPESAFE_API_KEY, from the environment.
  * </pre>
  */
@@ -246,6 +247,7 @@ public final class RunOptions {
         if (opts.containsKey("max-consultations")) {
             config.maxConsultationsPerTurn = Integer.parseInt(opts.get("max-consultations"));
         }
+        config.strategistXFrom = getInt("strategist-x-from", config.strategistXFrom);
         config.maxRetries = getInt("max-retries", config.maxRetries);
         config.failureRetries = getInt("retries", config.failureRetries);
         if (opts.containsKey("retry-delay")) {

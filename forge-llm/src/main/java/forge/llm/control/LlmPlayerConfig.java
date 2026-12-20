@@ -11,6 +11,12 @@ public final class LlmPlayerConfig {
     /** Hard cap on agent consultations in one turn (anyone's); beyond it the player passes (the fixed defaults). */
     public int maxConsultationsPerTurn = 80;
 
+    /**
+     * A value for X in a mana cost is chosen by the strongest model alone when X could be this much or more (0: never).
+     * Agents with one model ignore it.
+     */
+    public int strategistXFrom = 5;
+
     /** How many times an invalid answer is sent back to the agent, with the problem spelled out, before the person is asked. */
     public int maxRetries = 1;
 

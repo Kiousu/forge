@@ -121,6 +121,8 @@ public class PlayerControllerLlm extends AnsweringController {
     private PriorityAction lastChosen;
 
     private int consultationsThisTurn;
+    /** True while the question being asked is one for the strongest model (see {@link LlmPlayerConfig#strategistXFrom}). */
+    private boolean strategistFirst;
     private boolean myTurnActive;
     /** Set when the turn's end event has been handled; the end event can fire twice if cleanup repeats. */
     private boolean turnClosed;
@@ -880,9 +882,15 @@ public class PlayerControllerLlm extends AnsweringController {
             return min;
         }
         final String subject = PriorityActionEnumerator.subject(ability.getRootAbility());
-        return ask("a value for " + announce, () -> number(announce + " for " + subject,
-                "Choose " + announce + " for " + subject + "." + (manaX ? " You look able to pay for up to " + hi + "." : ""),
-                min, hi), () -> min);
+        // a large X is where a spell is made or wasted: it goes straight to the strongest model, as one question
+        strategistFirst = manaX && cfg.strategistXFrom > 0 && hi >= cfg.strategistXFrom;
+        try {
+            return ask("a value for " + announce, () -> number(announce + " for " + subject,
+                    "Choose " + announce + " for " + subject + "." + (manaX ? " You look able to pay for up to " + hi + "." : ""),
+                    min, hi), () -> min);
+        } finally {
+            strategistFirst = false;
+        }
     }
 
     @Override
@@ -1532,6 +1540,8 @@ public class PlayerControllerLlm extends AnsweringController {
 
     /** Numbers are listed one option each up to this many; a wider range is asked in two steps (tens, then the number). */
     private static final int NUMBERS_IN_ONE_LIST = 41;
+    /** The same for a decision that goes straight to the strategist: it is asked once, for the number itself. */
+    private static final int NUMBERS_IN_ONE_LIST_FOR_THE_STRATEGIST = 201;
 
     @Override
     public Integer number(String subject, String question, int min, int max) {
@@ -1544,8 +1554,9 @@ public class PlayerControllerLlm extends AnsweringController {
         // long arithmetic: a range up to Integer.MAX_VALUE must neither overflow nor be listed number by number
         long lo = min;
         long hi = max;
-        while (hi - lo + 1 > NUMBERS_IN_ONE_LIST) {
-            final long step = (long) Math.ceil((hi - lo + 1) / (double) (NUMBERS_IN_ONE_LIST - 1));
+        final int inOneList = strategistFirst ? NUMBERS_IN_ONE_LIST_FOR_THE_STRATEGIST : NUMBERS_IN_ONE_LIST;
+        while (hi - lo + 1 > inOneList) {
+            final long step = (long) Math.ceil((hi - lo + 1) / (double) (inOneList - 1));
             final List<ChoiceOption<Integer>> ranges = new ArrayList<>();
             for (long from = lo; from <= hi; from += step) {
                 final long to = Math.min(hi, from + step - 1);
@@ -2190,7 +2201,9 @@ public class PlayerControllerLlm extends AnsweringController {
     /**
      * Asks for the game plan at the first decision at which the seat holds cards (the choice of who plays first comes
      * before the opening hand is dealt: a plan made there would not see the hand) and for the turn plan at the first
-     * decision of an own turn from the first main phase on (so the plan sees the card drawn). A plan made in the middle of an open
+     * decision of an own turn, whichever step that is: a seat that decides something in its upkeep (an instant, a
+     * value for X) decides it with a plan. A plan made before the first main phase did not see the card drawn, so it
+     * is asked for again at the first decision from the first main phase on. A plan made in the middle of an open
      * session is returned, so the next prompt of that session can carry it; otherwise the full prompt does.
      */
     private String makePlans(PhaseHandler ph, boolean ownTurn) {
@@ -2204,8 +2217,9 @@ public class PlayerControllerLlm extends AnsweringController {
             }
         }
         final PhaseType phase = ph.getPhase();
-        if (ownTurn && phase != null && !phase.isBefore(PhaseType.MAIN1) && ctx.needsTurnPlan(ph.getTurn())) {
-            final String plan = ctx.makeTurnPlan(ph.getTurn(), prompts.situation(player, ctx.memory()));
+        final boolean afterDraw = phase != null && !phase.isBefore(PhaseType.MAIN1);
+        if (ownTurn && phase != null && ctx.needsTurnPlan(ph.getTurn(), afterDraw)) {
+            final String plan = ctx.makeTurnPlan(ph.getTurn(), prompts.situation(player, ctx.memory()), afterDraw);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
                 return plan;
@@ -2220,7 +2234,7 @@ public class PlayerControllerLlm extends AnsweringController {
                 && !player.equals(game.getStack().peekAbility().getActivatingPlayer());
         final boolean main = ownTurn && ph.getPhase() != null && ph.getPhase().isMain();
         return new DecisionContext(0, ph.getTurn(), ownTurn, main, opponentOnStack, headline,
-                () -> prompts.snapshot(player, kind, set, ctx.memory(), headline));
+                () -> prompts.snapshot(player, kind, set, ctx.memory(), headline), strategistFirst);
     }
 
     @Override

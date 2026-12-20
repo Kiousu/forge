@@ -229,6 +229,16 @@ public final class TieredAgent implements ModelAgent {
             final Set<Tier> saw = EnumSet.noneOf(Tier.class);
             String note = null;
 
+            if (tier == Tier.STRATEGIST && request.context().strategistFirst()) {
+                // a decision the controller sends straight to the strategist; if it cannot be reached, the reviewer decides
+                try {
+                    return askStrategist(request, route, saw, null);
+                } catch (RuntimeException e) {
+                    Logger.warn("tiered agent: the strategist failed on a decision sent straight to it ({}); asking the reviewer", e.toString());
+                    note = "The strategist could not be reached for this decision, so you decide it.";
+                    tier = Tier.REVIEWER;
+                }
+            }
             if (tier == Tier.DECIDER) {
                 final DeciderOutcome d = tryDecider(request);
                 if (d.choice() != null) {
@@ -261,24 +271,29 @@ public final class TieredAgent implements ModelAgent {
                 }
                 tier = Tier.STRATEGIST;
             }
-            final String text = pending(route, Tier.STRATEGIST) + withNote(request.prompt(), note);
-            final ClaudeTier.Reply reply;
-            final long strategistAt = System.currentTimeMillis();
-            try {
-                reply = strategist.decide(request.sessionKey(), text, settings.timeout(Tier.STRATEGIST));
-            } catch (RuntimeException e) {
-                stats.failures.get(Tier.STRATEGIST).incrementAndGet();
-                logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, strategistAt, null,
-                        "outcome", "failed", "error", String.valueOf(e), "shown", text);
-                throw permanent(e) ? new PermanentModelException(String.valueOf(e.getMessage()), e) : e;
-            }
-            count(Tier.STRATEGIST, strategist);
-            logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, strategistAt, strategist.lastUsage(),
-                    "outcome", "answered", "ids", reply.ids(), "reason", reply.reason(), "shown", text);
-            route.unseen.get(Tier.STRATEGIST).setLength(0);
-            saw.add(Tier.STRATEGIST);
-            return finish(request, route, Tier.STRATEGIST, AgentChoice.of(reply.ids(), reply.reason()), saw);
+            return askStrategist(request, route, saw, note);
         }
+    }
+
+    /** The strategist's answer; a failure is counted, logged and thrown. */
+    private AgentChoice askStrategist(AgentRequest request, Route route, Set<Tier> saw, String note) {
+        final String text = pending(route, Tier.STRATEGIST) + withNote(request.prompt(), note);
+        final ClaudeTier.Reply reply;
+        final long strategistAt = System.currentTimeMillis();
+        try {
+            reply = strategist.decide(request.sessionKey(), text, settings.timeout(Tier.STRATEGIST));
+        } catch (RuntimeException e) {
+            stats.failures.get(Tier.STRATEGIST).incrementAndGet();
+            logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, strategistAt, null,
+                    "outcome", "failed", "error", String.valueOf(e), "shown", text);
+            throw permanent(e) ? new PermanentModelException(String.valueOf(e.getMessage()), e) : e;
+        }
+        count(Tier.STRATEGIST, strategist);
+        logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, strategistAt, strategist.lastUsage(),
+                "outcome", "answered", "ids", reply.ids(), "reason", reply.reason(), "shown", text);
+        route.unseen.get(Tier.STRATEGIST).setLength(0);
+        saw.add(Tier.STRATEGIST);
+        return finish(request, route, Tier.STRATEGIST, AgentChoice.of(reply.ids(), reply.reason()), saw);
     }
 
     /** The decider's answer if it stands, else a note for the tier that decides instead. */
@@ -335,7 +350,9 @@ public final class TieredAgent implements ModelAgent {
 
     private Tier firstTier(AgentRequest request, Route route) {
         Tier tier;
-        if (request.context().attempt() > 0) {
+        if (request.context().strategistFirst()) {
+            tier = Tier.STRATEGIST;
+        } else if (request.context().attempt() > 0) {
             stats.retries.incrementAndGet();
             tier = route.lastTier == null ? Tier.REVIEWER : route.lastTier.above();
         } else if (request.kind() == DecisionKind.PRIORITY && request.context().opponentItemOnStack()) {

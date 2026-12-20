@@ -317,6 +317,37 @@ public class TieredAgentTest {
         assertEquals(agent.stats().failures.get(Tier.REVIEWER).get(), 1);
     }
 
+    private static AgentRequest forTheStrategist(String session) {
+        return new AgentRequest(session, true, DecisionKind.CHOICE, "CHOOSE X", JevDeciderTest.options(3, false), 1, 1,
+                new DecisionContext(0, 4, true, false, false, "Choose X.", () -> "STATE").forTheStrategist());
+    }
+
+    /** A decision the controller marks for the strategist (a large X) is answered by it alone. */
+    @Test
+    public void aDecisionMarkedForTheStrategistGoesStraightToIt() {
+        opusAnswers.add("{\"reason\":\"draw thirty\",\"ids\":[2]}");
+        final TieredAgent agent = agent(true);
+        final AgentChoice c = agent.decide(forTheStrategist("x"));
+        assertEquals(c.actionIds(), List.of(2));
+        assertEquals(c.reasoning(), "draw thirty");
+        assertEquals(jev.received.size(), 0, "the decider is not asked");
+        assertEquals(anthropicBodies(HAIKU).size(), 0, "nor the reviewer");
+        assertEquals(agent.stats().answered.get(Tier.STRATEGIST).get(), 1);
+    }
+
+    /** If the strategist cannot be reached for such a decision, the reviewer decides, as it would have before. */
+    @Test
+    public void aDecisionMarkedForTheStrategistFallsToTheReviewerWhenTheStrategistFails() {
+        haikuAnswers.add("{\"reason\":\"a modest draw\",\"ids\":[1]}");
+        final TieredAgent agent = agent(true);
+        final AgentChoice c = agent.decide(forTheStrategist("x"));
+        assertEquals(c.actionIds(), List.of(1));
+        assertEquals(agent.stats().failures.get(Tier.STRATEGIST).get(), 1);
+        assertEquals(jev.received.size(), 0, "the decider is still not asked");
+        assertTrue(lastUserText(anthropicBodies(HAIKU).get(0)).contains("The strategist could not be reached"),
+                lastUserText(anthropicBodies(HAIKU).get(0)));
+    }
+
     @Test
     public void aStrategistFailureReachesTheController() {
         final TieredAgent agent = agent(true);
