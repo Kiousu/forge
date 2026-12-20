@@ -188,8 +188,17 @@ public final class ClaudeTier {
         return new Reply(ids, escalate, reason);
     }
 
+    /**
+     * The answer format. The reason comes before the ids: the model writes the fields in this order, and with the ids
+     * first it committed to a choice before reasoning and then argued for another one (in replays of logged positions
+     * it kept a one-land hand 10 times of 10 while its reason said to mulligan; with the reason first, 0 of 10).
+     */
     static BetaJsonOutputFormat.Schema answerSchema(boolean canEscalate) {
         final JsonObject props = new JsonObject();
+        final JsonObject reason = new JsonObject();
+        reason.addProperty("type", "string");
+        reason.addProperty("description", "one short sentence: why");
+        props.add("reason", reason);
         final JsonObject ids = new JsonObject();
         ids.addProperty("type", "array");
         final JsonObject item = new JsonObject();
@@ -197,13 +206,9 @@ public final class ClaudeTier {
         ids.add("items", item);
         ids.addProperty("description", "the ids of the options you choose");
         props.add("ids", ids);
-        final JsonObject reason = new JsonObject();
-        reason.addProperty("type", "string");
-        reason.addProperty("description", "one short sentence: why");
-        props.add("reason", reason);
         final JsonArray required = new JsonArray();
-        required.add("ids");
         required.add("reason");
+        required.add("ids");
         if (canEscalate) {
             final JsonObject esc = new JsonObject();
             esc.addProperty("type", "boolean");
