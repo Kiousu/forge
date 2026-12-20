@@ -350,10 +350,21 @@ public final class ManaPlanner {
     public static ManaCostBeingPaid costOf(SpellAbility sa, Player player, int x) {
         Cost costs = sa.getPayCosts();
         if (sa.getActivatingPlayer() != null) {
+            // the engine notes where a spell is cast from when the cast starts, and reads commander tax from that note:
+            // a spell that is only being weighed gets the note for the length of the estimate
+            final Card host = sa.getHostCard();
+            final boolean noteZone = sa.isSpell() && host != null && host.getCastFrom() == null && host.getZone() != null;
+            if (noteZone) {
+                host.setCastFrom(host.getZone());
+            }
             try {
                 costs = CostAdjustment.adjust(costs, sa, false); // what other cards add ("noncreature spells cost {1} more")
             } catch (RuntimeException e) {
                 // judged by the cost without them
+            } finally {
+                if (noteZone) {
+                    host.setCastFrom(null);
+                }
             }
         }
         final ManaCostBeingPaid cost = new ManaCostBeingPaid(costs.getTotalMana());

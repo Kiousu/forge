@@ -991,6 +991,36 @@ public class LlmGameIntegrationTest {
         assertFalse(castOffered(me, knight), "{W}{W}: the Pool reflects green only");
     }
 
+    /**
+     * A commander that was cast before costs {2} more from the command zone, and whether it is offered counts that.
+     * Left out, a seat with two lands was offered its two-mana commander at four mana, tapped both lands and had the
+     * engine refuse the cast, turn after turn.
+     */
+    @Test
+    public void aCommanderIsOfferedOnlyWhenItsTaxCanBePaidToo() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        Game game = gameInTheSeatsMainPhase(payingWith(manaQuestions, "Forest", "Plains", "Forest", "Plains"));
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card emmara = put(game, me, forge.game.zone.ZoneType.Command, "Emmara, Soul of the Accord");
+        emmara.setCommander(true);
+        me.addCommander(emmara);
+        me.incCommanderCast(emmara);
+        List<forge.game.card.Card> lands = new ArrayList<>();
+        lands.add(put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest"));
+        lands.add(put(game, me, forge.game.zone.ZoneType.Battlefield, "Plains"));
+
+        assertFalse(castOffered(me, emmara), "{G}{W} and {2} tax is four mana: two lands do not pay it");
+
+        lands.add(put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest"));
+        lands.add(put(game, me, forge.game.zone.ZoneType.Battlefield, "Plains"));
+        assertTrue(castOffered(me, emmara), "four lands do");
+        forge.game.spellability.SpellAbility cast = new forge.llm.action.PriorityActionEnumerator().enumerate(me, Set.of()).actions().stream()
+                .filter(a -> a.describe().contains("(#" + emmara.getId() + ")"))
+                .map(a -> ((forge.llm.action.PriorityAction) a).spellAbility()).findFirst().orElseThrow();
+        assertTrue(me.getController().playChosenSpellAbility(cast), "and the cast goes through");
+        assertEquals(lands.stream().filter(forge.game.card.Card::isTapped).count(), 4L, "for four mana");
+    }
+
     /** A game in the seat's declare-attackers step with a Juggernaut ("attacks each combat if able") and a Grizzly Bears. */
     private static forge.game.card.Card juggernautMustAttack(Game game) {
         forge.game.player.Player me = llmSeat(game);
