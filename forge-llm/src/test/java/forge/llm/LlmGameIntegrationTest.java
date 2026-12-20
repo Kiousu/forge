@@ -1265,6 +1265,89 @@ public class LlmGameIntegrationTest {
         assertFalse(agent.planRequests.stream().anyMatch(r -> r.kind() == PlanRequest.Kind.TURN), "and no turn plan: it is not the seat's turn");
     }
 
+    /** An agent whose plan comes with an answer to the decision it was made at: the option whose text holds {@code pick}. */
+    private static final class PlanningAgent implements DecisionAgent {
+        final String pick;
+        final List<AgentRequest> decided = new ArrayList<>();
+        final List<AgentRequest> noted = new ArrayList<>();
+        final List<PlanRequest> plans = new ArrayList<>();
+
+        PlanningAgent(String pick) {
+            this.pick = pick;
+        }
+
+        @Override
+        public forge.llm.agent.PlanAnswer planAndDecide(PlanRequest request) {
+            plans.add(request);
+            if (request.decision() == null) {
+                return new forge.llm.agent.PlanAnswer("THE PLAN", null);
+            }
+            final int id = request.decision().options().stream().filter(o -> o.describe().contains(pick)).map(GameAction::id)
+                    .findFirst().orElse(99);
+            return new forge.llm.agent.PlanAnswer("THE PLAN", AgentChoice.of(id, "the strategist's reason"));
+        }
+
+        @Override
+        public void noteDecided(AgentRequest request, AgentChoice choice) {
+            noted.add(request);
+        }
+
+        @Override
+        public AgentChoice decide(AgentRequest request) {
+            decided.add(request);
+            return AgentChoice.pass("the fast answer");
+        }
+
+        @Override
+        public String summarize(SummaryRequest request) {
+            return "";
+        }
+    }
+
+    /**
+     * The strategist's plan is made at a decision and comes with its answer to that decision. The seat plays that
+     * answer and asks no other model about it; the agent is told, so its conversations stay complete.
+     */
+    @Test
+    public void theAnswerThatComesWithAPlanIsPlayedAndNoOtherModelIsAsked() {
+        PlanningAgent agent = new PlanningAgent("Opt");
+        Game game = gameInTheSeatsMainPhase(agent);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        forge.game.card.Card opt = put(game, me, forge.game.zone.ZoneType.Hand, "Opt");
+        game.getPhaseHandler().devModeSet(forge.game.phase.PhaseType.END_OF_TURN, opponent, 4);
+
+        List<forge.game.spellability.SpellAbility> chosen = me.getController().chooseSpellAbilityToPlay();
+
+        PlanRequest response = agent.plans.stream().filter(r -> r.kind() == PlanRequest.Kind.RESPONSE).findFirst().orElseThrow();
+        assertNotNull(response.decision(), "the plan is asked for with the decision");
+        assertEquals(response.decision().minPicks(), 1);
+        assertTrue(chosen != null && chosen.size() == 1 && chosen.get(0).getHostCard().equals(opt), "the strategist's choice is what the seat plays: " + chosen);
+        assertTrue(agent.decided.isEmpty(), "no other model is asked about that decision");
+        assertEquals(agent.noted.size(), 1, "and the agent is told what was decided");
+        assertTrue(agent.noted.get(0).prompt().contains("THE PLAN"), "with the prompt the decision would have had");
+    }
+
+    /** An answer that comes with a plan and breaks the rules is refused like any other, and the usual models are asked. */
+    @Test
+    public void anAnswerThatComesWithAPlanAndIsNotLegalGoesToTheUsualModels() {
+        PlanningAgent agent = new PlanningAgent("no option has this text");
+        Game game = gameInTheSeatsMainPhase(agent);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        put(game, me, forge.game.zone.ZoneType.Hand, "Opt");
+        game.getPhaseHandler().devModeSet(forge.game.phase.PhaseType.END_OF_TURN, opponent, 4);
+
+        me.getController().chooseSpellAbilityToPlay();
+
+        LlmStats stats = ((LobbyPlayerLlm) me.getLobbyPlayer()).stats();
+        assertEquals(stats.invalidAnswers.get(), 1, "id 99 is refused: " + stats);
+        assertEquals(agent.decided.size(), 1, "and the decision is put to the usual models");
+        assertTrue(agent.decided.get(0).context().attempt() > 0, "as a second try");
+    }
+
     /** With response plans switched off, another player's turn asks the strategist for nothing. */
     @Test
     public void responsePlansCanBeSwitchedOff() {

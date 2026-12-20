@@ -125,6 +125,20 @@ public final class ClaudeTier {
         return out;
     }
 
+    /** A one-off request with no conversation and an answer that is a JSON object of {@code schema}. */
+    public JsonObject completeJson(String instructions, String text, BetaJsonOutputFormat.Schema schema, Duration timeout) {
+        final MessageCreateParams.Builder params = base(instructions)
+                .addMessage(BetaMessageParam.ofUser(text))
+                .outputConfig(BetaOutputConfig.builder().effort(effort)
+                        .format(BetaJsonOutputFormat.builder().schema(schema).build()).build());
+        final String out = text(send(params, timeout)).trim();
+        try {
+            return JsonParser.parseString(out).getAsJsonObject();
+        } catch (RuntimeException e) {
+            throw new BadAnswerException("the answer is not a JSON object: " + abbreviate(out));
+        }
+    }
+
     public void endSession(String sessionKey) {
         sessions.remove(sessionKey);
     }
@@ -216,6 +230,38 @@ public final class ClaudeTier {
             props.add("escalate", esc);
             required.add("escalate");
         }
+        return objectSchema(props, required);
+    }
+
+    /**
+     * The format of a plan that comes with the answer to the decision it is made at: the plan, then the reason for
+     * the choice, then the ids, so that the choice is written last, after the thinking it rests on.
+     */
+    static BetaJsonOutputFormat.Schema planAnswerSchema() {
+        final JsonObject props = new JsonObject();
+        final JsonObject plan = new JsonObject();
+        plan.addProperty("type", "string");
+        plan.addProperty("description", "the plan, as plain text");
+        props.add("plan", plan);
+        final JsonObject reason = new JsonObject();
+        reason.addProperty("type", "string");
+        reason.addProperty("description", "one short sentence: why you choose what you choose at the decision in front of the player");
+        props.add("reason", reason);
+        final JsonObject ids = new JsonObject();
+        ids.addProperty("type", "array");
+        final JsonObject item = new JsonObject();
+        item.addProperty("type", "integer");
+        ids.add("items", item);
+        ids.addProperty("description", "the ids of the options you choose at that decision");
+        props.add("ids", ids);
+        final JsonArray required = new JsonArray();
+        required.add("plan");
+        required.add("reason");
+        required.add("ids");
+        return objectSchema(props, required);
+    }
+
+    private static BetaJsonOutputFormat.Schema objectSchema(JsonObject props, JsonArray required) {
         return BetaJsonOutputFormat.Schema.builder()
                 .putAdditionalProperty("type", JsonValue.from("object"))
                 .putAdditionalProperty("properties", toJsonValue(props))

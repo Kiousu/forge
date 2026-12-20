@@ -49,6 +49,16 @@ public final class TimeLimitedAgent implements DecisionAgent {
     }
 
     @Override
+    public PlanAnswer planAndDecide(PlanRequest request) {
+        return bounded("plan", () -> delegate.planAndDecide(request));
+    }
+
+    @Override
+    public void noteDecided(AgentRequest request, AgentChoice choice) {
+        delegate.noteDecided(request, choice);
+    }
+
+    @Override
     public void endSession(String sessionKey) {
         delegate.endSession(sessionKey);
     }

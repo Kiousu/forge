@@ -65,6 +65,29 @@ public final class RecordingAgent implements DecisionAgent {
     }
 
     @Override
+    public PlanAnswer planAndDecide(PlanRequest request) {
+        write("\n======== PLAN " + request.kind() + " (" + request.playerName() + ", turn " + request.turn() + ")"
+                + (request.decision() == null ? "" : ", with the decision it is made at") + " ========\n" + request.situation() + "\n");
+        final PlanAnswer answer;
+        try {
+            answer = delegate.planAndDecide(request);
+        } catch (RuntimeException e) {
+            write("-------- AGENT ERROR: " + e + "\n");
+            throw e;
+        }
+        write("-------- PLAN:\n" + answer.plan() + "\n" + (answer.choice() == null ? ""
+                : "-------- ANSWER WITH THE PLAN: " + answer.choice().actionIds() + "  reasoning: " + answer.choice().reasoning() + "\n"));
+        return answer;
+    }
+
+    @Override
+    public void noteDecided(AgentRequest request, AgentChoice choice) {
+        write("\n======== DECIDED WITH THE PLAN " + request.kind() + " | session " + request.sessionKey() + " ========\n"
+                + request.prompt() + "\n-------- ANSWER: " + choice.actionIds() + "  reasoning: " + choice.reasoning() + "\n");
+        delegate.noteDecided(request, choice);
+    }
+
+    @Override
     public void endSession(String sessionKey) {
         write("======== END SESSION " + sessionKey + " ========\n");
         delegate.endSession(sessionKey);

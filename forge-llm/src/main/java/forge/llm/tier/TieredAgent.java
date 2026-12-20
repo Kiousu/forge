@@ -20,6 +20,7 @@ import forge.llm.agent.AgentRequest;
 import forge.llm.agent.DecisionKind;
 import forge.llm.agent.ModelAgent;
 import forge.llm.agent.PermanentModelException;
+import forge.llm.agent.PlanAnswer;
 import forge.llm.agent.PlanRequest;
 import forge.llm.agent.SummaryRequest;
 import forge.llm.prompt.SystemPrompt;
@@ -82,6 +83,18 @@ public final class TieredAgent implements ModelAgent {
             saved for a key moment; what the opponents are likely to do and which of their threats must be answered;
             how to use the mana in the early turns. Be concrete: name cards. At most 150 words of plain text, no
             headings, no preamble.
+            """;
+
+    /** Added to a plan's instructions when the plan is made at a decision the strategist answers with it. */
+    static final String PLAN_DECIDES_RULES = """
+
+            THE DECISION IN FRONT OF THE PLAYER
+            The situation ends with the decision the player faces now and its numbered options. You answer it along
+            with the plan. Answer with the JSON object the response format asks for: "plan" holds the plan described
+            above, as plain text; "reason" says in one sentence why you choose what you choose at that decision;
+            "ids" holds the ids of the options you choose for it (one id for a priority decision, where 0 passes;
+            any number, or none, for attacks and blocks; as many as the headline says for a choice).
+            Your choice is played as you give it, and the faster models take the turn on from there with your plan.
             """;
 
     static final String RESPONSE_PLAN_INSTRUCTIONS = """
@@ -480,6 +493,92 @@ public final class TieredAgent implements ModelAgent {
     /** Plans come from the strategist, with no session history: each is made from a self-contained situation. */
     @Override
     public String plan(PlanRequest request) {
+        final String prompt = planPrompt(request);
+        final String purpose = purposeOf(request);
+        final String out;
+        final long at = System.currentTimeMillis();
+        try {
+            out = strategist.complete(planInstructions(request), prompt, settings.timeout(Tier.STRATEGIST));
+        } catch (RuntimeException e) {
+            stats.failures.get(Tier.STRATEGIST).incrementAndGet();
+            logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, null,
+                    "purpose", purpose, "outcome", "failed", "error", String.valueOf(e));
+            throw e;
+        }
+        count(Tier.STRATEGIST, strategist);
+        logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, strategist.lastUsage(),
+                "purpose", purpose, "shown", prompt, "plan", out);
+        stats.plans.incrementAndGet();
+        return out;
+    }
+
+    /**
+     * A plan made at a decision: the strategist has the decision and its options in front of it while it plans, so it
+     * answers the decision in the same call. A plan asked for without a decision is made as {@link #plan} makes it.
+     */
+    @Override
+    public PlanAnswer planAndDecide(PlanRequest request) {
+        if (request.decision() == null) {
+            return new PlanAnswer(plan(request), null);
+        }
+        final String prompt = planPrompt(request) + " Then answer the decision the situation ends with.";
+        final String purpose = purposeOf(request);
+        final com.google.gson.JsonObject out;
+        final long at = System.currentTimeMillis();
+        try {
+            out = strategist.completeJson(planInstructions(request) + PLAN_DECIDES_RULES, prompt, ClaudeTier.planAnswerSchema(),
+                    settings.timeout(Tier.STRATEGIST));
+        } catch (RuntimeException e) {
+            stats.failures.get(Tier.STRATEGIST).incrementAndGet();
+            logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, null,
+                    "purpose", purpose, "outcome", "failed", "error", String.valueOf(e));
+            throw e;
+        }
+        final String plan = out.has("plan") && out.get("plan").isJsonPrimitive() ? out.get("plan").getAsString().trim() : "";
+        final ClaudeTier.Reply reply = ClaudeTier.parse(out.toString());
+        count(Tier.STRATEGIST, strategist);
+        logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, strategist.lastUsage(),
+                "purpose", purpose, "shown", prompt, "plan", plan, "ids", reply.ids(), "reason", reply.reason());
+        stats.plans.incrementAndGet();
+        return new PlanAnswer(plan, AgentChoice.of(reply.ids(), reply.reason()));
+    }
+
+    /**
+     * The seat played the strategist's answer that came with a plan. The plan call keeps no conversation, so neither
+     * Claude tier has seen this decision: its prompt and what was chosen go ahead of each tier's next prompt.
+     */
+    @Override
+    public void noteDecided(AgentRequest request, AgentChoice choice) {
+        final Route route = routes.computeIfAbsent(request.sessionKey(), k -> new Route());
+        synchronized (route) {
+            if (request.newSession()) {
+                reset(request.sessionKey(), route);
+            }
+            route.lastTier = Tier.STRATEGIST;
+            final String outcome = "[" + name(Tier.STRATEGIST) + " chose " + describe(request, choice.actionIds())
+                    + " when it made the plan.]";
+            for (Tier t : List.of(Tier.REVIEWER, Tier.STRATEGIST)) {
+                route.unseen.get(t).append(request.prompt()).append("\n\n").append(outcome).append("\n\n---\n\n");
+            }
+            stats.answered.get(Tier.STRATEGIST).incrementAndGet();
+            logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, System.currentTimeMillis(), null,
+                    "outcome", "answered with its plan", "ids", choice.actionIds(), "reason", choice.reasoning());
+        }
+    }
+
+    private static String purposeOf(PlanRequest request) {
+        return request.kind().name().toLowerCase(Locale.ROOT) + " plan";
+    }
+
+    private static String planInstructions(PlanRequest request) {
+        return switch (request.kind()) {
+            case GAME -> GAME_PLAN_INSTRUCTIONS;
+            case TURN -> TURN_PLAN_INSTRUCTIONS;
+            case RESPONSE -> RESPONSE_PLAN_INSTRUCTIONS;
+        };
+    }
+
+    private static String planPrompt(PlanRequest request) {
         final StringBuilder prompt = new StringBuilder();
         if (request.kind() != PlanRequest.Kind.GAME) {
             prompt.append("# GAME PLAN\n").append(blankAs(request.priorPlan(), "(none)")).append("\n\n");
@@ -490,27 +589,7 @@ public final class TieredAgent implements ModelAgent {
             case TURN -> "\n\nWrite the plan for turn " + request.turn() + ".";
             case RESPONSE -> "\n\nWrite the plan for the rest of this turn (turn " + request.turn() + ", another player's).";
         });
-        final String instructions = switch (request.kind()) {
-            case GAME -> GAME_PLAN_INSTRUCTIONS;
-            case TURN -> TURN_PLAN_INSTRUCTIONS;
-            case RESPONSE -> RESPONSE_PLAN_INSTRUCTIONS;
-        };
-        final String purpose = request.kind().name().toLowerCase(Locale.ROOT) + " plan";
-        final String out;
-        final long at = System.currentTimeMillis();
-        try {
-            out = strategist.complete(instructions, prompt.toString(), settings.timeout(Tier.STRATEGIST));
-        } catch (RuntimeException e) {
-            stats.failures.get(Tier.STRATEGIST).incrementAndGet();
-            logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, null,
-                    "purpose", purpose, "outcome", "failed", "error", String.valueOf(e));
-            throw e;
-        }
-        count(Tier.STRATEGIST, strategist);
-        logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, strategist.lastUsage(),
-                "purpose", purpose, "shown", prompt.toString(), "plan", out);
-        stats.plans.incrementAndGet();
-        return out;
+        return prompt.toString();
     }
 
     private static String blankAs(String s, String fallback) {

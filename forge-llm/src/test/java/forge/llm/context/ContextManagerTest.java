@@ -4,6 +4,7 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotSame;
 import static org.testng.Assert.assertSame;
+import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
 import java.util.ArrayList;
@@ -27,6 +28,12 @@ public class ContextManagerTest {
         boolean failSummaries;
         final List<PlanRequest> plans = new ArrayList<>();
         boolean failPlans;
+        AgentChoice planChoice;
+
+        @Override
+        public forge.llm.agent.PlanAnswer planAndDecide(PlanRequest request) {
+            return new forge.llm.agent.PlanAnswer(plan(request), request.decision() == null ? null : planChoice);
+        }
 
         @Override
         public String plan(PlanRequest request) {
@@ -207,6 +214,20 @@ public class ContextManagerTest {
         ctx.atTurn(5);
         assertEquals(ctx.memory().responsePlan(), "", "another turn: the plan is gone");
         assertTrue(ctx.needsResponsePlan(5), "an extra turn of the same opponent gets a plan of its own");
+    }
+
+    /** A plan made at a decision may come with the strategist's answer to that decision; it is handed out once. */
+    @Test
+    public void aPlanMadeAtADecisionKeepsTheStrategistsAnswerForThatDecisionOnly() {
+        agent.planChoice = AgentChoice.of(2, "counter it");
+        final PlanRequest.Decision decision = new PlanRequest.Decision(List.of(), 1, 1);
+        ctx.makeResponsePlan(4, "their spell is on the stack", decision);
+        assertEquals(agent.plans.get(0).decision(), decision, "the agent is given the decision");
+        assertEquals(ctx.takePlannedChoice().actionIds(), List.of(2));
+        assertNull(ctx.takePlannedChoice(), "it answers one decision");
+
+        ctx.makeTurnPlan(5, "board", true);
+        assertNull(ctx.takePlannedChoice(), "a plan made without a decision brings no answer");
     }
 
     @Test

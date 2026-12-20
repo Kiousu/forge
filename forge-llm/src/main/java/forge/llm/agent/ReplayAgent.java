@@ -189,6 +189,22 @@ public final class ReplayAgent implements DecisionAgent {
         return call.text;
     }
 
+    /**
+     * While the log is replayed a plan brings no answer: the decision it was made at is in the log as a decision of
+     * its own, and is answered from there.
+     */
+    @Override
+    public PlanAnswer planAndDecide(PlanRequest request) {
+        return handedOver ? live.planAndDecide(request) : new PlanAnswer(plan(request), null);
+    }
+
+    @Override
+    public void noteDecided(AgentRequest request, AgentChoice choice) {
+        if (handedOver) {
+            live.noteDecided(request, choice);
+        }
+    }
+
     @Override
     public void endSession(String sessionKey) {
         if (handedOver) {

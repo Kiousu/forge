@@ -22,6 +22,22 @@ public interface DecisionAgent {
         return "";
     }
 
+    /**
+     * A plan, and with it the answer to the decision the plan is made at ({@link PlanRequest#decision()}), for an
+     * agent whose planner can give both at once. The default makes the plan only: the decision is then asked with
+     * {@link #decide} as usual.
+     */
+    default PlanAnswer planAndDecide(PlanRequest request) {
+        return new PlanAnswer(plan(request), null);
+    }
+
+    /**
+     * The decision of {@code request} was answered with a plan ({@link #planAndDecide}) and is not put to
+     * {@link #decide}: an agent that keeps conversations notes it here, so that they stay complete.
+     */
+    default void noteDecided(AgentRequest request, AgentChoice choice) {
+    }
+
     /** The conversation with this key will not be used again; implementations may free resources. */
     default void endSession(String sessionKey) {
     }

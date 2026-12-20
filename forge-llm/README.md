@@ -206,7 +206,11 @@ decision from the first main phase on, and the strategist is told so. In another
 otherwise play from the plan of its own last turn, written before that player did anything (and through that player's
 extra turns it never gets a turn of its own to plan in): so at its first priority decision of such a turn with
 something other than a pass to choose, the strategist writes a **response plan** for the rest of that turn, with the
-decision and its options in view (`--response-plans off` turns these off). Each is made from a
+decision and its options in view (`--response-plans off` turns these off). Every plan is made at a decision, and the
+strategist answers that decision in the same call: its reply holds the plan, a reason and the chosen ids, the seat
+plays the choice without asking another model, and the two Claude tiers are told what was chosen so their conversations
+stay complete. An answer the game refuses goes to the usual models. `--plan-decides off` makes plans advice only.
+Each is made from a
 self-contained view of the game: the decklist, what is left in the library, memory, recent events and the board.
 Both go into every later prompt and into the state Jev reads, and the reviewer is told to follow them unless the
 board has changed. That costs one strategist call per game plus one per own turn, and a second one in each own turn that has a decision before its

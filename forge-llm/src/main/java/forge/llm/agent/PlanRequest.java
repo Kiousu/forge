@@ -9,7 +9,18 @@ package forge.llm.agent;
  *                  to respond with (the situation then ends with that decision and its options)
  * @param situation a self-contained view of the game (deck, memory, recent events, board)
  * @param priorPlan the game plan when a turn plan is asked for, or the previous game plan; may be empty
+ * @param decision  the decision the player faces while the plan is made (the situation ends with it), for an agent
+ *                  that answers it along with the plan; null if the plan is asked for on its own
  */
-public record PlanRequest(Kind kind, String playerName, int turn, String situation, String priorPlan) {
+public record PlanRequest(Kind kind, String playerName, int turn, String situation, String priorPlan, Decision decision) {
     public enum Kind { GAME, TURN, RESPONSE }
+
+    /** A decision as an agent needs it to answer: the options, and how many ids the answer may hold. */
+    public record Decision(java.util.List<forge.llm.action.GameAction> options, int minPicks, int maxPicks) {
+    }
+
+    /** A plan asked for on its own. */
+    public PlanRequest(Kind kind, String playerName, int turn, String situation, String priorPlan) {
+        this(kind, playerName, turn, situation, priorPlan, null);
+    }
 }

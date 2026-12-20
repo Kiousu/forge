@@ -94,6 +94,12 @@ public final class LlmPlayerConfig {
      */
     public boolean responsePlans = true;
 
+    /**
+     * A plan is made at a decision. With this on, the strategist answers that decision in the same call and the seat
+     * plays its answer without asking another model; off, the plan is advice only and the decision takes the usual route.
+     */
+    public boolean planDecides = true;
+
     /** Longest match log (in lines) shown in a full prompt; 0 = unlimited. */
     public int maxLogLines = 0;
 

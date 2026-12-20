@@ -349,6 +349,58 @@ public class TieredAgentTest {
                 lastUserText(anthropicBodies(HAIKU).get(0)));
     }
 
+    /**
+     * A plan made at a decision comes with the strategist's answer to that decision, in one call: the reply is a JSON
+     * object with the plan, the reason and the ids, in that order.
+     */
+    @Test
+    public void aPlanMadeAtADecisionComesWithTheStrategistsAnswer() {
+        opusAnswers.add("{\"plan\":\"Counter Time Vault with Force of Will.\",\"reason\":\"the Vault wins the game\",\"ids\":[2]}");
+        final TieredAgent agent = agent(true);
+        final forge.llm.agent.PlanAnswer answer = agent.planAndDecide(new PlanRequest(PlanRequest.Kind.RESPONSE, "Alice", 5,
+                "THE SITUATION", "THE GAME PLAN", new PlanRequest.Decision(JevDeciderTest.options(3, true), 1, 1)));
+        assertEquals(answer.plan(), "Counter Time Vault with Force of Will.");
+        assertEquals(answer.choice().actionIds(), List.of(2));
+        assertEquals(answer.choice().reasoning(), "the Vault wins the game");
+        assertEquals(jev.received.size(), 0);
+        assertEquals(anthropicBodies(HAIKU).size(), 0);
+        final JsonObject body = anthropicBodies(OPUS).get(0);
+        final JsonObject props = body.getAsJsonObject("output_config").getAsJsonObject("format").getAsJsonObject("schema")
+                .getAsJsonObject("properties");
+        assertEquals(new ArrayList<>(props.keySet()), List.of("plan", "reason", "ids"), "the plan and the reason come before the choice");
+        assertTrue(body.toString().contains("Your choice is played"), "the instructions say the answer is binding");
+        assertTrue(lastUserText(body).contains("Then answer the decision"), lastUserText(body));
+    }
+
+    /** A plan asked for without a decision is plain text, as before, and brings no answer. */
+    @Test
+    public void aPlanAskedForWithoutADecisionBringsNoAnswer() {
+        opusAnswers.add("Hold the counterspell.");
+        final forge.llm.agent.PlanAnswer answer = agent(false).planAndDecide(
+                new PlanRequest(PlanRequest.Kind.TURN, "Alice", 3, "THE SITUATION", "THE GAME PLAN"));
+        assertEquals(answer.plan(), "Hold the counterspell.");
+        assertNull(answer.choice());
+        assertNull(anthropicBodies(OPUS).get(0).getAsJsonObject("output_config").get("format"));
+    }
+
+    /**
+     * A decision answered with the plan is put to no model, and the two Claude tiers are told of it: the prompt and
+     * what was chosen go ahead of their next prompt in that session.
+     */
+    @Test
+    public void aDecisionAnsweredWithThePlanIsToldToTheTiersWithoutAModelCall() {
+        settings.jevEnabled = false;
+        final TieredAgent agent = agent(false);
+        agent.noteDecided(priority("s", true, "THE FIRST PROMPT", 0, true), AgentChoice.of(2, "the Vault wins the game"));
+        assertEquals(anthropic.received.size(), 0, "no model is asked");
+        haikuAnswers.add("{\"reason\":\"nothing to add\",\"ids\":[0],\"escalate\":false}");
+        agent.decide(priority("s", false, "THE SECOND PROMPT", 0, true));
+        final String shown = lastUserText(anthropicBodies(HAIKU).get(0));
+        assertTrue(shown.contains("THE FIRST PROMPT"), shown);
+        assertTrue(shown.contains("The strategist chose") && shown.contains("when it made the plan"), shown);
+        assertTrue(shown.indexOf("THE FIRST PROMPT") < shown.indexOf("THE SECOND PROMPT"), shown);
+    }
+
     /** The plan for another player's turn comes from the strategist, with instructions of its own, and is logged as such. */
     @Test
     public void aResponsePlanIsWrittenByTheStrategistWithItsOwnInstructions() throws Exception {

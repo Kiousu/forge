@@ -5,7 +5,9 @@ import java.util.List;
 
 import org.tinylog.Logger;
 
+import forge.llm.agent.AgentChoice;
 import forge.llm.agent.DecisionAgent;
+import forge.llm.agent.PlanAnswer;
 import forge.llm.agent.PlanRequest;
 import forge.llm.agent.SummaryRequest;
 
@@ -58,6 +60,7 @@ public final class ContextManager {
     private int responsePlanTurn = -1;
     private boolean turnPlanAfterDraw;
     private int plansMade;
+    private AgentChoice plannedChoice;
 
     public ContextManager(String playerName, DecisionAgent agent) {
         this.playerName = playerName;
@@ -97,9 +100,24 @@ public final class ContextManager {
 
     /** Asks for the game plan (once per game). Returns it, or an empty string if the agent made none. */
     public String makeGamePlan(int turn, String situation) {
+        return makeGamePlan(turn, situation, null);
+    }
+
+    /** As {@link #makeGamePlan(int, String)}, at {@code decision}: see {@link #takePlannedChoice}. */
+    public String makeGamePlan(int turn, String situation, PlanRequest.Decision decision) {
         gamePlanAsked = true;
-        gamePlan = askPlan(new PlanRequest(PlanRequest.Kind.GAME, playerName, turn, situation, ""));
+        gamePlan = askPlan(new PlanRequest(PlanRequest.Kind.GAME, playerName, turn, situation, "", decision));
         return gamePlan;
+    }
+
+    /**
+     * The agent's answer to the decision the last plan was made at, if it gave one with the plan; handed out once.
+     * Null if the last plan was asked for without a decision, failed, or came from an agent that plans only.
+     */
+    public AgentChoice takePlannedChoice() {
+        final AgentChoice choice = plannedChoice;
+        plannedChoice = null;
+        return choice;
     }
 
     /** Asks for the plan of own turn {@code turn} at a decision after the draw step. */
@@ -115,11 +133,16 @@ public final class ContextManager {
      *                  situation shows) did not see the card drawn. If that second plan fails, the first one stays.
      */
     public String makeTurnPlan(int turn, String situation, boolean afterDraw) {
+        return makeTurnPlan(turn, situation, afterDraw, null);
+    }
+
+    /** As {@link #makeTurnPlan(int, String, boolean)}, at {@code decision}: see {@link #takePlannedChoice}. */
+    public String makeTurnPlan(int turn, String situation, boolean afterDraw, PlanRequest.Decision decision) {
         final boolean again = turnPlanTurn == turn && !turnPlan.isEmpty();
         turnPlanTurn = turn;
         turnPlanAfterDraw = afterDraw;
         final String plan = askPlan(new PlanRequest(PlanRequest.Kind.TURN, playerName, turn,
-                again ? situation + "\n\n" + MADE_BEFORE_THE_DRAW : situation, gamePlan));
+                again ? situation + "\n\n" + MADE_BEFORE_THE_DRAW : situation, gamePlan, decision));
         if (!again || !plan.isEmpty()) {
             turnPlan = plan;
         }
@@ -136,8 +159,13 @@ public final class ContextManager {
      * made none. It is kept until {@link #atTurn} is told of another turn.
      */
     public String makeResponsePlan(int turn, String situation) {
+        return makeResponsePlan(turn, situation, null);
+    }
+
+    /** As {@link #makeResponsePlan(int, String)}, at {@code decision}: see {@link #takePlannedChoice}. */
+    public String makeResponsePlan(int turn, String situation, PlanRequest.Decision decision) {
         responsePlanTurn = turn;
-        responsePlan = askPlan(new PlanRequest(PlanRequest.Kind.RESPONSE, playerName, turn, situation, gamePlan));
+        responsePlan = askPlan(new PlanRequest(PlanRequest.Kind.RESPONSE, playerName, turn, situation, gamePlan, decision));
         return responsePlan;
     }
 
@@ -149,8 +177,11 @@ public final class ContextManager {
     }
 
     private String askPlan(PlanRequest request) {
+        plannedChoice = null;
         try {
-            final String plan = agent.plan(request);
+            final PlanAnswer answer = agent.planAndDecide(request);
+            final String plan = answer == null ? null : answer.plan();
+            plannedChoice = answer == null || request.decision() == null ? null : answer.choice();
             if (plan != null && !plan.isBlank()) {
                 plansMade++;
                 return plan.trim();

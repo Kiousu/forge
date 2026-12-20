@@ -14,6 +14,8 @@ public final class LlmStats {
     public final AtomicInteger summaries = new AtomicInteger();
     public final AtomicInteger contextRestarts = new AtomicInteger();
     public final AtomicInteger plans = new AtomicInteger();
+    /** Decisions answered by the strategist together with a plan, and put to no other model. */
+    public final AtomicInteger decidedWithPlan = new AtomicInteger();
     /** Decisions other than priority, attacks and blocks that the model answered. */
     public final AtomicInteger choices = new AtomicInteger();
     /** Mana payments the model made. */
@@ -37,7 +39,7 @@ public final class LlmStats {
                 + ", autoPassedByGate=" + autoPassedByGate + ", invalidAnswers=" + invalidAnswers
                 + ", defaults=" + defaults + ", failedExecutions=" + failedExecutions
                 + ", summaries=" + summaries
-                + ", contextRestarts=" + contextRestarts + ", plans=" + plans
+                + ", contextRestarts=" + contextRestarts + ", plans=" + plans + ", decidedWithPlan=" + decidedWithPlan
                 + ", choices=" + choices + ", manaPayments=" + manaPayments + ", hypothetical=" + hypothetical
                 + ", decidedByPerson=" + decidedByPerson + ", conceded=" + conceded;
     }

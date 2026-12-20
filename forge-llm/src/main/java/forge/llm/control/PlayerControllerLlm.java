@@ -76,6 +76,7 @@ import forge.llm.agent.DecisionAgent;
 import forge.llm.agent.DecisionContext;
 import forge.llm.agent.DecisionKind;
 import forge.llm.agent.PermanentModelException;
+import forge.llm.agent.PlanRequest;
 import forge.llm.bridge.ManaPlanner.ManaOption;
 import forge.llm.bridge.ManaPlanner;
 import forge.llm.bridge.Rules;
@@ -1976,7 +1977,8 @@ public class PlayerControllerLlm extends AnsweringController {
         final boolean ownTurn = ph.isPlayerTurn(player);
         final String sessionKey = player.getName() + "-T" + ph.getTurn() + (ownTurn ? "-own" : "-resp");
         SessionState session = ctx.session(sessionKey);
-        final String newPlanNotice = makePlans(ph, ownTurn, kind, set, headline);
+        final String newPlanNotice = makePlans(ph, ownTurn, kind, set, headline, minPicks, maxPicks);
+        AgentChoice planned = ctx.takePlannedChoice(); // the strategist's answer to this decision, if a plan was just made with one
 
         boolean compact = false;
         boolean fresh = session.isNew();
@@ -2006,8 +2008,17 @@ public class PlayerControllerLlm extends AnsweringController {
                         "options", String.join("\n", optionLines), "prompt", prompt);
                 final long askedAt = System.currentTimeMillis();
                 try {
-                    choice = emptyMeansPass(kind, set, agent.decide(new AgentRequest(session.key(), !sessionStarted && fresh,
-                            kind, prompt, set.actions(), minPicks, maxPicks, context.retry(invalid))));
+                    final AgentRequest request = new AgentRequest(session.key(), !sessionStarted && fresh,
+                            kind, prompt, set.actions(), minPicks, maxPicks, context.retry(invalid));
+                    if (planned != null && invalid == 0 && failures == 0) {
+                        // the plan came with the answer: it is played, and the agent is told instead of asked
+                        choice = emptyMeansPass(kind, set, planned);
+                        agent.noteDecided(request, planned);
+                        stats.decidedWithPlan.incrementAndGet();
+                        planned = null;
+                    } else {
+                        choice = emptyMeansPass(kind, set, agent.decide(request));
+                    }
                 } catch (ContextOverflowException e) {
                     if (compact) {
                         Logger.warn("LLM player {}: even a compact prompt does not fit the model's context ({})", player.getName(), e.getMessage());
@@ -2213,29 +2224,37 @@ public class PlayerControllerLlm extends AnsweringController {
      * @return the notice of a plan made just now, to put in front of the next prompt of an open session (a full
      *         prompt carries the plans itself), or an empty string
      */
-    private String makePlans(PhaseHandler ph, boolean ownTurn, DecisionKind kind, ActionSet set, String headline) {
+    private String makePlans(PhaseHandler ph, boolean ownTurn, DecisionKind kind, ActionSet set, String headline,
+                             int minPicks, int maxPicks) {
         if (!cfg.plans) {
             return "";
         }
-        ctx.atTurn(ph.getTurn());
-        if (ctx.needsGamePlan() && (ph.getTurn() > 0 || !player.getCardsIn(ZoneType.Hand).isEmpty())) {
-            final String plan = ctx.makeGamePlan(ph.getTurn(), prompts.situation(player, ctx.memory()));
+        final int turn = ph.getTurn();
+        ctx.atTurn(turn);
+        final PhaseType phase = ph.getPhase();
+        final boolean afterDraw = phase != null && !phase.isBefore(PhaseType.MAIN1);
+        final boolean turnPlanDue = ownTurn && phase != null && ctx.needsTurnPlan(turn, afterDraw);
+        final boolean responsePlanDue = !ownTurn && phase != null && cfg.responsePlans && kind == DecisionKind.PRIORITY
+                && set.actions().stream().anyMatch(a -> a.type() != GameAction.Type.PASS) && ctx.needsResponsePlan(turn);
+        // the strategist answers the decision a plan is made at; of two plans made at one decision, the later one does
+        final PlanRequest.Decision decision = cfg.planDecides ? new PlanRequest.Decision(set.actions(), minPicks, maxPicks) : null;
+        if (ctx.needsGamePlan() && (turn > 0 || !player.getCardsIn(ZoneType.Hand).isEmpty())) {
+            final boolean last = !turnPlanDue && !responsePlanDue;
+            final String plan = ctx.makeGamePlan(turn, last ? prompts.snapshot(player, kind, set, ctx.memory(), headline)
+                    : prompts.situation(player, ctx.memory()), last ? decision : null);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
             }
         }
-        final PhaseType phase = ph.getPhase();
-        final boolean afterDraw = phase != null && !phase.isBefore(PhaseType.MAIN1);
-        if (ownTurn && phase != null && ctx.needsTurnPlan(ph.getTurn(), afterDraw)) {
-            final String plan = ctx.makeTurnPlan(ph.getTurn(), prompts.situation(player, ctx.memory()), afterDraw);
+        if (turnPlanDue) {
+            final String plan = ctx.makeTurnPlan(turn, prompts.snapshot(player, kind, set, ctx.memory(), headline), afterDraw, decision);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
                 return prompts.planNotice(plan);
             }
         }
-        if (!ownTurn && phase != null && cfg.responsePlans && kind == DecisionKind.PRIORITY
-                && set.actions().stream().anyMatch(a -> a.type() != GameAction.Type.PASS) && ctx.needsResponsePlan(ph.getTurn())) {
-            final String plan = ctx.makeResponsePlan(ph.getTurn(), prompts.snapshot(player, kind, set, ctx.memory(), headline));
+        if (responsePlanDue) {
+            final String plan = ctx.makeResponsePlan(turn, prompts.snapshot(player, kind, set, ctx.memory(), headline), decision);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
                 return prompts.responsePlanNotice(plan);
