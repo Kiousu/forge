@@ -1021,6 +1021,116 @@ public class LlmGameIntegrationTest {
         assertEquals(lands.stream().filter(forge.game.card.Card::isTapped).count(), 4L, "for four mana");
     }
 
+    /**
+     * Mana floating in the pool is shown by color and amount. The prompt once printed the pool object itself
+     * ("forge.game.mana.ManaPool@2c7cac3a"), and a model with 34 white mana floating passed on a four-mana artifact
+     * because it "had only one untapped Island".
+     */
+    @Test
+    public void manaFloatingInThePoolIsShownByColorAndAmount() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        Game game = gameInTheSeatsMainPhase(payingWith(manaQuestions, "Mishra's Workshop"));
+        forge.game.player.Player me = llmSeat(game);
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Mishra's Workshop");
+        forge.game.card.Card top = put(game, me, forge.game.zone.ZoneType.Hand, "Sensei's Divining Top");
+        forge.game.spellability.SpellAbility cast = top.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+        assertTrue(me.getController().playChosenSpellAbility(cast), "the Top is cast with the Workshop");
+        game.getStack().resolveStack();
+
+        String mana = forge.llm.state.ManaSummary.describe(me);
+        assertTrue(mana.contains("floating in your mana pool: 2 x {C}"), mana);
+        assertTrue(mana.contains("lost when this step or phase ends"), mana);
+        assertFalse(mana.contains("ManaPool@"), mana);
+    }
+
+    /** The question about the order of replacement effects says that the order can change the result. */
+    @Test
+    public void theQuestionAboutReplacementOrderSaysThatTheOrderMatters() {
+        AuditingAgent agent = new AuditingAgent();
+        Game game = gameInTheSeatsMainPhase(agent);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card constrictor = put(game, me, forge.game.zone.ZoneType.Battlefield, "Winding Constrictor");
+        forge.game.card.Card menace = put(game, me, forge.game.zone.ZoneType.Battlefield, "Corpsejack Menace");
+        List<forge.game.replacement.ReplacementEffect> effects = new ArrayList<>();
+        effects.addAll(constrictor.getReplacementEffects());
+        effects.addAll(menace.getReplacementEffects());
+        assertTrue(effects.size() >= 2, "both cards have a replacement effect: " + effects);
+        int before = agent.requests.size();
+
+        me.getController().chooseSingleReplacementEffect(effects);
+
+        assertTrue(agent.requests.size() > before, "the seat was asked");
+        String prompt = agent.requests.get(agent.requests.size() - 1).prompt();
+        assertTrue(prompt.contains("The order can change the result"), prompt);
+        assertTrue(prompt.contains("work out what each order gives"), prompt);
+    }
+
+    /** One stub game between two LLM seats sharing an agent, logged to {@code log}; returns "winner, turn". */
+    private static String twoSeatGame(DecisionAgent agent, EventLog log, long seed) {
+        MyRandom.setRandom(new java.util.Random(seed));
+        Deck d1 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][0]));
+        Deck d2 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][1]));
+        final LlmPlayerConfig cfg1 = testConfig();
+        cfg1.log = log;
+        final LlmPlayerConfig cfg2 = testConfig();
+        cfg2.log = log;
+        List<RegisteredPlayer> players = List.of(
+                new RegisteredPlayer(d1).setPlayer(new LobbyPlayerLlm("LLM-1", agent, cfg1)),
+                new RegisteredPlayer(d2).setPlayer(new LobbyPlayerLlm("LLM-2", agent, cfg2)));
+        GameLauncher.Result result = GameLauncher.play(GameLauncher.newMatch(players), TIMEOUT_SECONDS);
+        assertTrue(result.game().isGameOver());
+        return result.game().getOutcome().getWinningLobbyPlayer().getName() + ", turn " + result.game().getPhaseHandler().getTurn();
+    }
+
+    /**
+     * A logged game can be played again up to a point and continued from there: with the same seed and the logged
+     * answers the game asks the same questions in the same order, so the replay never leaves the log, costs no
+     * model call, and the agent that takes over finds the game exactly where the log had it.
+     */
+    @Test
+    public void aLoggedGameIsPlayedAgainUpToAPointAndGoesOnFromThere() throws IOException {
+        final EventLog log = EventLog.to(Files.createTempDirectory("llm-replay"));
+        final String original = twoSeatGame(new forge.llm.agent.stub.HeuristicStubAgent(), log, 11);
+        log.close();
+        final List<String> lines = Files.readAllLines(log.folder().resolve("game-1.jsonl"), StandardCharsets.UTF_8);
+        final List<Long> requests = new ArrayList<>();
+        for (String line : lines) {
+            final JsonObject e = JsonParser.parseString(line).getAsJsonObject();
+            if ("request".equals(e.get("kind").getAsString())) {
+                requests.add(e.get("seq").getAsLong());
+            }
+        }
+        assertTrue(requests.size() > 20, "a game with enough decisions to cut in the middle: " + requests.size());
+        final long point = requests.get(requests.size() / 2);
+
+        final AtomicInteger liveDecisions = new AtomicInteger();
+        final DecisionAgent stub = new forge.llm.agent.stub.HeuristicStubAgent();
+        final DecisionAgent live = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                liveDecisions.incrementAndGet();
+                return stub.decide(request);
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return stub.summarize(request);
+            }
+        };
+        final List<String> problems = new ArrayList<>();
+        final forge.llm.agent.ReplayAgent replay = new forge.llm.agent.ReplayAgent(lines, point, live, problems::add);
+        final int logged = replay.remaining();
+
+        final String again = twoSeatGame(replay, EventLog.OFF, 11);
+
+        assertTrue(problems.isEmpty(), "the game left the log: " + problems);
+        assertTrue(replay.handedOver(), "the live agent took over");
+        assertEquals(replay.replayed(), logged, "every logged call before the point was answered from the log");
+        assertEquals(liveDecisions.get(), requests.size() - requests.size() / 2, "the live agent got exactly the decisions from the point on");
+        assertEquals(again, original, "and the same stub ends the game the same way");
+    }
+
     /** A game in the seat's declare-attackers step with a Juggernaut ("attacks each combat if able") and a Grizzly Bears. */
     private static forge.game.card.Card juggernautMustAttack(Game game) {
         forge.game.player.Player me = llmSeat(game);

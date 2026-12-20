@@ -23,6 +23,7 @@ import forge.util.MyRandom;
  * Usage: LlmMatchRunner [--format constructed|commander] [--seats llm,ai,ai,ai] [--deck1 &lt;file|name|random&gt; ... --deckN ...]
  *          [--games N] [--seed S] [--timeout &lt;seconds per game; default 600 for a stub agent, none for tiered&gt;] [--transcript &lt;dir&gt;] [--log] [--log-dir &lt;dir&gt;]
  *          [--agent heuristic|pass|tiered] [--opponent llm]   (the latter is shorthand for --seats llm,llm)
+ *          [--resume-log &lt;game-N.jsonl&gt; --resume-before-seq &lt;event number&gt;]   (play a logged game again up to that event, then go on)
  *          plus the agent options listed in {@link RunOptions}
  * </pre>
  * Seats without a deck get a random deck that ships with Forge (commander precons for Commander). Run from a
@@ -55,7 +56,8 @@ public final class LlmMatchRunner {
         final List<Seat> seats = MatchSetup.seats(options, format, kinds);
         final DecisionAgent baseAgent = options.createAgent();
         try {
-            final MatchSetup.Table table = MatchSetup.table(format, seats, seat -> recordedFor(options, baseAgent, seat, seats),
+            final DecisionAgent playing = resumed(options, baseAgent);
+            final MatchSetup.Table table = MatchSetup.table(format, seats, seat -> recordedFor(options, playing, seat, seats),
                     options::playerConfig);
 
             System.out.println(format + " game, " + seats.size() + " seats, " + options.agentKind() + " agent, " + games
@@ -112,6 +114,29 @@ public final class LlmMatchRunner {
             return "llm,ai,ai,ai";
         }
         return "llm".equals(options.get("opponent")) ? "llm,llm" : "llm,ai";
+    }
+
+    /**
+     * With {@code --resume-log <game-N.jsonl> --resume-before-seq <n>}: the agent that answers every call the log
+     * holds before event n from the log, and lets {@code base} play from there (same seed, seats and decks as the
+     * logged game). A game that leaves the logged one before that point is stopped: it is not the game asked for.
+     */
+    private static DecisionAgent resumed(RunOptions options, DecisionAgent base) throws java.io.IOException {
+        if (!options.has("resume-log")) {
+            return base;
+        }
+        if (!options.has("resume-before-seq")) {
+            throw new IllegalArgumentException("--resume-log needs --resume-before-seq <event number>");
+        }
+        final java.nio.file.Path log = java.nio.file.Path.of(options.get("resume-log"));
+        final long before = Long.parseLong(options.get("resume-before-seq"));
+        final forge.llm.agent.ReplayAgent replay = forge.llm.agent.ReplayAgent.fromLog(log, before, base, why -> {
+            System.out.println("The game left the logged game before the chosen point; stopping.\n" + why);
+            System.out.flush();
+            System.exit(3);
+        });
+        System.out.println("Replaying " + log + " up to event " + before + ": " + replay.remaining() + " logged calls");
+        return replay;
     }
 
     private static DecisionAgent recordedFor(RunOptions options, DecisionAgent base, Seat seat, List<Seat> seats) {

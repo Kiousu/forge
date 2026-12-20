@@ -692,7 +692,9 @@ public abstract class AnsweringController extends PlayerControllerAi implements 
             return possibleReplacers.isEmpty() ? null : possibleReplacers.get(0);
         }
         return askOne("the order of replacement effects", "Replacement effect",
-                "Several replacement effects apply to the same event. Choose the one to apply first.",
+                "Several replacement effects apply to the same event. Choose the one to apply first. The order can change the result"
+                        + " (adding one and then doubling gives more than doubling and then adding one): work out what each order gives"
+                        + " before you choose.",
                 labelled(possibleReplacers, r -> (r.getHostCard() == null ? "" : name(r.getHostCard()) + ": ")
                         + text(r.getDescription(), r.toString()), "r"), false, () -> possibleReplacers.get(0));
     }

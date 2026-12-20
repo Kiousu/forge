@@ -170,6 +170,15 @@ turn it is and, where it belongs to a seat, the seat:
 
 The log holds the full prompts, so a long Commander game runs to megabytes. It never holds API keys.
 
+### Going on from a point in a logged game
+
+`llm run ... --resume-log <game-N.jsonl> --resume-before-seq <event number>` plays a logged game again up to that
+event and lets the agent go on from there. Give the same `--seed`, `--seats`, `--format` and decks as the logged game.
+Every decision, plan and summary the log holds before the event is answered from the log, with no model call; with the
+same answers the game asks the same questions in the same order. Each decision is checked against the log (same
+session, same options), and a game that leaves the logged one before the point is stopped. Sessions are per turn, so a
+point at the start of a turn hands every model a fresh session with the full context. The new game writes its own log.
+
 ## Playing a game against the LLM yourself (Commander or Constructed)
 
 ```
