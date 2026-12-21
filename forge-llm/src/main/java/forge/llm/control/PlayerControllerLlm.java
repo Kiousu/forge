@@ -1070,7 +1070,8 @@ public class PlayerControllerLlm extends AnsweringController {
 
     /**
      * Pays a mana cost the way a human does, one mana ability at a time, with the model choosing which abilities to
-     * use and which color each makes. Mana in the pool is offered too. Choosing nothing cancels the payment.
+     * use and which color each makes. Mana in the pool is offered too. Giving the payment up is an option of its own:
+     * an answer that picks nothing is not read as one (a model's reason once named a land while its answer held no id).
      */
     /** How deep payments may nest (paying for a Signet while paying for a spell): beyond this a payment gives up. */
     private static final int MAX_PAYMENT_DEPTH = 3;
@@ -1117,18 +1118,22 @@ public class PlayerControllerLlm extends AnsweringController {
                             : attackers.contains(o.source()) ? " [could attack this turn: tapped for mana, it cannot]" : "";
                     choices.add(new ChoiceOption<>(o, o.describe() + note, o.key(), TargetKind.NONE, plan != null && plan.contains(o) ? 1 : 0));
                 }
+                choices.add(new ChoiceOption<>(ManaOption.GIVE_UP, ManaOption.GIVE_UP.describe(), ManaOption.GIVE_UP.key(), TargetKind.NONE, 0));
                 final String hint = plan == null ? "" : " One way that pays: " + plan.size() + " options marked [1].";
                 return pick("Pay " + toPay + about(ability),
                         "Pay " + toPay + " for" + about(ability).replace(" (", " ").replace(")", "")
                                 + ": choose the mana to use (a source picked twice is used once). Your sources are used one at a time until the cost is paid, and"
                                 + " what is left of your pick stays untapped. A source that makes several mana at once is used last, so the one-mana sources you"
-                                + " pick with it pay too (a source that costs mana itself is used earlier). Picking nothing cancels the payment." + hint,
-                        choices, 0, choices.size());
+                                + " pick with it pay too (a source that costs mana itself is used earlier). To give the payment up, pick that option alone:"
+                                + " picked together with a way to pay, it is left aside." + hint,
+                        choices, 1, choices.size());
             }, () -> plan == null ? List.of() : plan);
-            if (asked.isEmpty()) {
+            // giving up picked beside a way to pay: the answer means to pay
+            final boolean givenUp = asked.size() == 1 && asked.get(0).isGiveUp();
+            if (asked.isEmpty() || givenUp) {
                 return false;
             }
-            final List<ManaOption> picked = sparingTheTarget(asked, toPay, aimedAt);
+            final List<ManaOption> picked = sparingTheTarget(asked.stream().filter(o -> !o.isGiveUp()).toList(), toPay, aimedAt);
             stats.manaPayments.incrementAndGet();
             boolean progressed = false;
             final Set<Card> used = new HashSet<>();

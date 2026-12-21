@@ -1581,6 +1581,127 @@ public class LlmGameIntegrationTest {
         assertEquals(mountains.stream().filter(forge.game.card.Card::isTapped).count(), 1L, "one Mountain pays {1}, two stay untapped");
     }
 
+    /** An agent that gives each mana payment the next of {@code answers} (the last one again after that): "" picks nothing. */
+    private static DecisionAgent answeringPayments(List<AgentRequest> manaQuestions, String... answers) {
+        return new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                if (request.prompt().contains("choose the mana to use")) {
+                    final String answer = answers[Math.min(manaQuestions.size(), answers.length - 1)];
+                    manaQuestions.add(request);
+                    final List<Integer> ids = new ArrayList<>();
+                    if (!answer.isEmpty()) {
+                        request.options().stream().filter(o -> o.describe().startsWith(answer)).findFirst().ifPresent(o -> ids.add(o.id()));
+                    }
+                    return new AgentChoice(ids, "paying with the Forest");
+                }
+                return AgentChoice.of(request.options().get(0).id(), "");
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return "";
+            }
+        };
+    }
+
+    /**
+     * An answer that picks nothing does not give the payment up. In a real game the reviewer chose to exile a
+     * Griselbrand, answered the payment with a reason that named a land and no id, and the spell was dropped. Giving a
+     * payment up is an option of its own, and an empty answer is asked again like any other answer that picks too few.
+     */
+    @Test
+    public void aPaymentAnsweredWithNothingIsAskedAgainAndNotGivenUp() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        Game game = gameInTheSeatsMainPhase(answeringPayments(manaQuestions, "", "Forest"));
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card forest = put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest");
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest");
+        forge.game.card.Card bears = put(game, me, forge.game.zone.ZoneType.Hand, "Grizzly Bears");
+        forge.game.spellability.SpellAbility cast = bears.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+
+        assertTrue(me.getController().playChosenSpellAbility(cast), "the spell is cast after the payment was asked again");
+
+        assertTrue(forest.isTapped(), "the Forest named in the second answer pays");
+        assertTrue(manaQuestions.size() >= 2, "the empty answer was not taken as giving up: asked " + manaQuestions.size() + " time(s)");
+        final AgentRequest first = manaQuestions.get(0);
+        assertEquals(first.minPicks(), 1, "a payment needs at least one pick");
+        assertTrue(first.options().stream().anyMatch(o -> o.describe().startsWith("Give this payment up")),
+                "giving up is an option of its own: " + first.options().stream().map(GameAction::describe).toList());
+        assertFalse(first.prompt().contains("Picking nothing cancels"), first.prompt());
+    }
+
+    /** Picked beside a way to pay, the option to give up is left aside: an answer that names sources means to pay. */
+    @Test
+    public void givingUpPickedBesideAWayToPayStillPays() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        final DecisionAgent everyOption = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                if (request.prompt().contains("choose the mana to use")) {
+                    manaQuestions.add(request);
+                    return new AgentChoice(request.options().stream().map(GameAction::id).toList(), "all of it");
+                }
+                return AgentChoice.of(request.options().get(0).id(), "");
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return "";
+            }
+        };
+        Game game = gameInTheSeatsMainPhase(everyOption);
+        forge.game.player.Player me = llmSeat(game);
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest");
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest");
+        forge.game.card.Card bears = put(game, me, forge.game.zone.ZoneType.Hand, "Grizzly Bears");
+        forge.game.spellability.SpellAbility cast = bears.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+
+        assertTrue(me.getController().playChosenSpellAbility(cast), "the spell is cast");
+        assertTrue(manaQuestions.get(0).options().stream().anyMatch(o -> o.describe().startsWith("Give this payment up")),
+                "the answer held the option to give up: " + manaQuestions.get(0).options().stream().map(GameAction::describe).toList());
+    }
+
+    /** The option to give a payment up drops the spell and taps nothing. */
+    @Test
+    public void aPaymentCanBeGivenUpWithItsOwnOption() {
+        final List<AgentRequest> manaQuestions = new ArrayList<>();
+        Game game = gameInTheSeatsMainPhase(answeringPayments(manaQuestions, "Give this payment up"));
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card forest = put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest");
+        forge.game.card.Card second = put(game, me, forge.game.zone.ZoneType.Battlefield, "Forest");
+        forge.game.card.Card bears = put(game, me, forge.game.zone.ZoneType.Hand, "Grizzly Bears");
+        forge.game.spellability.SpellAbility cast = bears.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+
+        assertFalse(me.getController().playChosenSpellAbility(cast), "the spell is not cast");
+
+        assertEquals(manaQuestions.size(), 1, "one answer gives the payment up");
+        assertTrue(manaQuestions.get(0).options().stream().anyMatch(o -> o.describe().startsWith("Give this payment up")), "by its own option");
+        assertFalse(forest.isTapped() || second.isTapped(), "and nothing is tapped");
+        assertTrue(bears.isInZone(forge.game.zone.ZoneType.Hand), "the card is back in hand");
+    }
+
+    /**
+     * An ability whose cost taps its own source cannot be paid for with that source's mana. In a real game Cephalid
+     * Coliseum's "{U}, {T}, sacrifice" was offered with the Coliseum as the seat's only untapped blue source, and the
+     * engine refused the activation.
+     */
+    @Test
+    public void anAbilityThatTapsItsSourceIsNotPaidForWithThatSourcesMana() {
+        Game game = gameInTheSeatsMainPhase(new AuditingAgent());
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.card.Card coliseum = put(game, me, forge.game.zone.ZoneType.Battlefield, "Cephalid Coliseum");
+        for (int i = 0; i < 7; i++) {
+            put(game, me, forge.game.zone.ZoneType.Graveyard, "Swamp"); // threshold
+        }
+        assertFalse(castOffered(me, coliseum), "the Coliseum is the only source of {U}, and the cost taps it");
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        assertTrue(castOffered(me, coliseum), "with an Island for the {U} the ability is offered");
+    }
+
     private static boolean castOffered(forge.game.player.Player me, forge.game.card.Card card) {
         me.getGame().getAction().checkStaticAbilities();
         return offers(new forge.llm.action.PriorityActionEnumerator().enumerate(me, Set.of()).actions(), card);

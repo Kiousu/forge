@@ -49,12 +49,21 @@ public final class ManaPlanner {
     public record ManaOption(Card source, SpellAbility ability, byte color, int amount, int costCmc, String makes, boolean fromPool) {
         /** Not mana at all: 2 life for one Phyrexian mana symbol of the cost. */
         public static final ManaOption LIFE = new ManaOption(null, null, (byte) 0, 1, 0, null, false);
+        /** Not a way to pay: the payment is given up, and what was being paid for is not played. */
+        public static final ManaOption GIVE_UP = new ManaOption(null, null, (byte) 0, 0, 0, null, false);
 
         public boolean isLife() {
-            return source == null && !fromPool;
+            return source == null && !fromPool && amount == 1;
+        }
+
+        public boolean isGiveUp() {
+            return source == null && !fromPool && amount == 0;
         }
 
         public String describe() {
+            if (isGiveUp()) {
+                return "Give this payment up: what you were paying for is not played";
+            }
             if (isLife()) {
                 return "Pay 2 life for one Phyrexian mana symbol of the cost, instead of mana";
             }
@@ -73,7 +82,7 @@ public final class ManaPlanner {
         }
 
         public String key() {
-            return isLife() ? "life" : fromPool ? "pool" + color : "m" + source.getId() + "-" + ability.getId() + "-" + color;
+            return isGiveUp() ? "giveup" : isLife() ? "life" : fromPool ? "pool" + color : "m" + source.getId() + "-" + ability.getId() + "-" + color;
         }
     }
 
@@ -117,7 +126,8 @@ public final class ManaPlanner {
         }
         final Card payingHost = paidFor != null && paidFor.isManaAbility() ? paidFor.getHostCard() : null;
         for (SpellAbility ma : manaAbilities(player)) {
-            if (payingHost != null && ma.getHostCard().equals(payingHost) || isTheSpellItself(ma, paidFor)) {
+            if (payingHost != null && ma.getHostCard().equals(payingHost) || isTheSpellItself(ma, paidFor)
+                    || tapsTheSourceTheCostTaps(ma, paidFor)) {
                 continue;
             }
             final int amount = amountMade(ma, paidFor);
@@ -346,6 +356,15 @@ public final class ManaPlanner {
         return paidFor != null && paidFor.isSpell() && ma.getHostCard().equals(paidFor.getHostCard());
     }
 
+    /**
+     * True if the mana ability taps the card whose ability is being paid for, when that ability's own cost taps the
+     * card too: Cephalid Coliseum cannot make the {U} of its "{U}, {T}, sacrifice" itself.
+     */
+    private static boolean tapsTheSourceTheCostTaps(SpellAbility ma, SpellAbility paidFor) {
+        return paidFor != null && !paidFor.isSpell() && paidFor.getPayCosts() != null && paidFor.getPayCosts().hasTapCost()
+                && ma.getPayCosts() != null && ma.getPayCosts().hasTapCost() && ma.getHostCard().equals(paidFor.getHostCard());
+    }
+
     /** The mana cost of an ability as it would be paid now (cost changes applied, X counted as {@code x}). */
     public static ManaCostBeingPaid costOf(SpellAbility sa, Player player, int x) {
         Cost costs = sa.getPayCosts();
@@ -416,7 +435,7 @@ public final class ManaPlanner {
         // a source is used once, whichever of its mana abilities is taken: count the best one of each card
         final Map<Card, Integer> bestOfSource = new LinkedHashMap<>();
         for (SpellAbility ma : manaAbilities(player)) {
-            if (isTheSpellItself(ma, sa)) {
+            if (isTheSpellItself(ma, sa) || tapsTheSourceTheCostTaps(ma, sa)) {
                 continue;
             }
             final int costCmc = ma.getPayCosts().hasManaCost() ? ma.getPayCosts().getTotalMana().getCMC() : 0;

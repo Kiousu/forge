@@ -231,8 +231,8 @@ are asked.
 
 Mana is paid the way a human pays it: the agent is shown every mana ability that could help, one option per color it
 can make, plus mana already in the pool, with one way that pays marked, and picks what to use in order. It is asked
-again until the cost is paid; picking nothing cancels the payment. Sources that need mana themselves (Signets, filter
-lands) are offered too; using one asks for its own cost as a payment of its own. The picks are used in this order:
+again until the cost is paid. Giving the payment up is an option of its own; an answer that picks nothing is asked
+again. Sources that need mana themselves (Signets, filter lands) are offered too; using one asks for its own cost as a payment of its own. The picks are used in this order:
 mana for a color the cost still needs, then sources that cost mana (paid from what is still untapped), then the rest.
 
 ## The engine's other questions
