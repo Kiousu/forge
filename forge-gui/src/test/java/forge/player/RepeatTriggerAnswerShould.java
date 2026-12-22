@@ -39,7 +39,9 @@ public class RepeatTriggerAnswerShould {
     @BeforeMethod
     public void newGame() {
         previousGuiBase = GuiBase.getInterface();
-        GuiBase.setInterface(Mockito.mock(IGuiBase.class)); // its interface thread runs nothing at all
+        final IGuiBase guiBase = Mockito.mock(IGuiBase.class); // its interface thread runs nothing at all
+        Mockito.when(guiBase.getAssetsDir()).thenReturn(""); // the profile folders are resolved against it
+        GuiBase.setInterface(guiBase);
         g = new HumanControlledGame();
         final IGuiGame gui = g.gui.asGui();
         Mockito.doReturn(true).when(gui).isLibgdxPort();
