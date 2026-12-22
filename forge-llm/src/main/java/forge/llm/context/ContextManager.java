@@ -228,6 +228,14 @@ public final class ContextManager {
 
     /** The player's turn begins: compress what they did at instant speed since their last turn. */
     public void onOwnTurnBegan() {
+        onOwnTurnBegan(null);
+    }
+
+    /**
+     * @param hand the cards the player holds now, as the prompts name them, or null if not known. The notes say what
+     *             was done and not what is held, and a summary written from them alone guessed at the hand.
+     */
+    public void onOwnTurnBegan(String hand) {
         closeCurrentSession();
         turnTranscript.clear();
         turnPlan = "";
@@ -236,12 +244,18 @@ public final class ContextManager {
             instantSummary = "";
             return;
         }
-        instantSummary = compress(SummaryRequest.Kind.INSTANT_ACTIONS, String.join("\n", instantTranscript), "");
+        instantSummary = compress(SummaryRequest.Kind.INSTANT_ACTIONS,
+                String.join("\n", instantTranscript) + handNote("Your hand now", hand), "");
         instantTranscript.clear();
     }
 
     /** The player's turn is over: compress it into the memory for next time. */
     public void onOwnTurnEnded() {
+        onOwnTurnEnded(null);
+    }
+
+    /** @param hand as for {@link #onOwnTurnBegan(String)} */
+    public void onOwnTurnEnded(String hand) {
         closeCurrentSession();
         lastTurnPlan = turnPlan; // the summary below is 120 words: what the plan says about blocking does not survive it
         turnPlan = "";
@@ -253,7 +267,7 @@ public final class ContextManager {
             input.append("[Instant-speed activity during the opponents' turns before this turn]\n")
                     .append(instantSummary).append("\n\n");
         }
-        input.append("[This turn]\n").append(String.join("\n", turnTranscript));
+        input.append("[This turn]\n").append(String.join("\n", turnTranscript)).append(handNote("Your hand at the end of this turn", hand));
         previousTurnSummary = compress(SummaryRequest.Kind.TURN, input.toString(), previousTurnSummary);
         instantSummary = ""; // folded into the turn summary above
         turnTranscript.clear();
@@ -273,6 +287,10 @@ public final class ContextManager {
             }
             current = null;
         }
+    }
+
+    private static String handNote(String title, String hand) {
+        return hand == null ? "" : "\n\n[" + title + ": these cards and no others]\n" + (hand.isBlank() ? "(no cards)" : hand);
     }
 
     private String compress(SummaryRequest.Kind kind, String transcript, String prior) {

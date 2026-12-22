@@ -157,7 +157,7 @@ public class EventLog implements AutoCloseable {
             final GameLogEntry e = entries.get(i);
             final Map<String, Object> f = new LinkedHashMap<>();
             f.put("type", e.type().name());
-            f.put("text", e.message());
+            f.put("text", forge.llm.state.MatchLogView.text(g, e)); // a copy of a spell is called a copy
             write("game", null, f);
         }
         gameLogSeen = Math.max(gameLogSeen, entries.size());

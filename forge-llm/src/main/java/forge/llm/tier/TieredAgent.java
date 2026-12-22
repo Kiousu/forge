@@ -76,7 +76,16 @@ public final class TieredAgent implements ModelAgent {
             You are the memory of a Magic: The Gathering player. You are given notes about what the player did, with
             the reasons. Compress them into at most 120 words of plain text that the player can read at the start
             of a later turn: the plan being followed, what the opponent has and seems to be doing, cards being
-            held back and why, and anything to remember. Reply with the summary only - no actions, no preamble.
+            held back and why, and anything to remember.
+
+            The notes end with the player's hand as it is. Name as held
+            only the cards the notes list as your hand:
+            a card that was revealed, searched for or looked at is held only if it is in that list.
+            When you mention a card, give its name and what happened with it in this game;
+            do not restate what it does.
+            The notes hold no card text, and the player reads each card's own text on the board.
+
+            Reply with the summary only - no actions, no preamble.
             """;
 
     static final String GAME_PLAN_INSTRUCTIONS = """

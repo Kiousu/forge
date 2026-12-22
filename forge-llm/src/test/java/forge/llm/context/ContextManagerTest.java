@@ -73,6 +73,24 @@ public class ContextManagerTest {
         ctx = new ContextManager("Alice", agent);
     }
 
+    /**
+     * The summary names the cards the player holds, and the notes only say what was done: the hand as it is goes to
+     * the summarizer with them. In a real game a summary listed a card as held that had been revealed and left behind.
+     */
+    @Test
+    public void theSummarizerIsGivenTheHandAsItIs() {
+        ctx.record(true, "T7 Main: revealed Wasteland, Polluted Delta; took Polluted Delta");
+        ctx.onOwnTurnEnded("Force of Will (#96); Polluted Delta (#112)");
+        final String turn = agent.summaries.get(0).transcript();
+        assertTrue(turn.contains("[Your hand at the end of this turn: these cards and no others]\nForce of Will (#96); Polluted Delta (#112)"), turn);
+        assertTrue(turn.indexOf("[This turn]") < turn.indexOf("[Your hand at the end"), "after the notes: " + turn);
+
+        ctx.record(false, "T8 Upkeep: passed");
+        ctx.onOwnTurnBegan("Force of Will (#96)");
+        final String instant = agent.summaries.get(1).transcript();
+        assertTrue(instant.contains("[Your hand now: these cards and no others]\nForce of Will (#96)"), instant);
+    }
+
     /** What only this player was shown stays in its memory for the whole game and reaches the turn summary. */
     @Test
     public void whatThePlayerWasShownIsRememberedAndSummarized() {

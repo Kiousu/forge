@@ -745,6 +745,56 @@ public class LlmGameIntegrationTest {
         assertTrue(waiting.contains("copy that spell"), "a trigger that waits: " + waiting);
     }
 
+    /**
+     * A copy of a spell is not a second card: the stack and the list of events say that it is a copy. In a real game
+     * a storm copy was shown as a second "cast" of the same name, and the seat's memory said the opponent had played
+     * two of the card.
+     */
+    @Test
+    public void aCopyOfASpellIsCalledACopyOnTheStackAndInTheEvents() {
+        Game game = gameInTheSeatsMainPhase(new AuditingAgent());
+        forge.game.player.Player me = llmSeat(game);
+        for (int i = 0; i < 3; i++) {
+            put(game, me, forge.game.zone.ZoneType.Battlefield, "Island");
+        }
+        // Doublecast: "When you cast your next instant or sorcery spell this turn, copy that spell."
+        forge.game.card.Card doublecast = put(game, me, forge.game.zone.ZoneType.Hand, "Doublecast");
+        forge.game.spellability.SpellAbility first = doublecast.getFirstSpellAbility();
+        first.setActivatingPlayer(me);
+        forge.game.ability.AbilityUtils.resolve(first);
+        forge.game.card.Card divination = put(game, me, forge.game.zone.ZoneType.Hand, "Divination");
+        forge.game.spellability.SpellAbility cast = divination.getFirstSpellAbility();
+        cast.setActivatingPlayer(me);
+        assertTrue(me.getController().playChosenSpellAbility(cast), "the spell is cast");
+        game.getStack().addAllTriggeredAbilitiesToStack();
+        game.getStack().resolveStack(); // the copy trigger resolves: the copy joins the spell on the stack
+
+        String board = new forge.llm.state.GameStateRenderer().render(me).board();
+        List<String> stack = board.substring(board.indexOf("## Stack")).lines().filter(l -> l.contains("[controlled by")).toList();
+        assertEquals(stack.size(), 2, "the spell and its copy: " + stack);
+        assertEquals(stack.stream().filter(l -> l.contains("a copy")).count(), 1L, "one of the two is marked as a copy: " + stack);
+        assertTrue(stack.get(0).contains("a copy"), "the copy is on top: " + stack);
+
+        List<String> events = forge.llm.state.MatchLogView.since(game, 0).stream().filter(l -> l.contains("Divination")).toList();
+        assertEquals(events.stream().filter(l -> l.contains(" cast Divination")).count(), 1L, "the card was cast once: " + events);
+        assertTrue(events.stream().anyMatch(l -> l.contains("copied Divination") && l.contains("no card was cast")), events.toString());
+        // the seat's log file writes each entry as it is made, and says the same
+        List<String> written = game.getGameLog().getAllEntries().stream().map(e -> forge.llm.state.MatchLogView.text(game, e))
+                .filter(l -> l.contains("Divination")).toList();
+        assertEquals(written, events);
+    }
+
+    /** The hand goes to the summarizer with the notes of the turn, as the cards are named everywhere else. */
+    @Test
+    public void theTurnSummaryIsAskedForWithTheHandAsItIs() {
+        final AuditingAgent agent = new AuditingAgent();
+        play(agent, testConfig(), DECK_PAIRS[0], 5);
+        final List<SummaryRequest> turns = agent.summaryRequests.stream().filter(r -> r.kind() == SummaryRequest.Kind.TURN).toList();
+        assertFalse(turns.isEmpty(), "a turn was summarized");
+        assertTrue(turns.stream().allMatch(r -> r.transcript().contains("[Your hand at the end of this turn: these cards and no others]")),
+                turns.get(0).transcript());
+    }
+
     private static boolean offers(List<GameAction> actions, forge.game.card.Card card) {
         return actions.stream().anyMatch(a -> a.describe().contains("(#" + card.getId() + ")"));
     }

@@ -80,7 +80,9 @@ The stub agents (no model needed) drive the tests.
   minus seen cards = library contents, whole match log, board, card texts), later prompts are deltas (new
   log lines, current board, new options).
 * **After the turn:** the transcript is compressed (`DecisionAgent.summarize`) into `previousTurnSummary`,
-  replacing the previous one (which is handed to the summarizer so memory carries forward).
+  replacing the previous one (which is handed to the summarizer so memory carries forward). The notes it is
+  given say what was done, so the hand as it is goes with them, and the summarizer is told to name as held only
+  those cards and not to restate what a card does (it sees no card text).
   The turn plan itself stays in the prompts, as "Plan from your last turn", until the seat's next turn begins:
   what it says about blocking and about what to keep is too fine for a 120-word summary.
 * **Blocks:** the block question says what the attack deals if nothing blocks and, after each option, which of

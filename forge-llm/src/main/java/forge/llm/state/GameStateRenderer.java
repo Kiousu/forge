@@ -85,7 +85,10 @@ public final class GameStateRenderer {
                 if (host != null) {
                     mention(mentioned, host);
                 }
-                sb.append(i++).append(". ").append(si.getStackDescription()).append(" [controlled by ")
+                // a copy has its card's name and is no card: a storm copy is not a second spell cast
+                final boolean copy = si.getSpellAbility().isCopied() || host != null && host.isCopiedSpell();
+                sb.append(i++).append(". ").append(si.getStackDescription())
+                        .append(copy ? " [a copy made by an effect: not a card, and it was not cast]" : "").append(" [controlled by ")
                         .append(si.getSpellAbility().getActivatingPlayer() == null ? "?" : si.getSpellAbility().getActivatingPlayer().getName()).append("]\n");
             }
         }

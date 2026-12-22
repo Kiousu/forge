@@ -144,6 +144,7 @@ public class PlayerControllerLlm extends AnsweringController {
         this.ctx = new ContextManager(p.getName(), agent);
         this.prompts = new PromptBuilder(cfg.maxLogLines);
         game.subscribeToEvents(new TurnLifecycle());
+        game.subscribeToEvents(new StackWatch());
         cfg.log.beginGame(game);
     }
 
@@ -167,7 +168,7 @@ public class PlayerControllerLlm extends AnsweringController {
             failuresThisTurn.clear();
             myTurnActive = event.turnOwner().getId() == player.getId();
             if (myTurnActive) {
-                guarded("compress instant-speed context", ctx::onOwnTurnBegan);
+                guarded("compress instant-speed context", () -> ctx.onOwnTurnBegan(handNow()));
                 countSummaries();
             }
         }
@@ -179,13 +180,30 @@ public class PlayerControllerLlm extends AnsweringController {
             }
             turnClosed = true;
             if (myTurnActive) {
-                guarded("compress turn", ctx::onOwnTurnEnded);
+                guarded("compress turn", () -> ctx.onOwnTurnEnded(handNow()));
                 countSummaries();
                 myTurnActive = false;
             } else {
                 guarded("close response session", ctx::onOtherTurnEnded);
             }
         }
+    }
+
+    /** A spell or ability went on the stack: copies are noted while the game still knows them as copies. */
+    public final class StackWatch {
+        @Subscribe
+        public void onPutOnTheStack(forge.game.event.GameEventSpellAbilityCast event) {
+            guarded("note spell copies", () -> forge.llm.state.MatchLogView.noteCopiesOnTheStack(getGame()));
+        }
+    }
+
+    /** The cards in hand as the prompts name them, for the summarizer. */
+    private String handNow() {
+        final List<String> names = new ArrayList<>();
+        for (Card c : player.getCardsIn(ZoneType.Hand)) {
+            names.add(c.getName() + " (#" + c.getId() + ")");
+        }
+        return String.join("; ", names);
     }
 
     private void countSummaries() {
