@@ -116,6 +116,13 @@ public final class ManaPlanner {
      * Signet cannot pay for itself).
      */
     public static List<ManaOption> options(Player player, SpellAbility paidFor, ManaCostBeingPaid toPay) {
+        return options(player, paidFor, toPay, 0);
+    }
+
+    /** How deep "can this source's own cost be paid?" is asked of the sources that would pay it. */
+    private static final int OWN_COST_DEPTH = 2;
+
+    private static List<ManaOption> options(Player player, SpellAbility paidFor, ManaCostBeingPaid toPay, int depth) {
         final List<ManaOption> out = new ArrayList<>();
         final ManaPool pool = player.getManaPool();
         for (byte color : COLORS) {
@@ -137,6 +144,9 @@ public final class ManaPlanner {
             final int costCmc = ma.getPayCosts().hasManaCost() ? ma.getPayCosts().getTotalMana().getCMC() : 0;
             if (costCmc >= amount) {
                 continue; // it adds nothing toward the cost
+            }
+            if (costCmc > 0 && depth < OWN_COST_DEPTH && !ownCostCanBePaid(player, ma, depth)) {
+                continue; // a filter land with no mana of the colors that start it makes nothing
             }
             if (ma.getApi() == ApiType.ManaReflected) {
                 // its colors are those of another card (Chrome Mox: the exiled card; Reflecting Pool: your other lands)
@@ -354,6 +364,15 @@ public final class ManaPlanner {
      */
     private static boolean isTheSpellItself(SpellAbility ma, SpellAbility paidFor) {
         return paidFor != null && paidFor.isSpell() && ma.getHostCard().equals(paidFor.getHostCard());
+    }
+
+    /**
+     * Whether the mana a source costs itself can be made from the pool and the player's other sources: Fetid Heath
+     * needs {W/B}, which Mountains cannot give.
+     */
+    private static boolean ownCostCanBePaid(Player player, SpellAbility ma, int depth) {
+        final ManaCostBeingPaid own = new ManaCostBeingPaid(ma.getPayCosts().getTotalMana());
+        return own.isPaid() || simplePlan(options(player, ma, own, depth + 1), own) != null;
     }
 
     /**

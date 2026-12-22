@@ -1783,6 +1783,31 @@ public class LlmGameIntegrationTest {
         assertTrue(castOffered(me, divination), "four Islands pay it");
     }
 
+    /**
+     * A source that costs mana itself counts only when that cost can be paid: Fetid Heath turns {W/B} into two mana,
+     * and with nothing but Mountains beside it there is no white or black mana to start it with. In a game the seat
+     * was offered a {2}{B} spell on a Fetid Heath and two Mountains, and the engine refused the cast.
+     */
+    @Test
+    public void aSourceWhoseOwnCostCannotBePaidMakesNoMana() {
+        final forge.game.zone.ZoneType field = forge.game.zone.ZoneType.Battlefield;
+        Game game = gameInTheSeatsMainPhase(new AuditingAgent());
+        forge.game.player.Player me = llmSeat(game);
+        put(game, me, field, "Fetid Heath");
+        put(game, me, field, "Mountain");
+        put(game, me, field, "Mountain");
+        forge.game.card.Card yahenni = put(game, me, forge.game.zone.ZoneType.Hand, "Yahenni, Undying Partisan");
+        assertFalse(castOffered(me, yahenni), "red mana cannot pay the Heath's {W/B}, so nothing makes the {B} of {2}{B}");
+
+        game = gameInTheSeatsMainPhase(new AuditingAgent());
+        me = llmSeat(game);
+        put(game, me, field, "Fetid Heath");
+        put(game, me, field, "Plains");
+        put(game, me, field, "Mountain");
+        yahenni = put(game, me, forge.game.zone.ZoneType.Hand, "Yahenni, Undying Partisan");
+        assertTrue(castOffered(me, yahenni), "the Plains pays the Heath's cost, the Heath makes {B}{B}, the Mountain the rest");
+    }
+
     /** The opponent attacks the LLM seat with the named creatures; the seat has the named creatures to block with. */
     private record Attack(Game game, forge.game.player.Player me, forge.game.combat.Combat combat,
                           List<forge.game.card.Card> attackers, List<forge.game.card.Card> blockers) {
