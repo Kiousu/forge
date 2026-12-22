@@ -37,6 +37,10 @@ import forge.llm.prompt.SystemPrompt;
  * The two Claude tiers keep one conversation per session. Prompts one tier never saw, because another answered
  * them, are held and sent ahead of its next prompt with a note of what was chosen, so each conversation stays
  * complete and only grows at the end. A strategist failure propagates: the controller then lets Forge's AI decide.
+ *
+ * <p>With {@link TierSettings#planContinues} a plan made at a decision is a turn of the strategist's conversation
+ * for that session, and for the rest of the session the strategist takes the reviewer's place: what the decider is
+ * unsure of is answered in that conversation, at a lower effort, with the plan's reasoning in front of the model.</p>
  */
 public final class TieredAgent implements ModelAgent {
 
@@ -83,6 +87,20 @@ public final class TieredAgent implements ModelAgent {
             saved for a key moment; what the opponents are likely to do and which of their threats must be answered;
             how to use the mana in the early turns. Be concrete: name cards. At most 150 words of plain text, no
             headings, no preamble.
+            """;
+
+    /** Added to the strategist's rules when its plans are turns of its conversations ({@link TierSettings#planContinues}). */
+    static final String CONTINUES_RULES = """
+
+            PLANS IN THIS CONVERSATION
+            A conversation covers one turn of the game. Some prompts ask you for a plan and give the instructions for
+            it. Where those say that you see the board only now, read instead: you are asked again, in this
+            conversation, at the later decisions of the turn that a fast model was not sure of. That fast model sees
+            the plan's text and none of your reasoning, so the plan must still be complete.
+            Every answer is the JSON object the response format asks for. "plan" holds the plan when a prompt asks
+            for one, and is an empty string at every other decision. At those decisions, answer from the plan and the
+            reasoning you already have in this conversation: work a decision through again only where the board has
+            changed in a way the plan did not expect.
             """;
 
     /** Added to a plan's instructions when the plan is made at a decision the strategist answers with it. */
@@ -143,6 +161,10 @@ public final class TieredAgent implements ModelAgent {
     private static final class Route {
         final Map<Tier, StringBuilder> unseen = new EnumMap<>(Tier.class);
         Tier lastTier;
+        /** The strategist made a plan in this session's conversation: it takes the reviewer's place from then on. */
+        boolean planned;
+        /** That plan was made just now, at a decision the agent has not been asked or told about yet. */
+        boolean planJustMade;
 
         Route() {
             unseen.put(Tier.REVIEWER, new StringBuilder());
@@ -186,7 +208,7 @@ public final class TieredAgent implements ModelAgent {
         this.reviewer = new ClaudeTier(client, settings.reviewerModel, settings.reviewerEffort, settings.reviewerMaxTokens,
                 false, true, SystemPrompt.TEXT + ANSWER_RULES + REVIEWER_RULES);
         this.strategist = new ClaudeTier(client, settings.strategistModel, settings.strategistEffort,
-                settings.strategistMaxTokens, settings.strategistFallbacks, false, SystemPrompt.TEXT + ANSWER_RULES + STRATEGIST_RULES);
+                settings.strategistMaxTokens, settings.strategistFallbacks, false, strategistPrompt(settings), settings.planContinues);
         this.ownedClient = ownsClient ? client : null;
     }
 
@@ -246,16 +268,21 @@ public final class TieredAgent implements ModelAgent {
 
     @Override
     public String systemPrompt() {
-        return SystemPrompt.TEXT + ANSWER_RULES + STRATEGIST_RULES;
+        return strategistPrompt(settings);
+    }
+
+    private static String strategistPrompt(TierSettings settings) {
+        return SystemPrompt.TEXT + ANSWER_RULES + STRATEGIST_RULES + (settings.planContinues ? CONTINUES_RULES : "");
     }
 
     @Override
     public AgentChoice decide(AgentRequest request) {
         final Route route = routes.computeIfAbsent(request.sessionKey(), k -> new Route());
         synchronized (route) {
-            if (request.newSession()) {
+            if (request.newSession() && !route.planJustMade) {
                 reset(request.sessionKey(), route);
             }
+            route.planJustMade = false;
             Tier tier = firstTier(request, route);
             final Set<Tier> saw = EnumSet.noneOf(Tier.class);
             String note = null;
@@ -263,7 +290,7 @@ public final class TieredAgent implements ModelAgent {
             if (tier == Tier.STRATEGIST && request.context().strategistFirst()) {
                 // a decision the controller sends straight to the strategist; if it cannot be reached, the reviewer decides
                 try {
-                    return askStrategist(request, route, saw, null);
+                    return askStrategist(request, route, saw, null, null);
                 } catch (RuntimeException e) {
                     Logger.warn("tiered agent: the strategist failed on a decision sent straight to it ({}); asking the reviewer", e.toString());
                     note = "The strategist could not be reached for this decision, so you decide it.";
@@ -277,6 +304,18 @@ public final class TieredAgent implements ModelAgent {
                 }
                 note = d.note();
                 tier = Tier.REVIEWER;
+            }
+            if (tier == Tier.REVIEWER && settings.planContinues && route.planned) {
+                // the strategist planned this turn in this conversation: it answers there, in the reviewer's place
+                try {
+                    final AgentChoice choice = askStrategist(request, route, saw, note, settings.strategistContinueEffort);
+                    stats.continued.incrementAndGet();
+                    return choice;
+                } catch (RuntimeException e) {
+                    Logger.warn("tiered agent: the strategist failed on a decision of its planned turn ({}); asking the reviewer", e.toString());
+                    final String unreachable = "The strategist could not be reached for this decision, so you decide it.";
+                    note = note == null || note.isBlank() ? unreachable : note + "\n" + unreachable;
+                }
             }
             if (tier == Tier.REVIEWER) {
                 final String text = pending(route, Tier.REVIEWER) + withNote(request.prompt(), note);
@@ -302,17 +341,21 @@ public final class TieredAgent implements ModelAgent {
                 }
                 tier = Tier.STRATEGIST;
             }
-            return askStrategist(request, route, saw, note);
+            return askStrategist(request, route, saw, note, null);
         }
     }
 
-    /** The strategist's answer; a failure is counted, logged and thrown. */
-    private AgentChoice askStrategist(AgentRequest request, Route route, Set<Tier> saw, String note) {
+    /**
+     * The strategist's answer; a failure is counted, logged and thrown.
+     *
+     * @param effort the effort of this answer when it is not the strategist's own: a decision of a turn it has planned
+     */
+    private AgentChoice askStrategist(AgentRequest request, Route route, Set<Tier> saw, String note, String effort) {
         final String text = pending(route, Tier.STRATEGIST) + withNote(request.prompt(), note);
         final ClaudeTier.Reply reply;
         final long strategistAt = System.currentTimeMillis();
         try {
-            reply = strategist.decide(request.sessionKey(), text, settings.timeout(Tier.STRATEGIST));
+            reply = strategist.decide(request.sessionKey(), text, settings.timeout(Tier.STRATEGIST), effort);
         } catch (RuntimeException e) {
             stats.failures.get(Tier.STRATEGIST).incrementAndGet();
             logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, strategistAt, null,
@@ -321,7 +364,8 @@ public final class TieredAgent implements ModelAgent {
         }
         count(Tier.STRATEGIST, strategist);
         logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, strategistAt, strategist.lastUsage(),
-                "outcome", "answered", "ids", reply.ids(), "reason", reply.reason(), "shown", text);
+                "outcome", effort == null ? "answered" : "answered in the conversation of its plan", "ids", reply.ids(),
+                "reason", reply.reason(), "effort", effort == null ? settings.strategistEffort : effort, "shown", text);
         route.unseen.get(Tier.STRATEGIST).setLength(0);
         saw.add(Tier.STRATEGIST);
         return finish(request, route, Tier.STRATEGIST, AgentChoice.of(reply.ids(), reply.reason()), saw);
@@ -418,6 +462,8 @@ public final class TieredAgent implements ModelAgent {
     private void reset(String sessionKey, Route route) {
         route.unseen.values().forEach(sb -> sb.setLength(0));
         route.lastTier = null;
+        route.planned = false;
+        route.planJustMade = false;
         reviewer.endSession(sessionKey);
         strategist.endSession(sessionKey);
     }
@@ -521,6 +567,9 @@ public final class TieredAgent implements ModelAgent {
         if (request.decision() == null) {
             return new PlanAnswer(plan(request), null);
         }
+        if (settings.planContinues && request.decision().sessionKey() != null) {
+            return planInConversation(request);
+        }
         final String prompt = planPrompt(request) + " Then answer the decision the situation ends with.";
         final String purpose = purposeOf(request);
         final com.google.gson.JsonObject out;
@@ -544,20 +593,63 @@ public final class TieredAgent implements ModelAgent {
     }
 
     /**
-     * The seat played the strategist's answer that came with a plan. The plan call keeps no conversation, so neither
-     * Claude tier has seen this decision: its prompt and what was chosen go ahead of each tier's next prompt.
+     * The plan as a turn of the strategist's conversation for the session of the decision it is made at: the
+     * instructions for the plan come with the prompt, and the request and the whole reply stay in the conversation, so
+     * that the later decisions of the session are answered with the plan's reasoning in view.
+     */
+    private PlanAnswer planInConversation(PlanRequest request) {
+        final String key = request.decision().sessionKey();
+        final Route route = routes.computeIfAbsent(key, k -> new Route());
+        synchronized (route) {
+            if (request.decision().newSession()) {
+                reset(key, route);
+            }
+            final String purpose = purposeOf(request);
+            final String text = pending(route, Tier.STRATEGIST) + "# A PLAN IS ASKED FOR\n\n" + planInstructions(request)
+                    + PLAN_DECIDES_RULES + "\n" + planPrompt(request) + " Then answer the decision the situation ends with.";
+            final ClaudeTier.Reply reply;
+            final long at = System.currentTimeMillis();
+            try {
+                reply = strategist.decide(key, text, settings.timeout(Tier.STRATEGIST));
+            } catch (RuntimeException e) {
+                stats.failures.get(Tier.STRATEGIST).incrementAndGet();
+                logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, null,
+                        "purpose", purpose, "outcome", "failed", "error", String.valueOf(e), "conversation", key);
+                throw e;
+            }
+            route.unseen.get(Tier.STRATEGIST).setLength(0);
+            route.planned = true;
+            route.planJustMade = true;
+            count(Tier.STRATEGIST, strategist);
+            logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, strategist.lastUsage(),
+                    "purpose", purpose, "shown", text, "plan", reply.plan(), "ids", reply.ids(), "reason", reply.reason(),
+                    "conversation", key);
+            stats.plans.incrementAndGet();
+            return new PlanAnswer(reply.plan(), AgentChoice.of(reply.ids(), reply.reason()));
+        }
+    }
+
+    /**
+     * The seat played the strategist's answer that came with a plan. A plan made as a call of its own keeps no
+     * conversation, so neither Claude tier has seen this decision: its prompt and what was chosen go ahead of each
+     * tier's next prompt. A plan made in the strategist's conversation is there with its answer already.
      */
     @Override
     public void noteDecided(AgentRequest request, AgentChoice choice) {
         final Route route = routes.computeIfAbsent(request.sessionKey(), k -> new Route());
         synchronized (route) {
-            if (request.newSession()) {
+            final boolean inConversation = route.planJustMade;
+            if (request.newSession() && !inConversation) {
                 reset(request.sessionKey(), route);
             }
+            route.planJustMade = false;
             route.lastTier = Tier.STRATEGIST;
             final String outcome = "[" + name(Tier.STRATEGIST) + " chose " + describe(request, choice.actionIds())
                     + " when it made the plan.]";
             for (Tier t : List.of(Tier.REVIEWER, Tier.STRATEGIST)) {
+                if (t == Tier.STRATEGIST && inConversation) {
+                    continue;
+                }
                 route.unseen.get(t).append(request.prompt()).append("\n\n").append(outcome).append("\n\n---\n\n");
             }
             stats.answered.get(Tier.STRATEGIST).incrementAndGet();

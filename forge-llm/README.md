@@ -210,6 +210,15 @@ decision and its options in view (`--response-plans off` turns these off). Every
 strategist answers that decision in the same call: its reply holds the plan, a reason and the chosen ids, the seat
 plays the choice without asking another model, and the two Claude tiers are told what was chosen so their conversations
 stay complete. An answer the game refuses goes to the usual models. `--plan-decides off` makes plans advice only.
+
+With `--plan-continues on` (off by default) a plan is not a call of its own: it is a turn of the strategist's
+conversation for that turn of the game, and for the rest of that turn the strategist takes the reviewer's place. What
+Jev is sure of it still answers; what it is unsure of, and an opponent's spell on the stack, go to the conversation that
+holds the plan, so the model answers with the reasoning behind its plan in front of it. Those answers run at a lower
+effort (`--continue-effort`, `low` by default), set by a message of its own so that the conversation stays cached; a
+second plan in the same turn runs at the strategist's own effort again. If the strategist cannot be reached, the
+reviewer decides. It needs plan-decides on and a model with per-message effort (Sonnet 5.5, Opus 5.5 or later), and it
+costs more: each such answer is a strategist call.
 Each is made from a
 self-contained view of the game: the decklist, what is left in the library, memory, recent events and the board.
 Both go into every later prompt and into the state Jev reads, and the reviewer is told to follow them unless the

@@ -401,6 +401,143 @@ public class TieredAgentTest {
         assertTrue(shown.indexOf("THE FIRST PROMPT") < shown.indexOf("THE SECOND PROMPT"), shown);
     }
 
+    private static final String TURN = "Alice-T5-own";
+
+    private static PlanRequest planAt(String session, boolean newSession) {
+        return new PlanRequest(PlanRequest.Kind.TURN, "Alice", 5, "THE SITUATION", "THE GAME PLAN",
+                new PlanRequest.Decision(JevDeciderTest.options(3, true), 1, 1, session, newSession));
+    }
+
+    /** A turn whose plan the strategist has made and answered its first decision with, plan-continues on. */
+    private TieredAgent agentInAPlannedTurn() {
+        settings.planContinues = true;
+        opusAnswers.add("{\"plan\":\"Land, then hold Force of Will.\",\"reason\":\"land first\",\"ids\":[1]}");
+        final TieredAgent agent = agent(true);
+        final forge.llm.agent.PlanAnswer answer = agent.planAndDecide(planAt(TURN, true));
+        agent.noteDecided(priority(TURN, true, "THE FIRST PROMPT", 0, false), answer.choice());
+        return agent;
+    }
+
+    private static JsonObject message(JsonObject body, int fromTheEnd) {
+        final JsonArray messages = body.getAsJsonArray("messages");
+        return messages.get(messages.size() - 1 - fromTheEnd).getAsJsonObject();
+    }
+
+    /**
+     * With plan-continues on, the plan is the first turn of the strategist's conversation for that session, and a later
+     * decision the fast model is unsure of goes to that conversation instead of the reviewer: same system prompt and
+     * answer format, the plan's request and reply in front, and a lower effort set by a message of its own, so that
+     * the strategist answers from the plan it already reasoned out.
+     */
+    @Test
+    public void aDecisionAfterThePlanContinuesTheStrategistsConversation() {
+        final TieredAgent agent = agentInAPlannedTurn();
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o2", 0.3)));
+        opusAnswers.add("{\"plan\":\"\",\"reason\":\"as planned\",\"ids\":[0]}");
+
+        final AgentChoice c = agent.decide(priority(TURN, false, "THE SECOND PROMPT", 0, false));
+
+        assertEquals(c.actionIds(), List.of(0));
+        assertEquals(c.reasoning(), "as planned");
+        assertEquals(anthropicBodies(HAIKU).size(), 0, "the reviewer is not asked in a planned turn");
+        final List<JsonObject> bodies = anthropicBodies(OPUS);
+        assertEquals(bodies.size(), 2);
+        final JsonObject plan = bodies.get(0);
+        final JsonObject next = bodies.get(1);
+        assertEquals(next.get("system"), plan.get("system"), "one system prompt for the whole conversation");
+        assertEquals(next.getAsJsonObject("output_config").get("format"), plan.getAsJsonObject("output_config").get("format"),
+                "and one answer format");
+        assertEquals(next.getAsJsonObject("output_config").get("effort").getAsString(), "xhigh", "the top-level effort stays");
+        final JsonArray messages = next.getAsJsonArray("messages");
+        assertEquals(messages.size(), 4, "the plan's request, its reply, the effort change, the new decision: " + messages);
+        assertEquals(messages.get(0), plan.getAsJsonArray("messages").get(0), "the plan's request is unchanged");
+        assertTrue(messages.get(0).toString().contains("THE SITUATION") && messages.get(0).toString().contains("Write the plan for turn 5"),
+                messages.get(0).toString());
+        assertEquals(messages.get(1).getAsJsonObject().get("role").getAsString(), "assistant");
+        assertTrue(messages.get(1).toString().contains("\"thinking\""), "the reply goes back with its thinking: " + messages.get(1));
+        final JsonObject effort = messages.get(2).getAsJsonObject();
+        assertEquals(effort.get("role").getAsString(), "system");
+        assertEquals(effort.getAsJsonObject("output_config").get("effort").getAsString(), "low");
+        final String shown = lastUserText(next);
+        assertTrue(shown.contains("THE SECOND PROMPT") && shown.contains("A fast model leaned towards"), shown);
+        assertFalse(shown.contains("THE FIRST PROMPT"), "the strategist answered the first decision in the plan's own turn: " + shown);
+        assertTrue(String.valueOf(anthropic.received.get(1).header("anthropic-beta")).contains("mid-conversation-output-config-2026-07-01"),
+                "the effort change needs its beta header: " + anthropic.received.get(1).header("anthropic-beta"));
+        assertEquals(agent.stats().answered.get(Tier.STRATEGIST).get(), 2);
+        assertEquals(agent.stats().continued.get(), 1);
+    }
+
+    /** The fast model still answers what it is sure of; the strategist is then told of it ahead of its next decision. */
+    @Test
+    public void aConfidentDeciderStillAnswersInAPlannedTurn() {
+        final TieredAgent agent = agentInAPlannedTurn();
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o2", 0.95)));
+        assertEquals(agent.decide(priority(TURN, false, "THE SECOND PROMPT", 0, false)).actionIds(), List.of(2));
+        assertEquals(anthropic.received.size(), 1, "no model but the fast one is asked");
+
+        opusAnswers.add("{\"plan\":\"\",\"reason\":\"keep the counter\",\"ids\":[0]}");
+        agent.decide(priority(TURN, false, "THE THIRD PROMPT", 0, true)); // an opponent's spell: no fast model
+        final String shown = lastUserText(anthropicBodies(OPUS).get(1));
+        assertTrue(shown.contains("THE SECOND PROMPT") && shown.contains("The fast model chose"), shown);
+        assertTrue(shown.indexOf("THE SECOND PROMPT") < shown.indexOf("THE THIRD PROMPT"), shown);
+        assertEquals(anthropicBodies(HAIKU).size(), 0);
+    }
+
+    /** If the strategist cannot be reached for a decision of its planned turn, the reviewer decides it. */
+    @Test
+    public void whenTheStrategistCannotContinueTheReviewerDecides() {
+        final TieredAgent agent = agentInAPlannedTurn();
+        haikuAnswers.add("{\"reason\":\"pass\",\"ids\":[0],\"escalate\":false}");
+        final AgentChoice c = agent.decide(priority(TURN, false, "THE SECOND PROMPT", 0, true));
+        assertEquals(c.actionIds(), List.of(0));
+        final String shown = lastUserText(anthropicBodies(HAIKU).get(0));
+        assertTrue(shown.contains("The strategist could not be reached"), shown);
+        assertTrue(shown.contains("THE FIRST PROMPT"), "the reviewer is shown the decision the plan answered: " + shown);
+    }
+
+    /** A session the strategist made no plan in is routed as before, also with plan-continues on. */
+    @Test
+    public void aSessionWithoutAPlanStillGoesToTheReviewer() {
+        settings.planContinues = true;
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o2", 0.3)));
+        haikuAnswers.add("{\"reason\":\"fine\",\"ids\":[2],\"escalate\":false}");
+        assertEquals(agent(true).decide(priority("Alice-T6-resp", true, "A PROMPT", 0, false)).actionIds(), List.of(2));
+        assertEquals(anthropicBodies(OPUS).size(), 0);
+    }
+
+    /** A second plan in the same session (the turn plan made again after the draw) is thought through at full effort. */
+    @Test
+    public void aSecondPlanInTheSameSessionIsMadeAtFullEffortAgain() {
+        final TieredAgent agent = agentInAPlannedTurn();
+        opusAnswers.add("{\"plan\":\"\",\"reason\":\"as planned\",\"ids\":[0]}");
+        agent.decide(priority(TURN, false, "THE SECOND PROMPT", 0, true));
+        opusAnswers.add("{\"plan\":\"Cast the card just drawn.\",\"reason\":\"it wins\",\"ids\":[2]}");
+
+        final forge.llm.agent.PlanAnswer again = agent.planAndDecide(planAt(TURN, false));
+
+        assertEquals(again.plan(), "Cast the card just drawn.");
+        assertEquals(again.choice().actionIds(), List.of(2));
+        final JsonObject body = anthropicBodies(OPUS).get(2);
+        assertEquals(body.getAsJsonArray("messages").size(), 7, "the whole conversation, two effort changes: " + body.getAsJsonArray("messages"));
+        assertEquals(message(body, 1).get("role").getAsString(), "system");
+        assertEquals(message(body, 1).getAsJsonObject("output_config").get("effort").getAsString(), "xhigh");
+        assertTrue(lastUserText(body).contains("Write the plan for turn 5"), lastUserText(body));
+    }
+
+    /** With plan-continues off, a plan made at a decision is a call of its own, as before. */
+    @Test
+    public void withPlanContinuesOffThePlanKeepsNoConversation() {
+        opusAnswers.add("{\"plan\":\"Land, then hold Force of Will.\",\"reason\":\"land first\",\"ids\":[1]}");
+        final TieredAgent agent = agent(true);
+        final forge.llm.agent.PlanAnswer answer = agent.planAndDecide(planAt(TURN, true));
+        agent.noteDecided(priority(TURN, true, "THE FIRST PROMPT", 0, false), answer.choice());
+        jevAnswers.add(FakeServer.Response.ok(jevChoice("o2", 0.3)));
+        haikuAnswers.add("{\"reason\":\"fine\",\"ids\":[2],\"escalate\":false}");
+        assertEquals(agent.decide(priority(TURN, false, "THE SECOND PROMPT", 0, false)).actionIds(), List.of(2));
+        assertEquals(anthropicBodies(OPUS).size(), 1, "the strategist is not asked again");
+        assertEquals(anthropicBodies(HAIKU).size(), 1);
+    }
+
     /** The plan for another player's turn comes from the strategist, with instructions of its own, and is logged as such. */
     @Test
     public void aResponsePlanIsWrittenByTheStrategistWithItsOwnInstructions() throws Exception {

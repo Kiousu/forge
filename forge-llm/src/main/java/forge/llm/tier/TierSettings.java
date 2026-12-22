@@ -52,6 +52,15 @@ public final class TierSettings {
     public long strategistMaxTokens = 64_000;
     /** Ask the API to retry a refused strategist request on another model (server-side fallback beta). */
     public boolean strategistFallbacks = true;
+    /**
+     * Keep the strategist's plan as the start of its conversation for that turn, and put the later decisions of the
+     * turn that the fast model is unsure of to that conversation instead of the reviewer. The strategist then answers
+     * with the reasoning behind its plan in front of it. Needs a model with per-message effort (Sonnet 5.5, Opus 5.5
+     * and later).
+     */
+    public boolean planContinues;
+    /** The effort of those later decisions: the plan is thought through already. */
+    public String strategistContinueEffort = "low";
     public String reviewerModel = "claude-haiku-5-5";
     public String reviewerEffort = "low";
     public long reviewerMaxTokens = 4_000;

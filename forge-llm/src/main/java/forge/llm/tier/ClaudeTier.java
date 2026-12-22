@@ -16,6 +16,8 @@ import com.anthropic.models.beta.messages.BetaMessage;
 import com.anthropic.models.beta.messages.BetaMessageParam;
 import com.anthropic.models.beta.messages.BetaOutputConfig;
 import com.anthropic.models.beta.messages.BetaStopReason;
+import com.anthropic.models.beta.messages.BetaSystemMessageOutputConfig;
+import com.anthropic.models.beta.messages.BetaSystemMessageParam;
 import com.anthropic.models.beta.messages.BetaTextBlock;
 import com.anthropic.models.beta.messages.BetaTextBlockParam;
 import com.anthropic.models.beta.messages.MessageCreateParams;
@@ -31,8 +33,16 @@ import com.google.gson.JsonParser;
  */
 public final class ClaudeTier {
 
-    /** The model's answer to one decision. */
-    public record Reply(List<Integer> ids, boolean escalate, String reason) { }
+    /**
+     * The model's answer to one decision.
+     *
+     * @param plan the plan that came with the answer, for a tier that answers in the plan format; else empty
+     */
+    public record Reply(List<Integer> ids, boolean escalate, String reason, String plan) {
+        public Reply(List<Integer> ids, boolean escalate, String reason) {
+            this(ids, escalate, reason, "");
+        }
+    }
 
     /** Token use of one call. */
     public record Usage(long input, long output, long cacheRead, long cacheWrite) { }
@@ -64,6 +74,10 @@ public final class ClaudeTier {
     private final AnthropicClient client;
     private final String model;
     private final BetaOutputConfig.Effort effort;
+    private final String effortName;
+    private final boolean planFormat;
+    /** The effort a session was last changed to by a message of its own; a session without one runs at the tier's. */
+    private final Map<String, String> sessionEffort = new ConcurrentHashMap<>();
     private final long maxTokens;
     private final boolean fallbacks;
     private final boolean canEscalate;
@@ -73,9 +87,20 @@ public final class ClaudeTier {
 
     public ClaudeTier(AnthropicClient client, String model, String effort, long maxTokens, boolean fallbacks,
                       boolean canEscalate, String systemPrompt) {
+        this(client, model, effort, maxTokens, fallbacks, canEscalate, systemPrompt, false);
+    }
+
+    /**
+     * @param planFormat every answer of a session is a JSON object with "plan", "reason" and "ids": for a tier whose
+     *                   plans are turns of its conversations, which must keep one answer format from start to end
+     */
+    public ClaudeTier(AnthropicClient client, String model, String effort, long maxTokens, boolean fallbacks,
+                      boolean canEscalate, String systemPrompt, boolean planFormat) {
         this.client = client;
         this.model = model;
         this.effort = BetaOutputConfig.Effort.of(effort);
+        this.effortName = effort;
+        this.planFormat = planFormat;
         this.maxTokens = maxTokens;
         this.fallbacks = fallbacks;
         this.canEscalate = canEscalate;
@@ -95,22 +120,52 @@ public final class ClaudeTier {
      * model answered it, so a failed call can be retried with the same text.
      */
     public Reply decide(String sessionKey, String text, Duration timeout) {
+        return decide(sessionKey, text, timeout, null);
+    }
+
+    /**
+     * As {@link #decide(String, String, Duration)}, answered at effort {@code turnEffort} (null: the tier's own). An
+     * effort other than the one the session is running at is set by a message of its own in front of the turn: the
+     * request's own effort never changes, so what the session has sent so far stays cached.
+     */
+    public Reply decide(String sessionKey, String text, Duration timeout, String turnEffort) {
         final List<BetaMessageParam> history = sessions.computeIfAbsent(sessionKey, k -> new ArrayList<>());
         synchronized (history) {
+            final String wanted = turnEffort == null || turnEffort.isBlank() ? effortName : turnEffort;
+            final boolean change = !wanted.equals(sessionEffort.getOrDefault(sessionKey, effortName));
             final List<BetaMessageParam> messages = new ArrayList<>(history);
+            final BetaMessageParam effortChange = change ? effortMessage(wanted) : null;
+            if (change) {
+                messages.add(effortChange);
+            }
             messages.add(BetaMessageParam.ofUser(text));
             final MessageCreateParams.Builder params = base(systemPrompt)
                     .messages(messages)
                     .outputConfig(BetaOutputConfig.builder()
                             .effort(effort)
-                            .format(BetaJsonOutputFormat.builder().schema(answerSchema(canEscalate)).build())
+                            .format(BetaJsonOutputFormat.builder().schema(planFormat ? planAnswerSchema() : answerSchema(canEscalate)).build())
                             .build());
+            if (change || sessionEffort.containsKey(sessionKey)) {
+                params.addBeta(AnthropicBeta.MID_CONVERSATION_OUTPUT_CONFIG_2026_07_01);
+            }
             final BetaMessage response = send(params, timeout);
             final Reply reply = parse(text(response));
+            if (change) {
+                history.add(effortChange);
+                sessionEffort.put(sessionKey, wanted);
+            }
             history.add(BetaMessageParam.ofUser(text));
             history.add(response.toParam());
             return reply;
         }
+    }
+
+    /** A message that only sets the effort of the turns after it. */
+    private static BetaMessageParam effortMessage(String effort) {
+        return BetaMessageParam.ofSystem(BetaSystemMessageParam.builder()
+                .contentOfBlocks(List.of())
+                .outputConfig(BetaSystemMessageOutputConfig.builder().effort(BetaSystemMessageOutputConfig.Effort.of(effort)).build())
+                .build());
     }
 
     /** A one-off request with no conversation and a plain-text answer. */
@@ -141,6 +196,7 @@ public final class ClaudeTier {
 
     public void endSession(String sessionKey) {
         sessions.remove(sessionKey);
+        sessionEffort.remove(sessionKey);
     }
 
     /** Messages held for a session, for tests and diagnostics. */
@@ -199,7 +255,8 @@ public final class ClaudeTier {
         }
         final boolean escalate = o.has("escalate") && o.get("escalate").isJsonPrimitive() && o.get("escalate").getAsBoolean();
         final String reason = o.has("reason") && o.get("reason").isJsonPrimitive() ? o.get("reason").getAsString() : "";
-        return new Reply(ids, escalate, reason);
+        final String plan = o.has("plan") && o.get("plan").isJsonPrimitive() ? o.get("plan").getAsString().trim() : "";
+        return new Reply(ids, escalate, reason, plan);
     }
 
     /**

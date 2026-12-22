@@ -1982,7 +1982,7 @@ public class PlayerControllerLlm extends AnsweringController {
         final boolean ownTurn = ph.isPlayerTurn(player);
         final String sessionKey = player.getName() + "-T" + ph.getTurn() + (ownTurn ? "-own" : "-resp");
         SessionState session = ctx.session(sessionKey);
-        final String newPlanNotice = makePlans(ph, ownTurn, kind, set, headline, minPicks, maxPicks);
+        final String newPlanNotice = makePlans(ph, ownTurn, kind, set, headline, minPicks, maxPicks, session);
         AgentChoice planned = ctx.takePlannedChoice(); // the strategist's answer to this decision, if a plan was just made with one
 
         boolean compact = false;
@@ -2230,7 +2230,7 @@ public class PlayerControllerLlm extends AnsweringController {
      *         prompt carries the plans itself), or an empty string
      */
     private String makePlans(PhaseHandler ph, boolean ownTurn, DecisionKind kind, ActionSet set, String headline,
-                             int minPicks, int maxPicks) {
+                             int minPicks, int maxPicks, SessionState session) {
         if (!cfg.plans) {
             return "";
         }
@@ -2242,7 +2242,8 @@ public class PlayerControllerLlm extends AnsweringController {
         final boolean responsePlanDue = !ownTurn && phase != null && cfg.responsePlans && kind == DecisionKind.PRIORITY
                 && set.actions().stream().anyMatch(a -> a.type() != GameAction.Type.PASS) && ctx.needsResponsePlan(turn);
         // the strategist answers the decision a plan is made at; of two plans made at one decision, the later one does
-        final PlanRequest.Decision decision = cfg.planDecides ? new PlanRequest.Decision(set.actions(), minPicks, maxPicks) : null;
+        final PlanRequest.Decision decision = cfg.planDecides
+                ? new PlanRequest.Decision(set.actions(), minPicks, maxPicks, session.key(), session.isNew()) : null;
         if (ctx.needsGamePlan() && (turn > 0 || !player.getCardsIn(ZoneType.Hand).isEmpty())) {
             final boolean last = !turnPlanDue && !responsePlanDue;
             final String plan = ctx.makeGamePlan(turn, last ? prompts.snapshot(player, kind, set, ctx.memory(), headline)

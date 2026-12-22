@@ -15,8 +15,18 @@ package forge.llm.agent;
 public record PlanRequest(Kind kind, String playerName, int turn, String situation, String priorPlan, Decision decision) {
     public enum Kind { GAME, TURN, RESPONSE }
 
-    /** A decision as an agent needs it to answer: the options, and how many ids the answer may hold. */
-    public record Decision(java.util.List<forge.llm.action.GameAction> options, int minPicks, int maxPicks) {
+    /**
+     * A decision as an agent needs it to answer: the options, and how many ids the answer may hold.
+     *
+     * @param sessionKey the session the decision belongs to, for an agent that keeps the plan in that session's
+     *                   conversation; null if not known
+     * @param newSession true if the decision is the first of that session
+     */
+    public record Decision(java.util.List<forge.llm.action.GameAction> options, int minPicks, int maxPicks,
+                           String sessionKey, boolean newSession) {
+        public Decision(java.util.List<forge.llm.action.GameAction> options, int minPicks, int maxPicks) {
+            this(options, minPicks, maxPicks, null, false);
+        }
     }
 
     /** A plan asked for on its own. */

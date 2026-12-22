@@ -40,6 +40,9 @@ import forge.llm.tier.TieredAgent;
  *          --strategist-x-from N (a value for X that could be N or more is chosen by the strategist alone; default 5, 0 = never)
  *          --plans on|off   --response-plans on|off (a strategist plan in another player's turn, at the seat's first response decision)
  *          --plan-decides on|off (the strategist answers the decision a plan is made at, in the same call)
+ *          --plan-continues on|off (off by default: the plan starts the strategist's conversation for the turn, and
+ *                                  it answers what the fast model is unsure of there, in the reviewer's place)
+ *          --continue-effort E     (the effort of those answers; low by default)
  *          Keys: ANTHROPIC_API_KEY, and JEV_API_KEY or TYPESAFE_API_KEY, from the environment.
  * </pre>
  */
@@ -196,6 +199,10 @@ public final class RunOptions {
         s.waitForModel = opts.containsKey("wait-for-model") && !"false".equalsIgnoreCase(opts.get("wait-for-model"));
         s.strategistModel = get("strategist-model", s.strategistModel);
         s.strategistEffort = get("strategist-effort", s.strategistEffort);
+        if (opts.containsKey("plan-continues")) {
+            s.planContinues = isOn(opts.get("plan-continues"));
+        }
+        s.strategistContinueEffort = get("continue-effort", s.strategistContinueEffort);
         s.reviewerModel = get("reviewer-model", s.reviewerModel);
         s.reviewerEffort = get("reviewer-effort", s.reviewerEffort);
         if (opts.containsKey("first-tier")) {

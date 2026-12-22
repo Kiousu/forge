@@ -28,6 +28,8 @@ public final class TierStats {
     /** Dollars the decider's provider reported (OpenRouter does), in millionths; 0 if none reported. */
     public final AtomicLong reportedDeciderMicroUsd = new AtomicLong();
     public final AtomicLong plans = new AtomicLong();
+    /** Decisions the strategist answered in the conversation of its plan, in the reviewer's place. */
+    public final AtomicLong continued = new AtomicLong();
 
     /**
      * Estimated dollars spent, from the token counts and {@link Pricing}; NaN if a tier that was used runs a model
@@ -83,7 +85,7 @@ public final class TierStats {
         sb.append("low confidence ").append(lowConfidence).append(", unexpressible ").append(unexpressible)
                 .append(", escalations ").append(escalations).append(", retries ").append(retries)
                 .append(", stack responses ").append(stackResponses).append(", summaries ").append(summaries)
-                .append(", plans ").append(plans);
+                .append(", plans ").append(plans).append(", continued by the strategist ").append(continued);
         return sb.toString();
     }
 }

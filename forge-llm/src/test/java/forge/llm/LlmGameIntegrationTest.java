@@ -1327,6 +1327,8 @@ public class LlmGameIntegrationTest {
         assertTrue(agent.decided.isEmpty(), "no other model is asked about that decision");
         assertEquals(agent.noted.size(), 1, "and the agent is told what was decided");
         assertTrue(agent.noted.get(0).prompt().contains("THE PLAN"), "with the prompt the decision would have had");
+        assertEquals(response.decision().sessionKey(), agent.noted.get(0).sessionKey(), "the plan is asked for in the decision's session");
+        assertEquals(response.decision().newSession(), agent.noted.get(0).newSession());
     }
 
     /** An answer that comes with a plan and breaks the rules is refused like any other, and the usual models are asked. */
