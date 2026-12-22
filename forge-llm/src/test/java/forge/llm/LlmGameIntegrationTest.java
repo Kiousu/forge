@@ -1506,6 +1506,38 @@ public class LlmGameIntegrationTest {
                 "the keep-or-mulligan question comes after the bottom cards, as the prompt says");
     }
 
+    /**
+     * What is decided before the first turn (a companion, who plays first, a mulligan, the cards to put back) is decided
+     * once and shapes the whole game, so it is marked for the strategist. In a real game the reviewer turned down a
+     * companion the deck qualified for, having misread the deck's mana values.
+     */
+    @Test
+    public void decisionsBeforeTheFirstTurnAreMarkedForTheStrategist() {
+        final AuditingAgent inner = new AuditingAgent();
+        final List<AgentRequest> seen = new ArrayList<>();
+        final DecisionAgent recording = new DecisionAgent() {
+            @Override
+            public AgentChoice decide(AgentRequest request) {
+                seen.add(request);
+                return inner.decide(request);
+            }
+
+            @Override
+            public String summarize(SummaryRequest request) {
+                return inner.summarize(request);
+            }
+        };
+        play(recording, testConfig(), DECK_PAIRS[0], 5);
+
+        final List<AgentRequest> before = seen.stream().filter(r -> r.context().turn() == 0).toList();
+        final List<AgentRequest> after = seen.stream().filter(r -> r.context().turn() > 0).toList();
+        assertFalse(before.isEmpty(), "the seat is asked something before the first turn");
+        assertTrue(before.stream().allMatch(r -> r.context().strategistFirst()),
+                "every decision before the first turn goes to the strategist: " + before.stream().map(r -> r.context().headline()).toList());
+        assertFalse(after.isEmpty());
+        assertTrue(after.stream().noneMatch(r -> r.context().strategistFirst()), "and the turns themselves are routed as before");
+    }
+
     /** An agent that answers a mana payment with the sources named, in that order, and anything else with its first option. */
     private static DecisionAgent payingWith(List<AgentRequest> manaQuestions, String... sourcesInOrder) {
         return new DecisionAgent() {

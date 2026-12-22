@@ -21,6 +21,7 @@ import forge.card.mana.ManaCostShard;
 import forge.deck.Deck;
 import forge.deck.DeckSection;
 import forge.game.Game;
+import forge.game.GameStage;
 import forge.game.GameActionUtil;
 import forge.game.GameEntity;
 import forge.game.GameObject;
@@ -2274,8 +2275,11 @@ public class PlayerControllerLlm extends AnsweringController {
         final boolean opponentOnStack = !game.getStack().isEmpty()
                 && !player.equals(game.getStack().peekAbility().getActivatingPlayer());
         final boolean main = ownTurn && ph.getPhase() != null && ph.getPhase().isMain();
+        // what is decided before the first turn (a companion, who plays first, a mulligan, the cards to put back) is
+        // decided once and shapes the whole game: it goes to the strategist
+        final boolean beforeTheFirstTurn = game.getAge() == GameStage.BeforeMulligan || game.getAge() == GameStage.Mulligan;
         return new DecisionContext(0, ph.getTurn(), ownTurn, main, opponentOnStack, headline,
-                () -> prompts.snapshot(player, kind, set, ctx.memory(), headline), strategistFirst);
+                () -> prompts.snapshot(player, kind, set, ctx.memory(), headline), strategistFirst || beforeTheFirstTurn);
     }
 
     @Override
