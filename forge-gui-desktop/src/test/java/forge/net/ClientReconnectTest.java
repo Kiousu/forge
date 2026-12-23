@@ -6,10 +6,12 @@ import forge.gamemodes.net.ChatMessage;
 import forge.gamemodes.net.client.ClientGameLobby;
 import forge.gamemodes.net.client.FGameClient;
 import forge.gamemodes.net.client.FGameClient.ReconnectState;
+import forge.gamemodes.net.event.UpdateLobbyPlayerEvent;
 import forge.gamemodes.net.server.FServerManager;
 import forge.gamemodes.net.server.HostingServer;
 import forge.gamemodes.net.server.ServerGameLobby;
 import forge.interfaces.ILobbyListener;
+import forge.interfaces.IUpdateable;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -32,9 +34,12 @@ public class ClientReconnectTest {
         final CountDownLatch seated = new CountDownLatch(1);
         final CountDownLatch closed = new CountDownLatch(1);
         private final ClientGameLobby clientLobby = new ClientGameLobby();
+        /** The name the host last sent for this client's own seat. */
+        volatile String ownName;
 
         @Override public void update(final GameLobbyData state, final int slot) {
             if (slot >= 0) {
+                ownName = state.getSlotName(slot);
                 seated.countDown();
             }
         }
@@ -52,10 +57,21 @@ public class ClientReconnectTest {
         TestUtils.ensureFModelInitialized();
         port = PortAllocator.allocatePort();
         server = FServerManager.getInstance();
+        startLobby();
+    }
+
+    private void startLobby() {
         server.startServer(port);
         lobby = new ServerGameLobby();
         server.setLobby(lobby);
         server.setLobbyListener(new Listener());
+        // As a hosting screen does: every change to the lobby goes out to the clients
+        lobby.setListener(new IUpdateable() {
+            @Override public void update(final boolean fullUpdate) {
+                server.updateLobbyState();
+            }
+            @Override public void update(final int slot, final LobbySlotType type) { }
+        });
     }
 
     @AfterMethod(alwaysRun = true)
@@ -111,5 +127,22 @@ public class ClientReconnectTest {
         // The server frees the seat only after the client's side of the connection has closed
         await(() -> lobby.getSlot(1).getType() == LobbySlotType.OPEN, "the server never freed the seat");
         Assert.assertEquals(clients.get(0).getReconnectState(), ReconnectState.CONNECTED);
+    }
+
+    // Fails if a client that renamed itself in the lobby logs back in under the name it first connected with:
+    // the host holds a dropped player's seat under the new name, and turns the old one away
+    @Test(timeOut = 60_000)
+    public void aRenamedClientLogsBackInUnderTheNameTheHostHasForIt() throws Exception {
+        final Listener renamed = join("Human");
+        Assert.assertTrue(renamed.seated.await(10, TimeUnit.SECONDS), "the client was never seated");
+        clients.get(0).send(UpdateLobbyPlayerEvent.nameUpdate("Kiritsu"));
+        await(() -> "Kiritsu".equals(renamed.ownName), "the host never told the client its new name");
+
+        server.stopServer();
+        await(() -> clients.get(0).getReconnectState() == ReconnectState.RECONNECTING, "the client did not try to reconnect");
+        startLobby();
+
+        await(() -> lobby.getSlot(1).getType() == LobbySlotType.REMOTE, "the client never logged back in");
+        Assert.assertEquals(lobby.getSlot(1).getName(), "Kiritsu", "the name the client logged back in under");
     }
 }

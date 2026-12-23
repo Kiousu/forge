@@ -424,6 +424,18 @@ public class VPlayerPanel extends FContainer {
             tab.reset();
     }
 
+    /** Draws every zone again from the game's state. A game joined part-way holds cards that no event will announce. */
+    public void refreshAllZones() {
+        for (final ZoneType zoneType : new ArrayList<>(zoneTabs.keySet())) {
+            updateZone(zoneType);
+        }
+        for (final ZoneType zoneType : EXTRA_ZONES) {
+            updateZone(zoneType);
+        }
+        updateZone(ZoneType.Command);
+        updateZone(ZoneType.Battlefield);
+    }
+
     public void setSelectedZone(ZoneType zoneType) {
         if (zoneTabs.containsKey(zoneType))
             setSelectedTab(zoneTabs.get(zoneType));

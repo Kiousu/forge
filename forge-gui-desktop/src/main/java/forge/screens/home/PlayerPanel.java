@@ -336,7 +336,7 @@ public class PlayerPanel extends FPanel {
             if (source instanceof FTextField) { // the text box
                 final FTextField nField = (FTextField)source;
                 final String newName = nField.getText().trim();
-                if (index == 0 && !StringUtils.isBlank(newName)
+                if (lobby.getLobby().isOwnSeat(index) && !StringUtils.isBlank(newName)
                         && StringUtils.isAlphanumericSpace(newName) && prefs.getPref(FPref.PLAYER_NAME) != newName) {
                     prefs.setPref(FPref.PLAYER_NAME, newName);
                     prefs.save();
@@ -711,7 +711,7 @@ public class PlayerPanel extends FPanel {
             }
             txtPlayerName.setText(newName);
 
-            if (index == 0) {
+            if (lobby.getLobby().isOwnSeat(index)) {
                 prefs.setPref(FPref.PLAYER_NAME, newName);
                 prefs.save();
             }

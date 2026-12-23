@@ -261,6 +261,14 @@ public abstract class GameLobby implements IHasGameType {
         return hostedMatch.getGameView();
     }
 
+    /**
+     * Whether a seat is the one the player at this screen sits in. Its name is the name Forge remembers for the player.
+     */
+    public boolean isOwnSeat(final int index) {
+        // The first seat of a lobby this screen runs; in someone else's lobby, the one seat this screen may edit
+        return hasControl() ? index == 0 : mayEdit(index);
+    }
+
     public abstract boolean hasControl();
     public abstract boolean mayEdit(int index);
     public abstract boolean mayControl(int index);
@@ -863,6 +871,11 @@ public abstract class GameLobby implements IHasGameType {
         }
 
         public GameLobbyData() {
+        }
+
+        /** The name of the player in a seat, or null when there is no such seat. */
+        public String getSlotName(final int index) {
+            return index >= 0 && index < slots.size() ? slots.get(index).getName() : null;
         }
 
         public NetworkEventView getEventView() {

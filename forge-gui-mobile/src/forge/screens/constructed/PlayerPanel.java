@@ -620,11 +620,14 @@ public class PlayerPanel extends FContainer {
             if (source instanceof FTextField) { // the text box
                 FTextField nField = (FTextField)source;
                 String newName = nField.getText().trim();
-                if (index == 0 && !StringUtils.isBlank(newName)
+                if (screen.getLobby().isOwnSeat(index) && !StringUtils.isBlank(newName)
                         && StringUtils.isAlphanumericSpace(newName) && prefs.getPref(FPref.PLAYER_NAME) != newName) {
                     prefs.setPref(FPref.PLAYER_NAME, newName);
                     prefs.save();
-                    screen.getLobby().applyToSlot(index, UpdateLobbyPlayerEvent.nameUpdate(newName));
+                    // in someone else's game the host renames the seat once it is told
+                    if (screen.getLobby().hasControl()) {
+                        screen.getLobby().applyToSlot(index, UpdateLobbyPlayerEvent.nameUpdate(newName));
+                    }
                     if (allowNetworking) {
                         screen.firePlayerChangeListener(index);
                     }
@@ -1090,10 +1093,13 @@ public class PlayerPanel extends FContainer {
 
             txtPlayerName.setText(newName);
 
-            if (index == 0) {
+            if (screen.getLobby().isOwnSeat(index)) {
                 prefs.setPref(FPref.PLAYER_NAME, newName);
                 prefs.save();
-                screen.getLobby().applyToSlot(index, UpdateLobbyPlayerEvent.nameUpdate(newName));
+                // in someone else's game the host renames the seat once it is told
+                if (screen.getLobby().hasControl()) {
+                    screen.getLobby().applyToSlot(index, UpdateLobbyPlayerEvent.nameUpdate(newName));
+                }
             }
             if (allowNetworking) {
                 screen.firePlayerChangeListener(index);

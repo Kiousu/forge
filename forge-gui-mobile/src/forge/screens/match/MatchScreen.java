@@ -1280,6 +1280,13 @@ public class MatchScreen extends FScreen {
         }
     }
 
+    /** Draws every player's zones again from the game's state. */
+    public void refreshAllZones() {
+        for (VPlayerPanel playerPanel : getPlayerPanels().values()) {
+            playerPanel.refreshAllZones();
+        }
+    }
+
     public void forceRevalidate() {
         for (VPlayerPanel playerPanel : getPlayerPanels().values()) {
             playerPanel.revalidate(true);

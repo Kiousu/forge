@@ -1,5 +1,6 @@
 package forge.screens.settings;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.utils.Align;
 import com.google.common.collect.Lists;
 import forge.Forge;
@@ -11,6 +12,7 @@ import forge.ai.AiProfileUtil;
 import forge.assets.*;
 import forge.game.GameLogEntryType;
 import forge.game.GameLogVerbosity;
+import forge.gui.FThreads;
 import forge.gui.GuiBase;
 import forge.gui.download.CdnUuidCache;
 import forge.localinstance.properties.ForgeConstants;
@@ -19,6 +21,7 @@ import forge.localinstance.properties.ForgePreferences;
 import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.localinstance.properties.IPreferences;
 import forge.model.FModel;
+import forge.player.GamePlayerUtil;
 import forge.screens.FScreen;
 import forge.screens.TabPageScreen;
 import forge.screens.TabPageScreen.TabPage;
@@ -200,6 +203,7 @@ public class SettingsPage extends TabPage<SettingsScreen> {
                     Forge.selector = FModel.getPreferences().getPref(FPref.UI_SELECTOR_MODE);
                 }
             }, 0);
+        lstSettings.addItem(new PlayerNameSetting(), 0);
         lstSettings.addItem(new BooleanSetting(FPref.USE_SENTRY,
             Forge.getLocalizer().getMessage("lblAutomaticBugReports"),
             Forge.getLocalizer().getMessage("nlAutomaticBugReports")), 0);
@@ -968,6 +972,28 @@ public class SettingsPage extends TabPage<SettingsScreen> {
         public abstract void select();
         public abstract void drawPrefValue(Graphics g, FSkinFont font, FSkinColor color, float x, float y, float width, float height);
         public boolean isEnabled() { return true; }
+    }
+
+    /** The name Forge calls the player, which is also the name a network game is joined under. */
+    private class PlayerNameSetting extends Setting {
+        public PlayerNameSetting() {
+            super(FPref.PLAYER_NAME, Forge.getLocalizer().getMessage("lblPlayerName") + ":",
+                    Forge.getLocalizer().getMessage("nlPlayerName"));
+        }
+
+        @Override
+        public void select() {
+            // the dialog waits for its answer, which the drawing thread must not do
+            FThreads.invokeInBackgroundThread(() -> {
+                GamePlayerUtil.setPlayerName();
+                Gdx.graphics.requestRendering();
+            });
+        }
+
+        @Override
+        public void drawPrefValue(Graphics g, FSkinFont font, FSkinColor color, float x, float y, float w, float h) {
+            g.drawText(FModel.getPreferences().getPref(FPref.PLAYER_NAME), font, color, x, y, w, h, false, Align.right, false);
+        }
     }
 
     private class BooleanSetting extends Setting {

@@ -26,6 +26,7 @@ import io.netty.handler.logging.LoggingHandler;
 import io.netty.handler.timeout.IdleState;
 import io.netty.handler.timeout.IdleStateEvent;
 import io.netty.handler.timeout.IdleStateHandler;
+import org.apache.commons.lang3.StringUtils;
 
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -64,7 +65,9 @@ public class FGameClient implements IToServer, IHasForgeLog {
     private final IGuiGame clientGui;
     private final SocketAddress address;
     private final WebSocketTunnel tunnel;
-    private final String username;
+    // The name this client logs in under. The host parks a dropped player's seat under the name it has for that
+    // seat, so this follows a rename made in the lobby
+    private volatile String username;
     private final List<ILobbyListener> lobbyListeners = Lists.newArrayList();
     private IDraftEventHandler draftHandler;
     private final ReplyPool replies = new ReplyPool();
@@ -531,6 +534,10 @@ public class FGameClient implements IToServer, IHasForgeLog {
                 }
                 if (event.getSlot() >= 0) {
                     seated = true;
+                    final String nameOnHost = event.getState().getSlotName(event.getSlot());
+                    if (!StringUtils.isBlank(nameOnHost)) {
+                        username = nameOnHost;
+                    }
                 }
                 for (final ILobbyListener listener : lobbyListeners) {
                     listener.update(event.getState(), event.getSlot());

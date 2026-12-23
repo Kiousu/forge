@@ -103,6 +103,8 @@ public class MatchController extends NetworkGuiGame {
 
     private static HostedMatch hostedMatch;
     private static MatchScreen view;
+    // the game the match screen was last opened for, to tell a rejoin from a new game
+    private int shownGameId = -1;
     private static GameState phaseGameState;
     private static boolean introShowing;      // EDT only
 
@@ -254,10 +256,16 @@ public class MatchController extends NetworkGuiGame {
                     playerPanel.setBottomPlayer(true);
             }
         }
+        // After a dropped connection the host sends the game that is already on screen again
+        final boolean rejoin = view != null && Forge.getCurrentScreen() == view && getGameView().getId() == shownGameId;
+        shownGameId = getGameView().getId();
         view = new MatchScreen(playerPanels);
         DiceOverlay.getInstance().attach(getGameView().getGame()); // mobile-only dice animations
-        if(GuiBase.isNetPlay(this))
+        if(GuiBase.isNetPlay(this)) {
             view.resetFields();
+            // A game joined part-way already holds cards in its zones, and no event will announce them
+            view.refreshAllZones();
+        }
         selectionZonesBackup = null;
         revealedCards.clear();
         setSelection(Selection.NONE);  //fix uncleared selection
@@ -282,7 +290,8 @@ public class MatchController extends NetworkGuiGame {
         actuateMatchPreferences();
         //reset daytime every match
         updateDayTime(null);
-        Forge.openScreen(view);
+        // A rejoin takes the place of the screen it replaces: stacked on top, the old one would be left behind when the game ends
+        Forge.openScreen(view, rejoin);
     }
 
     public void showPromptMessageNoCancel(final PlayerView player, final String message) {
