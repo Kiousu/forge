@@ -88,14 +88,17 @@ public final class CommanderSummary {
         final Game game = me.getGame();
         final int opponents = me.getOpponents().size();
         final boolean oathbreaker = game.getRules().hasAppliedVariant(GameType.Oathbreaker);
-        return "Commander rules: you may cast your commander from the command zone (each earlier cast adds {2}); if it "
-                + "would change zone you may return it to the command zone; "
+        // Tiny Leaders gives the choice for the graveyard and exile alone: a leader put into its hand or library stays there
+        final String back = game.getRules().hasAppliedVariant(GameType.TinyLeaders)
+                ? "if it would go to the graveyard or exile you may put it into the command zone instead (not from your hand or library); "
+                : "if it would go to your hand, library, graveyard or exile you may put it into the command zone instead; ";
+        return "Commander rules: you may cast your commander from the command zone (each earlier cast adds {2}); " + back
                 + (countsCommanderDamage(game)
                 ? "a player who has taken " + LETHAL_COMMANDER_DAMAGE + " combat damage from a single commander loses. "
                 : "this format has no commander damage rule: damage from a commander is ordinary damage. ")
                 + (oathbreaker ? "Your commander is your Oathbreaker, a planeswalker, and with it comes a signature spell: you may cast "
                   + "the signature spell from the command zone only while your Oathbreaker is on the battlefield under your control, "
-                  + "and it has its own {2} for each earlier cast. " : "")
+                  + "it has its own {2} for each earlier cast, and it always goes back to the command zone. " : "")
                 + (opponents > 1
                 ? "There are " + opponents + " opponents: choose which one each attacker attacks, watch every opponent's "
                   + "board" + (countsCommanderDamage(game) ? " and commander damage" : "") + ", and remember anyone can become the threat."

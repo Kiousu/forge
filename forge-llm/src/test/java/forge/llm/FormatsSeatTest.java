@@ -333,6 +333,20 @@ public class FormatsSeatTest {
         }
     }
 
+    /**
+     * Where a commander may go back to the command zone from differs by format, as Forge plays them: Tiny Leaders
+     * covers the graveyard and exile only, so a leader put into its owner's hand or library stays there.
+     */
+    @Test
+    public void theRuleForReturningACommanderIsTheFormatsOwn() {
+        for (String name : List.of("commander", "brawl", "duel-commander", "oathbreaker")) {
+            assertTrue(played(name).firstPrompt("P1").contains("would go to your hand, library, graveyard or exile"), name);
+        }
+        final String tiny = played("tiny-leaders").firstPrompt("P1");
+        assertTrue(tiny.contains("would go to the graveyard or exile"), tiny.substring(0, 700));
+        assertTrue(tiny.contains("not from your hand or library"), tiny.substring(0, 700));
+    }
+
     @Test
     public void aDuelCommanderSeatSeesItsCommander() {
         final String first = played("duel-commander").firstPrompt("P1");
