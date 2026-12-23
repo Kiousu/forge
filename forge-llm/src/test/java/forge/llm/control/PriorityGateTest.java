@@ -52,6 +52,8 @@ public class PriorityGateTest {
         assertTrue(consult(false, PhaseType.MAIN1, false, false, 0), "opponent spell on the stack");
         assertFalse(consult(false, PhaseType.MAIN1, true, false, 0), "opponent main phase, empty stack");
         assertFalse(consult(false, PhaseType.UPKEEP, true, false, 0));
+        assertTrue(consult(false, PhaseType.COMBAT_BEGIN, true, false, 0),
+                "the last moment to act on a creature before it is declared as an attacker");
         assertTrue(consult(false, PhaseType.COMBAT_DECLARE_ATTACKERS, true, false, 0));
         assertTrue(consult(false, PhaseType.COMBAT_DECLARE_BLOCKERS, true, false, 0));
         assertTrue(consult(false, PhaseType.END_OF_TURN, true, false, 0));

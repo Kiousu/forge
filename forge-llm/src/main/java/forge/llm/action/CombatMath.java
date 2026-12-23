@@ -44,12 +44,15 @@ public final class CombatMath {
         return attacker.hasDoubleStrike() ? 2 * power : power;
     }
 
-    /** The combat damage the attackers deal to {@code defender} with the blocks declared in {@code combat} so far. */
+    /**
+     * The combat damage the attackers deal to {@code defender} with the blocks declared in {@code combat} so far; where
+     * a team shares its life total, to the players of the defender's team together.
+     */
     public static int damageTo(Player defender, Combat combat) {
         int total = 0;
         for (Card attacker : combat.getAttackers()) {
-            if (!defender.equals(combat.getDefenderByAttacker(attacker))) {
-                continue; // attacking another player, a planeswalker or a battle
+            if (!(combat.getDefenderByAttacker(attacker) instanceof Player attacked) || !defender.sharesTeamWith(attacked)) {
+                continue; // attacking another team, a planeswalker or a battle
             }
             final List<Card> blockers = combat.getBlockers(attacker);
             if (blockers == null || blockers.isEmpty()) {

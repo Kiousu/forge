@@ -22,12 +22,10 @@ import org.testng.annotations.Test;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import forge.GuiDesktop;
 import forge.deck.Deck;
 import forge.deck.io.DeckSerializer;
 import forge.game.Game;
 import forge.game.player.RegisteredPlayer;
-import forge.gui.GuiBase;
 import forge.llm.action.GameAction;
 import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
@@ -74,9 +72,7 @@ public class LlmGameIntegrationTest {
 
     @BeforeClass
     public void initializeForge() {
-        System.setProperty("java.awt.headless", "true");
-        GuiBase.setInterface(new GuiDesktop());
-        FModel.initialize(null, null);
+        ForgeForTests.initialize();
     }
 
     private record Played(Game game, LlmStats stats, GameLauncher.Result result) {

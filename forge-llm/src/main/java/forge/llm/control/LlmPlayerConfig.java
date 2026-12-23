@@ -73,10 +73,11 @@ public final class LlmPlayerConfig {
 
     /**
      * On an opponent's turn with an empty stack, the only steps worth waking the agent for (and only if it
-     * has a legal instant-speed action there).
+     * has a legal instant-speed action there). The beginning of combat is one: it is the last moment to act on a
+     * creature before it is declared as an attacker.
      */
     public Set<PhaseType> opponentTurnWindows = EnumSet.of(
-            PhaseType.COMBAT_DECLARE_ATTACKERS, PhaseType.COMBAT_DECLARE_BLOCKERS, PhaseType.END_OF_TURN);
+            PhaseType.COMBAT_BEGIN, PhaseType.COMBAT_DECLARE_ATTACKERS, PhaseType.COMBAT_DECLARE_BLOCKERS, PhaseType.END_OF_TURN);
 
     /** On the player's own turn, steps in which the agent is consulted when it has a legal action. Default: all. */
     public Set<PhaseType> ownTurnWindows = EnumSet.allOf(PhaseType.class);

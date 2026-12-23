@@ -79,8 +79,8 @@ public final class CommanderSummary {
     }
 
     /** Short rules reminder for the first prompt of a session in a Commander game. */
-    public static String rulesReminder(Game game) {
-        final int opponents = game.getPlayers().size() - 1;
+    public static String rulesReminder(Player me) {
+        final int opponents = me.getOpponents().size();
         return "Commander rules: you may cast your commander from the command zone (each earlier cast adds {2}); if it "
                 + "would change zone you may return it to the command zone; a player who has taken " + LETHAL_COMMANDER_DAMAGE
                 + " combat damage from a single commander loses. "

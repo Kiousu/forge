@@ -11,8 +11,10 @@ public final class SessionState {
     private final Set<String> cardTextSent = new HashSet<>();
 
     private int seenCursor;
+    private String teamPlansTold = "";
 
     private int savedDecisions;
+    private String savedTeamPlansTold = "";
     private int savedSeenCursor;
     private int savedLogCursor;
     private Set<String> savedCardTextSent = Set.of();
@@ -50,6 +52,15 @@ public final class SessionState {
         return seenCursor;
     }
 
+    /** The teammates' plans as this session was last told them (empty if it was told none). */
+    public String teamPlansTold() {
+        return teamPlansTold;
+    }
+
+    public void teamPlansTold(String plans) {
+        teamPlansTold = plans;
+    }
+
     /** Raw game-log index up to which this session has already been told what happened. */
     public int logCursor() {
         return logCursor;
@@ -69,6 +80,7 @@ public final class SessionState {
         savedDecisions = decisions;
         savedLogCursor = logCursor;
         savedSeenCursor = seenCursor;
+        savedTeamPlansTold = teamPlansTold;
         savedCardTextSent = new HashSet<>(cardTextSent);
     }
 
@@ -76,6 +88,7 @@ public final class SessionState {
         decisions = savedDecisions;
         logCursor = savedLogCursor;
         seenCursor = savedSeenCursor;
+        teamPlansTold = savedTeamPlansTold;
         cardTextSent.clear();
         cardTextSent.addAll(savedCardTextSent);
     }

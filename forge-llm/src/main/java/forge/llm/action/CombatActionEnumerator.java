@@ -40,7 +40,8 @@ public final class CombatActionEnumerator {
         final List<UnavailableAction> unavailable = new ArrayList<>();
         final List<Card> attackers = new ArrayList<>();
         for (Card a : combat.getAttackers()) {
-            if (defender.equals(combat.getDefenderPlayerByAttacker(a))) {
+            // a player blocks what attacks them or theirs, and in a team that shares its turns what attacks a teammate (CR 805.10d)
+            if (defender.sharesTeamWith(combat.getDefenderPlayerByAttacker(a))) {
                 attackers.add(a);
             }
         }

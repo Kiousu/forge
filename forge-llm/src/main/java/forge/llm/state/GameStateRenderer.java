@@ -37,12 +37,14 @@ public final class GameStateRenderer {
         if (ph.getPlayerTurn() == null || ph.getPhase() == null) {
             sb.append("The game has not started: opening hands and mulligans.\n");
         } else {
-            sb.append("Turn ").append(ph.getTurn()).append(" - ").append(ph.getPlayerTurn().getName()).append("'s turn - ")
+            sb.append("Turn ").append(ph.getTurn()).append(" - ").append(turnOf(ph)).append("'s turn - ")
                     .append(ph.getPhase().nameForUi).append(" - priority: ")
                     .append(ph.getPriorityPlayer() == null ? "nobody" : ph.getPriorityPlayer().getName()).append('\n');
         }
         if (ph.getPlayerTurn() != null) {
-            sb.append(ph.isPlayerTurn(me) ? "It is YOUR turn.\n" : "It is an OPPONENT's turn - you can only act at instant speed.\n");
+            sb.append(ph.isPlayerTurn(me) ? "It is " + (ph.getActivePlayers().size() > 1 ? "YOUR TEAM's" : "YOUR") + " turn.\n"
+                    : "It is " + (!me.isOpponentOf(ph.getPlayerTurn()) ? "your TEAMMATE's"
+                    : ph.getActivePlayers().size() > 1 ? "the OPPONENTS'" : "an OPPONENT's") + " turn - you can only act at instant speed.\n");
         }
         sb.append("Your available mana: ").append(ManaSummary.describe(me)).append('\n');
         sb.append("Lands played this turn: ").append(me.getLandsPlayedThisTurn()).append(" of ")
@@ -117,6 +119,20 @@ public final class GameStateRenderer {
         return new Rendered(sb.toString().stripTrailing(), new ArrayList<>(mentioned.values()));
     }
 
+    /** The names of the players whose turn it is: one, or the team that takes it together. */
+    private static String turnOf(PhaseHandler ph) {
+        return String.join(" and ", ph.getActivePlayers().stream().map(Player::getName).toList());
+    }
+
+    /** Whose turn it is, from {@code me}'s seat: "your turn", "your team's turn" or the names of the players taking it. */
+    public static String whoseTurn(Player me, String and) {
+        final PhaseHandler ph = me.getGame().getPhaseHandler();
+        if (ph.isPlayerTurn(me)) {
+            return ph.getActivePlayers().size() > 1 ? "your team's turn" : "your turn";
+        }
+        return String.join(and, ph.getActivePlayers().stream().map(Player::getName).toList()) + "'s turn";
+    }
+
     /** Oracle text for the given cards, skipping names already sent earlier in the session. */
     public String cardReference(List<Card> cards, java.util.Set<String> alreadySent) {
         final StringBuilder sb = new StringBuilder();
@@ -185,7 +201,7 @@ public final class GameStateRenderer {
     }
 
     private void playerBlock(StringBuilder sb, Player me, Player p, Map<String, Card> mentioned) {
-        sb.append("\n### ").append(p.equals(me) ? "YOU" : "OPPONENT").append(": ").append(p.getName())
+        sb.append("\n### ").append(p.equals(me) ? "YOU" : me.isOpponentOf(p) ? "OPPONENT" : "TEAMMATE").append(": ").append(p.getName())
                 .append(" | life ").append(p.getLife());
         if (p.getPoisonCounters() > 0) {
             sb.append(" | poison ").append(p.getPoisonCounters());
@@ -200,6 +216,18 @@ public final class GameStateRenderer {
         CardCollectionView lands = CardLists.filter(battlefield, c -> c.isLand() && !c.isCreature());
         CardCollectionView others = CardLists.filter(battlefield, c -> !c.isCreature() && !c.isLand());
 
+        if (!p.equals(me)) {
+            // cards of another player's hand the rules let this seat see: a teammate's whole hand in Two-Headed Giant
+            final CardCollectionView visible = CardLists.filter(p.getCardsIn(ZoneType.Hand), c -> c.getView().canBeShownTo(me.getView()));
+            if (!visible.isEmpty()) {
+                final int hidden = p.getCardsIn(ZoneType.Hand).size() - visible.size();
+                zoneLine(sb, "Hand", visible, me, mentioned);
+                if (hidden > 0) {
+                    sb.setLength(sb.length() - 1);
+                    sb.append(" and ").append(hidden).append(" you cannot see\n");
+                }
+            }
+        }
         sb.append("Battlefield:\n");
         if (battlefield.isEmpty()) {
             sb.append("  (nothing)\n");
@@ -244,7 +272,7 @@ public final class GameStateRenderer {
             if (!keywords.isEmpty()) {
                 sb.append(", keywords now: ").append(keywords);
             }
-            if (c.isCreature() && c.isSick() && c.getController().equals(c.getGame().getPhaseHandler().getPlayerTurn())) {
+            if (c.isCreature() && c.isSick() && c.getGame().getPhaseHandler().isPlayerTurn(c.getController())) {
                 sb.append(", summoning sick");
             }
             if (c.isToken()) {

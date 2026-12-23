@@ -91,18 +91,12 @@ public final class PromptBuilder {
         final Game game = me.getGame();
         final StringBuilder sb = new StringBuilder();
 
-        sb.append("# GAME\n");
-        sb.append("You are ").append(me.getName()).append(". Format: ").append(CommanderSummary.formatName(game)).append(". ");
-        sb.append("Opponents: ");
-        List<String> opponents = me.getOpponents().stream().map(Player::getName).toList();
-        sb.append(String.join(", ", opponents)).append(".\n");
-        if (CommanderSummary.isCommanderGame(game)) {
-            sb.append(CommanderSummary.rulesReminder(game)).append('\n');
-        }
+        appendGame(sb, me);
 
         sb.append("\n# MEMORY\n");
         appendNotes(sb, memory, compact ? COMPACT_NOTES_CHARS : NOTES_CHARS);
         appendPlans(sb, memory);
+        session.teamPlansTold(teamPlans(memory));
 
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
         if (!compact) {
@@ -128,6 +122,12 @@ public final class PromptBuilder {
         sb.append("## What happened since your last decision\n")
                 .append(MatchLogView.render(MatchLogView.since(game, session.logCursor()), maxLogLines)).append('\n');
         appendSeen(sb, "\n## Shown to you since your last decision" + SEEN_NOTE, memory.seen(), session.seenCursor(), SEEN_LINES);
+        final String team = teamPlans(memory);
+        if (!team.equals(session.teamPlansTold())) {
+            // a teammate's strategist wrote a plan after this conversation began
+            sb.append(team.isEmpty() ? "\n## Your teammates have no plan now\n" : "\n" + team.replace(TEAM_PLANS, TEAM_PLANS_NOW));
+            session.teamPlansTold(team);
+        }
         appendBoardAndDecision(sb, me, kind, set, session, headline, "\n## Current state\n");
         session.promptBuilt(MatchLogView.cursor(game), memory.seen().size());
         return sb.toString();
@@ -140,12 +140,7 @@ public final class PromptBuilder {
     public String snapshot(Player me, DecisionKind kind, ActionSet set, Memory memory, String headline) {
         final Game game = me.getGame();
         final StringBuilder sb = new StringBuilder();
-        sb.append("# GAME\n");
-        sb.append("You are ").append(me.getName()).append(". Format: ").append(CommanderSummary.formatName(game)).append(". ");
-        sb.append("Opponents: ").append(String.join(", ", me.getOpponents().stream().map(Player::getName).toList())).append(".\n");
-        if (CommanderSummary.isCommanderGame(game)) {
-            sb.append(CommanderSummary.rulesReminder(game)).append('\n');
-        }
+        appendGame(sb, me);
         sb.append("\n# MEMORY\n");
         appendNotes(sb, memory, COMPACT_NOTES_CHARS);
         appendPlans(sb, memory);
@@ -171,21 +166,17 @@ public final class PromptBuilder {
     public String situation(Player me, Memory memory) {
         final Game game = me.getGame();
         final StringBuilder sb = new StringBuilder();
-        sb.append("# GAME\n");
-        sb.append("You are ").append(me.getName()).append(". Format: ").append(CommanderSummary.formatName(game)).append(". ");
-        sb.append("Opponents: ").append(String.join(", ", me.getOpponents().stream().map(Player::getName).toList())).append(".\n");
+        appendGame(sb, me);
         final Player active = game.getPhaseHandler().getPlayerTurn();
         if (active == null) {
             sb.append("The game has not started: opening hands and mulligans.\n");
         } else {
             sb.append("Turn ").append(game.getPhaseHandler().getTurn()).append(", ")
-                    .append(active.equals(me) ? "your turn" : active.getName() + "'s turn").append(".\n");
-        }
-        if (CommanderSummary.isCommanderGame(game)) {
-            sb.append(CommanderSummary.rulesReminder(game)).append('\n');
+                    .append(GameStateRenderer.whoseTurn(me, " and ")).append(".\n");
         }
         sb.append("\n# MEMORY\n");
         appendNotes(sb, memory, NOTES_CHARS);
+        sb.append(teamPlans(memory));
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
         sb.append("\n## Cards still in your library\n").append(DeckSummary.libraryComposition(me)).append('\n');
         sb.append("\n# RECENT EVENTS\n")
@@ -226,6 +217,61 @@ public final class PromptBuilder {
             sb.append("## Plan from your last turn (from your strategist; its steps are done or past, but what it says "
                     + "about the opponents' turns - what to block with, what to keep, what to hold mana for - still holds)\n")
                     .append(memory.lastTurnPlan().trim()).append('\n');
+        }
+        sb.append(teamPlans(memory));
+    }
+
+    private static final String TEAM_PLANS = "'s plans (written by their strategist for their own cards; you choose only for yours)\n";
+    private static final String TEAM_PLANS_NOW = "'s plans as they are now (written by their strategist for their own cards; you choose only for yours)\n";
+
+    /**
+     * The plans of the seat's teammates, each under its own heading; an empty string if there are none. Teammates may
+     * talk their play through, and the plans are what each of these seats has to say about its own.
+     */
+    static String teamPlans(Memory memory) {
+        final StringBuilder sb = new StringBuilder();
+        for (Memory.TeamPlans mate : memory.team()) {
+            if (mate.isEmpty()) {
+                continue;
+            }
+            sb.append("## Your teammate ").append(mate.name()).append(TEAM_PLANS);
+            appendTeamPlan(sb, "Game plan", mate.gamePlan());
+            appendTeamPlan(sb, "Plan for this turn", mate.turnPlan());
+            appendTeamPlan(sb, "Plan for this turn of the opponents", mate.responsePlan());
+            appendTeamPlan(sb, "Plan from their last turn (its steps are done or past)", mate.lastTurnPlan());
+        }
+        return sb.toString();
+    }
+
+    private static void appendTeamPlan(StringBuilder sb, String label, String plan) {
+        if (!plan.isBlank()) {
+            sb.append("- ").append(label).append(": ").append(plan.trim()).append('\n');
+        }
+    }
+
+    /**
+     * Who the seat is and whom it plays with and against, and the rules of the format that the cards do not say.
+     * A player of the seat's own team is a teammate, never an opponent.
+     */
+    private static void appendGame(StringBuilder sb, Player me) {
+        final Game game = me.getGame();
+        sb.append("# GAME\n");
+        sb.append("You are ").append(me.getName()).append(". Format: ").append(CommanderSummary.formatName(game)).append(". ");
+        sb.append("Opponents: ").append(String.join(", ", me.getOpponents().stream().map(Player::getName).toList())).append(".");
+        final List<String> mates = me.getTeamMates(false).stream().map(Player::getName).toList();
+        if (!mates.isEmpty()) {
+            sb.append(mates.size() == 1 ? " Teammate: " : " Teammates: ").append(String.join(", ", mates)).append(".");
+        }
+        sb.append('\n');
+        if (game.getRules().hasSharedTeamTurns()) {
+            sb.append("Two-Headed Giant rules: you and your teammate take each turn together and share one life total"
+                    + " (damage or life loss to either of you comes off it) and one poison total, which loses at "
+                    + game.getRules().getPoisonCountersToLose() + ". Your team attacks and blocks together: each of you chooses"
+                    + " for your own creatures, and either of you can block a creature that attacks the other. You see each"
+                    + " other's hands. Each of you has your own cards, mana and permanents, and plays only your own.\n");
+        }
+        if (CommanderSummary.isCommanderGame(game)) {
+            sb.append(CommanderSummary.rulesReminder(me)).append('\n');
         }
     }
 

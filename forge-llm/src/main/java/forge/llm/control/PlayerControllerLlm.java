@@ -28,6 +28,8 @@ import forge.game.GameObject;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.card.CardCollectionView;
+import forge.game.card.CardLists;
+import forge.game.combat.AttackConstraints;
 import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
 import forge.game.cost.Cost;
@@ -82,6 +84,7 @@ import forge.llm.bridge.ManaPlanner.ManaOption;
 import forge.llm.bridge.ManaPlanner;
 import forge.llm.bridge.Rules;
 import forge.llm.context.ContextManager;
+import forge.llm.context.Memory;
 import forge.llm.context.SessionState;
 import forge.llm.prompt.PromptBuilder;
 import forge.util.ITriggerEvent;
@@ -151,6 +154,21 @@ public class PlayerControllerLlm extends AnsweringController {
         return ctx;
     }
 
+    /**
+     * What the seat remembers, with the plans of its teammates that are model seats too: teammates may talk their play
+     * through, and the plan is what each of these seats has to say about its own cards.
+     */
+    private Memory memory() {
+        final List<Memory.TeamPlans> team = new ArrayList<>();
+        for (Player mate : player.getTeamMates(false)) {
+            if (mate.getController() instanceof PlayerControllerLlm seat && seat != this && mate.equals(seat.getPlayer())) {
+                final Memory theirs = seat.ctx.memory();
+                team.add(new Memory.TeamPlans(mate.getName(), theirs.gamePlan(), theirs.turnPlan(), theirs.lastTurnPlan(), theirs.responsePlan()));
+            }
+        }
+        return team.isEmpty() ? ctx.memory() : ctx.memory().withTeam(team);
+    }
+
     // ---- turn lifecycle (memory) -----------------------------------------------------------------------
 
     /** Reacts to turn boundaries: the notes of a turn become the memory of the next. */
@@ -165,7 +183,7 @@ public class PlayerControllerLlm extends AnsweringController {
             consultationsThisTurn = 0;
             turnClosed = false;
             failuresThisTurn.clear();
-            myTurnActive = event.turnOwner().getId() == player.getId();
+            myTurnActive = takesTheTurnOf(event.turnOwner().getId());
             if (myTurnActive) {
                 guarded("begin own turn", ctx::onOwnTurnBegan);
             }
@@ -184,6 +202,16 @@ public class PlayerControllerLlm extends AnsweringController {
                 guarded("close response session", ctx::onOtherTurnEnded);
             }
         }
+    }
+
+    /** True if the turn of the player with this id is this seat's too: its own, or its team's where teams share their turns. */
+    private boolean takesTheTurnOf(int turnOwnerId) {
+        for (Player p : getGame().getPlayers()) {
+            if (p.getId() == turnOwnerId) {
+                return player.sharesTeamWith(p);
+            }
+        }
+        return turnOwnerId == player.getId();
     }
 
     /** A spell or ability went on the stack: copies are noted while the game still knows them as copies. */
@@ -350,10 +378,13 @@ public class PlayerControllerLlm extends AnsweringController {
             final List<ChoiceOption<SpellAbility>> options = new ArrayList<>();
             for (int i = 0; i < activePlayerSAs.size(); i++) {
                 final SpellAbility sa = activePlayerSAs.get(i);
-                options.add(ChoiceLabels.plain(sa, PriorityActionEnumerator.subject(sa) + ": " + ChoiceLabels.mode(sa), "t" + i));
+                final Player whose = sa.getActivatingPlayer() != null ? sa.getActivatingPlayer() : sa.getHostCard().getController();
+                options.add(ChoiceLabels.plain(sa, PriorityActionEnumerator.subject(sa)
+                        + (player.equals(whose) ? "" : " (your teammate " + whose.getName() + "'s)") + ": " + ChoiceLabels.mode(sa), "t" + i));
             }
             return pick("Order of your triggered abilities",
-                    "Several of your abilities go on the stack at once. List all of them in the order they go on the stack:"
+                    (player.getSharedTeam().size() > 1 ? "Several abilities of your team" : "Several of your abilities")
+                            + " go on the stack at once. List all of them in the order they go on the stack:"
                             + " the first id resolves first (it is put on the stack last).", options, options.size(), options.size());
         }, () -> activePlayerSAs);
     }
@@ -364,6 +395,9 @@ public class PlayerControllerLlm extends AnsweringController {
         final List<SpellAbility> ordered = orderSimultaneousSa(activePlayerSAs);
         for (int i = ordered.size() - 1; i >= 0; i--) {
             final SpellAbility next = ordered.get(i);
+            if (playedByTeammate(next)) {
+                continue; // the team's triggers come in one order (CR 805.7), and each stays its controller's to play
+            }
             if (next.isTrigger() && !next.isCopied()) {
                 PlaySpellAbility.playSpellAbility(this, player, next);
             } else {
@@ -485,8 +519,8 @@ public class PlayerControllerLlm extends AnsweringController {
      * where some creature must attack, every creature that can attacks the first defender it can.
      */
     private static void defaultAttacks(Player attacker, Combat combat) {
-        combat.clearAttackers();
-        if (CombatUtil.validateAttackers(combat)) {
+        withdrawAttackers(attacker, combat);
+        if (ownAttackIsLegal(attacker, combat)) {
             return;
         }
         for (Card c : attacker.getCreaturesInPlay()) {
@@ -497,9 +531,40 @@ public class PlayerControllerLlm extends AnsweringController {
                 }
             }
         }
-        if (!CombatUtil.validateAttackers(combat)) {
-            combat.clearAttackers();
+        if (!ownAttackIsLegal(attacker, combat)) {
+            withdrawAttackers(attacker, combat);
         }
+    }
+
+    /** Takes {@code attacker}'s creatures out of the attack. A teammate's part of a team's one attack stays (CR 805.10b). */
+    private static void withdrawAttackers(Player attacker, Combat combat) {
+        for (Card own : CardLists.filterControlledBy(combat.getAttackers(), attacker)) {
+            combat.removeFromCombat(own);
+        }
+    }
+
+    /**
+     * True if the attack is legal as far as {@code attacker}'s creatures go. In a team that attacks together each
+     * player declares in turn, so an attack that is not legal yet is judged with the teammates' creatures that are not
+     * in it attacking as the rules require of them: what a teammate still has to declare is not this player's fault.
+     */
+    private static boolean ownAttackIsLegal(Player attacker, Combat combat) {
+        if (CombatUtil.validateAttackers(combat)) {
+            return true;
+        }
+        if (attacker.getSharedTeam().size() < 2) {
+            return false;
+        }
+        final AttackConstraints constraints = combat.getAttackConstraints();
+        final Pair<Map<Card, GameEntity>, Integer> best = constraints.getLegalAttackers();
+        final Map<Card, GameEntity> attack = new HashMap<>(combat.getAttackersAndDefenders());
+        best.getLeft().forEach((creature, defender) -> {
+            if (!attacker.equals(creature.getController())) {
+                attack.putIfAbsent(creature, defender);
+            }
+        });
+        final int violations = constraints.countViolations(attack);
+        return violations != -1 && violations <= best.getRight();
     }
 
     private boolean declareAttackersWithAgent(Combat combat) {
@@ -545,12 +610,12 @@ public class PlayerControllerLlm extends AnsweringController {
             }
             attacks.add(a);
         }
-        combat.clearAttackers();
+        withdrawAttackers(player, combat);
         for (AttackAction a : attacks) {
             combat.addAttacker(a.attacker(), a.defender());
         }
-        if (!CombatUtil.validateAttackers(combat)) {
-            combat.clearAttackers();
+        if (!ownAttackIsLegal(player, combat)) {
+            withdrawAttackers(player, combat);
             final List<String> leftOut = new ArrayList<>();
             for (GameAction a : set.actions()) {
                 final AttackAction atk = (AttackAction) a;
@@ -559,7 +624,8 @@ public class PlayerControllerLlm extends AnsweringController {
                     leftOut.add(name);
                 }
             }
-            return leftOut.isEmpty() ? "That attack declaration breaks a rule."
+            return leftOut.isEmpty() ? "That attack declaration breaks a rule" + (player.getSharedTeam().size() > 1
+                    ? " (together with the attackers your teammate has declared)." : ".")
                     : String.join(", ", leftOut) + " must attack this turn and was left out.";
         }
         return null;
@@ -584,13 +650,28 @@ public class PlayerControllerLlm extends AnsweringController {
         }
     }
 
+    /** The combat whose blocks this seat was last asked for, and how often: a team's block can be declared again (CR 805.10d). */
+    private Combat blocksAskedFor;
+    private int blockDeclarations;
+    /** After this many declarations in one combat, a seat whose team's block is still illegal withdraws its own. */
+    private static final int MAX_BLOCK_DECLARATIONS = 3;
+
     private boolean declareBlockersWithAgent(Combat combat) {
+        blockDeclarations = combat == blocksAskedFor ? blockDeclarations + 1 : 1;
+        blocksAskedFor = combat;
+        undoAllBlocks(combat); // a block declared again replaces the first one
         final ActionSet set = combatEnum.blocks(player, combat);
         if (set.isEmpty()) {
             return true; // nothing is able to block: nothing to ask
         }
         if (consultationsThisTurn >= cfg.maxConsultationsPerTurn) {
             return false;
+        }
+        if (blockDeclarations > MAX_BLOCK_DECLARATIONS) {
+            // the team keeps declaring a block the rules refuse: this seat stays out of it, so the game goes on
+            log("default", "what", "blocks", "answer", "no blocks (the team's block was refused " + MAX_BLOCK_DECLARATIONS + " times)");
+            stats.defaults.incrementAndGet();
+            return true;
         }
         final AgentChoice choice = consult(DecisionKind.BLOCK, set,
                 "Declare blockers. Choose any number of the 'Block' options below (each of your creatures blocks "
@@ -645,8 +726,12 @@ public class PlayerControllerLlm extends AnsweringController {
     private String ifNothingBlocks(Combat combat) {
         final int life = player.getLife();
         final int after = life - CombatMath.damageTo(player, combat);
-        return " If you block nothing, the attackers deal " + (life - after) + " combat damage to you: your life goes from "
-                + life + " to " + after + (after <= 0 ? ", and you lose the game." : ".")
+        final boolean team = player.getSharedTeam().size() > 1;
+        return (team ? " Your team blocks together: you choose for your own creatures, and blocks your teammate has declared"
+                + " are in the combat shown above. If you block nothing, the attackers deal " + (life - after)
+                + " combat damage to your team: its life goes from " + life + " to " + after + (after <= 0 ? ", and your team loses the game." : ".")
+                : " If you block nothing, the attackers deal " + (life - after) + " combat damage to you: your life goes from "
+                + life + " to " + after + (after <= 0 ? ", and you lose the game." : "."))
                 + " After each option is what happens if that creature blocks that attacker alone. These figures are plain"
                 + " arithmetic of power, toughness, damage already marked, first strike, double strike, deathtouch, trample"
                 + " and indestructible; other effects are not counted.";
@@ -1991,8 +2076,8 @@ public class PlayerControllerLlm extends AnsweringController {
         boolean fresh = session.isNew();
         session.checkpoint();
         String prompt = fresh
-                ? prompts.full(player, kind, set, ctx.memory(), session, headline, false)
-                : newPlanNotice + prompts.delta(player, kind, set, ctx.memory(), session, headline);
+                ? prompts.full(player, kind, set, memory(), session, headline, false)
+                : newPlanNotice + prompts.delta(player, kind, set, memory(), session, headline);
 
         consultationsThisTurn++;
         stats.consultations.incrementAndGet();
@@ -2045,7 +2130,7 @@ public class PlayerControllerLlm extends AnsweringController {
                     session.checkpoint();
                     sessionStarted = false;
                     invalid = 0;
-                    prompt = prompts.full(player, kind, set, ctx.memory(), session, headline, true);
+                    prompt = prompts.full(player, kind, set, memory(), session, headline, true);
                     continue;
                 } catch (PermanentModelException e) {
                     Logger.warn(e, "LLM player {}: agent failed on a {} decision, and trying again cannot help", player.getName(), kind);
@@ -2248,21 +2333,21 @@ public class PlayerControllerLlm extends AnsweringController {
                 ? new PlanRequest.Decision(set.actions(), minPicks, maxPicks, session.key(), session.isNew()) : null;
         if (ctx.needsGamePlan() && (turn > 0 || !player.getCardsIn(ZoneType.Hand).isEmpty())) {
             final boolean last = !turnPlanDue && !responsePlanDue;
-            final String plan = ctx.makeGamePlan(turn, last ? prompts.snapshot(player, kind, set, ctx.memory(), headline)
-                    : prompts.situation(player, ctx.memory()), last ? decision : null);
+            final String plan = ctx.makeGamePlan(turn, last ? prompts.snapshot(player, kind, set, memory(), headline)
+                    : prompts.situation(player, memory()), last ? decision : null);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
             }
         }
         if (turnPlanDue) {
-            final String plan = ctx.makeTurnPlan(turn, prompts.snapshot(player, kind, set, ctx.memory(), headline), afterDraw, decision);
+            final String plan = ctx.makeTurnPlan(turn, prompts.snapshot(player, kind, set, memory(), headline), afterDraw, decision);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
                 return prompts.planNotice(plan);
             }
         }
         if (responsePlanDue) {
-            final String plan = ctx.makeResponsePlan(turn, prompts.snapshot(player, kind, set, ctx.memory(), headline), decision);
+            final String plan = ctx.makeResponsePlan(turn, prompts.snapshot(player, kind, set, memory(), headline), decision);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
                 return prompts.responsePlanNotice(plan);
@@ -2274,13 +2359,13 @@ public class PlayerControllerLlm extends AnsweringController {
     private DecisionContext decisionContext(DecisionKind kind, ActionSet set, String headline, PhaseHandler ph, boolean ownTurn) {
         final Game game = getGame();
         final boolean opponentOnStack = !game.getStack().isEmpty()
-                && !player.equals(game.getStack().peekAbility().getActivatingPlayer());
+                && player.isOpponentOf(game.getStack().peekAbility().getActivatingPlayer());
         final boolean main = ownTurn && ph.getPhase() != null && ph.getPhase().isMain();
         // what is decided before the first turn (a companion, who plays first, a mulligan, the cards to put back) is
         // decided once and shapes the whole game: it goes to the strategist
         final boolean beforeTheFirstTurn = game.getAge() == GameStage.BeforeMulligan || game.getAge() == GameStage.Mulligan;
         return new DecisionContext(0, ph.getTurn(), ownTurn, main, opponentOnStack, headline,
-                () -> prompts.snapshot(player, kind, set, ctx.memory(), headline), strategistFirst || beforeTheFirstTurn);
+                () -> prompts.snapshot(player, kind, set, memory(), headline), strategistFirst || beforeTheFirstTurn);
     }
 
     @Override
