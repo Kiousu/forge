@@ -55,6 +55,7 @@ import forge.game.player.PlayerActionConfirmMode;
 import forge.game.spellability.AbilityManaPart;
 import forge.game.spellability.AbilitySub;
 import forge.game.spellability.OptionalCostValue;
+import forge.game.spellability.AbilityStatic;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.spellability.TargetChoices;
@@ -288,6 +289,8 @@ public class PlayerControllerLlm extends AnsweringController {
                         + " choose another action only if acting before it resolves gains you something. Choose ONE action."
                 : ownTurn
                 ? "You have priority. Choose ONE action (id 0 passes)."
+                : PromptBuilder.teammatesTurn(player)
+                ? "Your teammate " + ph.getPlayerTurn().getName() + "'s turn: you have priority and could act. Choose ONE action (id 0 passes)."
                 : "An opponent's turn: you have priority and could respond. Choose ONE action (id 0 passes).";
         final AgentChoice choice = consult(DecisionKind.PRIORITY, set, headline, c -> validateSingle(set, c));
         if (choice == null) {
@@ -335,13 +338,15 @@ public class PlayerControllerLlm extends AnsweringController {
         final int landsBefore = player.getLandsPlayedThisTurn();
         playing = sa;
         chosenTarget = chosen.target();
+        boolean engineSaysPlayed = false;
         try {
-            PlaySpellAbility.playSpellAbility(this, player, sa);
+            engineSaysPlayed = PlaySpellAbility.playSpellAbility(this, player, sa);
         } finally {
             playing = null;
             chosenTarget = null;
         }
-        if (wasPlayed(sa, chosen, before, stackBefore, landsBefore)) {
+        // an action that uses no stack (rolling the planar die) may leave nothing to see: the engine's word is all there is
+        if (sa instanceof AbilityStatic ? engineSaysPlayed : wasPlayed(sa, chosen, before, stackBefore, landsBefore)) {
             log("played", "action", chosen.describe());
             return true;
         }
@@ -623,6 +628,16 @@ public class PlayerControllerLlm extends AnsweringController {
                 if (atk.mustAttack() && !seen.contains(atk.attacker()) && !leftOut.contains(name)) {
                     leftOut.add(name);
                 }
+            }
+            final List<String> misdirected = new ArrayList<>();
+            for (AttackAction a : attacks) {
+                if (!a.meetsRequirement()) {
+                    misdirected.add(a.attacker().getName() + " (#" + a.attacker().getId() + ") must attack " + a.owed()
+                            + " this turn if it can: choose that option for it");
+                }
+            }
+            if (leftOut.isEmpty() && !misdirected.isEmpty()) {
+                return String.join("; ", misdirected) + ".";
             }
             return leftOut.isEmpty() ? "That attack declaration breaks a rule" + (player.getSharedTeam().size() > 1
                     ? " (together with the attackers your teammate has declared)." : ".")
@@ -1718,7 +1733,7 @@ public class PlayerControllerLlm extends AnsweringController {
                     ? "Keep this hand, then put " + plural(cardsToReturn, "card") + " from it on the bottom of your library"
                     : "Keep this hand";
             return yesNo("Opening hand", "Your opening hand is the hand shown under YOU." + who
-                    + " Keep it, or mulligan (shuffle it away and draw a new hand of seven)?", keep, "Mulligan");
+                    + " Keep it, or mulligan (shuffle it away and draw a new hand of " + player.getStartingHandSize() + ")?", keep, "Mulligan");
         }, () -> Boolean.TRUE);
     }
 
@@ -2350,7 +2365,7 @@ public class PlayerControllerLlm extends AnsweringController {
             final String plan = ctx.makeResponsePlan(turn, prompts.snapshot(player, kind, set, memory(), headline), decision);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
-                return prompts.responsePlanNotice(plan);
+                return prompts.responsePlanNotice(plan, PromptBuilder.teammatesTurn(player));
             }
         }
         return "";

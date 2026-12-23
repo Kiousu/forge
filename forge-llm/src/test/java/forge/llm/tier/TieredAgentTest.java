@@ -725,4 +725,12 @@ public class TieredAgentTest {
         agent.decide(priority("s", true, "TWO", 0, false));
         assertEquals(anthropicBodies(HAIKU).get(1).getAsJsonArray("messages").size(), 1);
     }
+
+    /** A plan for another player's turn is asked for in words that fit a teammate's turn as well as an opponent's. */
+    @Test
+    public void thePlanForAnotherPlayersTurnDoesNotTakeThatPlayerForAnOpponent() {
+        final String instructions = TieredAgent.RESPONSE_PLAN_INSTRUCTIONS;
+        assertFalse(instructions.contains("what the opponent is doing"), instructions);
+        assertTrue(instructions.contains("teammate"), instructions);
+    }
 }

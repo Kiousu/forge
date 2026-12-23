@@ -11,6 +11,7 @@ import forge.llm.agent.DecisionKind;
 import forge.llm.context.Memory;
 import forge.llm.context.SessionState;
 import forge.llm.state.CommanderSummary;
+import forge.llm.state.FormatRules;
 import forge.llm.state.DeckSummary;
 import forge.llm.state.GameStateRenderer;
 import forge.llm.state.MatchLogView;
@@ -95,7 +96,7 @@ public final class PromptBuilder {
 
         sb.append("\n# MEMORY\n");
         appendNotes(sb, memory, compact ? COMPACT_NOTES_CHARS : NOTES_CHARS);
-        appendPlans(sb, memory);
+        appendPlans(sb, memory, teammatesTurn(me));
         session.teamPlansTold(teamPlans(memory));
 
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
@@ -143,7 +144,7 @@ public final class PromptBuilder {
         appendGame(sb, me);
         sb.append("\n# MEMORY\n");
         appendNotes(sb, memory, COMPACT_NOTES_CHARS);
-        appendPlans(sb, memory);
+        appendPlans(sb, memory, teammatesTurn(me));
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
         sb.append("\n# RECENT EVENTS\n")
                 .append(MatchLogView.render(MatchLogView.since(game, 0), COMPACT_LOG_LINES)).append('\n');
@@ -197,11 +198,18 @@ public final class PromptBuilder {
     }
 
     /** As {@link #planNotice}, for the plan made in another player's turn. */
-    public String responsePlanNotice(String plan) {
-        return "# YOUR PLAN FOR THE REST OF THIS OPPONENT'S TURN (made just now by your strategist)\n" + plan.trim() + "\n\n";
+    public String responsePlanNotice(String plan, boolean teammatesTurn) {
+        return "# YOUR PLAN FOR THE REST OF THIS " + (teammatesTurn ? "TURN OF YOUR TEAMMATE" : "OPPONENT'S TURN")
+                + " (made just now by your strategist)\n" + plan.trim() + "\n\n";
     }
 
-    private static void appendPlans(StringBuilder sb, Memory memory) {
+    /** True in a turn that a teammate of {@code me} takes without {@code me}: not the seat's own turn, and no opponent's. */
+    public static boolean teammatesTurn(Player me) {
+        final Player active = me.getGame().getPhaseHandler().getPlayerTurn();
+        return active != null && !me.getGame().getPhaseHandler().isPlayerTurn(me) && !me.isOpponentOf(active);
+    }
+
+    private static void appendPlans(StringBuilder sb, Memory memory, boolean teammatesTurn) {
         if (!memory.gamePlan().isBlank()) {
             sb.append("## Game plan (from your strategist; follow it unless the board has changed)\n")
                     .append(memory.gamePlan().trim()).append('\n');
@@ -210,7 +218,8 @@ public final class PromptBuilder {
             sb.append("## Plan for this turn (from your strategist)\n").append(memory.turnPlan().trim()).append('\n');
         }
         if (!memory.responsePlan().isBlank()) {
-            sb.append("## Plan for this opponent's turn (from your strategist, made at your first chance to respond in it)\n")
+            sb.append("## Plan for this ").append(teammatesTurn ? "turn of your teammate" : "opponent's turn")
+                    .append(" (from your strategist, made at your first chance to act in it)\n")
                     .append(memory.responsePlan().trim()).append('\n');
         }
         if (!memory.lastTurnPlan().isBlank()) {
@@ -273,6 +282,7 @@ public final class PromptBuilder {
         if (CommanderSummary.isCommanderGame(game)) {
             sb.append(CommanderSummary.rulesReminder(me)).append('\n');
         }
+        sb.append(FormatRules.reminder(me));
     }
 
     /** A short reminder appended on retry when the previous answer was rejected. */

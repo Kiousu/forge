@@ -417,9 +417,28 @@ public final class ManaPlanner {
         return cost;
     }
 
-    /** Whether the player looks able to pay the ability's mana cost now (X counted as 0). */
+    /**
+     * The X of a cost that the ability itself fixes ("X is the number of times you have taken this action this turn"),
+     * as it stands now; -1 if the cost has no X or the player chooses it.
+     */
+    public static int fixedX(SpellAbility sa) {
+        if (sa.getPayCosts() == null || !sa.costHasManaX() || sa.isAnnouncing("X")) {
+            return -1;
+        }
+        final String x = sa.getSVar("X");
+        if (x == null || x.isBlank() || x.contains("xPaid")) {
+            return -1;
+        }
+        try {
+            return forge.game.ability.AbilityUtils.calculateAmount(sa.getHostCard(), "X", sa);
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
+
+    /** Whether the player looks able to pay the ability's mana cost now (an X the player chooses counted as 0). */
     public static boolean canPay(SpellAbility sa, Player player) {
-        final ManaCostBeingPaid cost = costOf(sa, player, 0);
+        final ManaCostBeingPaid cost = costOf(sa, player, Math.max(0, fixedX(sa)));
         if (cost.isPaid()) {
             return true;
         }

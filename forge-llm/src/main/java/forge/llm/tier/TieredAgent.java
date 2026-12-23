@@ -117,11 +117,13 @@ public final class TieredAgent implements ModelAgent {
             Faster models carry it out, one decision at a time, and they see the real stack at each decision; you
             see it only now.
 
-            Say what the opponent is doing this turn and what it could do next with what is on the table. Say which
-            of its spells or abilities must not resolve, and what the player answers each with and at what cost;
-            which may resolve; which of the player's own instant-speed actions to take and when (in response, or
-            when the turn ends); what to hold back. If an answer is needed and is not in hand but can be found now
-            (cards to draw, a search), say how. Give the answer to the decision in front of the player first.
+            Say what the player whose turn it is is doing this turn and what could come next with what is on the
+            table. Say which spells or abilities of an opponent must not resolve, and what the player answers each
+            with and at what cost; which may resolve; which of the player's own instant-speed actions to take and
+            when (in response, or when the turn ends); what to hold back. In a teammate's turn, the teammate's spells
+            and attacks are on the player's side: say how the player helps them or keeps out of their way. If an
+            answer is needed and is not in hand but can be found now (cards to draw, a search), say how. Give the
+            answer to the decision in front of the player first.
 
             Be concrete: name cards and players. At most 150 words of plain text, no headings, no preamble.
             """;

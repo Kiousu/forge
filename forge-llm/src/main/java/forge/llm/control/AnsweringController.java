@@ -102,10 +102,12 @@ public abstract class AnsweringController extends PlayerControllerAi implements 
     /** One of the options; with {@code optional} the model may pick none, which answers null. */
     private <T> T askOne(String what, String subject, String question, List<ChoiceOption<T>> options, boolean optional,
                          Supplier<T> fallback) {
-        return ask(what, () -> {
+        // choosing nothing, where that is allowed, is an answer: only no acceptable answer at all falls back to the default
+        final java.util.Optional<T> answer = ask(what, () -> {
             final List<T> picked = pick(subject, question, options, optional ? 0 : 1, 1);
-            return picked == null || picked.isEmpty() ? null : picked.get(0);
-        }, fallback);
+            return picked == null ? null : picked.isEmpty() ? java.util.Optional.<T>empty() : java.util.Optional.of(picked.get(0));
+        }, () -> java.util.Optional.ofNullable(fallback.get()));
+        return answer.orElse(null);
     }
 
     /** Between {@code min} and {@code max} of the cards (clamped to what there is); default the first {@code min}. */

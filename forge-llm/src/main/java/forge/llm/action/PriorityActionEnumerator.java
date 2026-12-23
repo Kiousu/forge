@@ -220,7 +220,9 @@ public final class PriorityActionEnumerator {
         if (type != GameAction.Type.PLAY_LAND) {
             final String cost = sa.getPayCosts() == null ? "" : sa.getPayCosts().toSimpleString();
             if (!cost.isEmpty()) {
-                d.append(" [cost: ").append(cost).append("]");
+                // an X the ability fixes itself is a number the model would otherwise have to work out
+                final int fixedX = forge.llm.bridge.ManaPlanner.fixedX(sa);
+                d.append(" [cost: ").append(cost).append(fixedX >= 0 ? ", and X is " + fixedX + " now" : "").append("]");
             }
             final Player activator = sa.getActivatingPlayer();
             if (sa.isSpell() && activator != null && host.getZone() != null && host.getZone().is(ZoneType.Command)) {
@@ -289,7 +291,37 @@ public final class PriorityActionEnumerator {
         if (sa.isSpell() || sa.isLandAbility()) {
             return cardLabel(host);
         }
-        return cardLabel(host) + " ability: " + abbreviate(sa.getDescription());
+        return cardLabel(host) + " ability: " + abbreviate(textOf(sa));
+    }
+
+    /**
+     * What an ability does, in words. An ability that a trigger or a replacement effect puts to the player (a scheme
+     * set in motion, an avatar's effect, a token's trigger) has no description of its own: the words are the trigger's
+     * or the effect's, and failing those the card's.
+     */
+    public static String textOf(SpellAbility sa) {
+        String text = ownText(sa);
+        if (text.isEmpty() && sa.getRootAbility() != sa) {
+            text = ownText(sa.getRootAbility());
+        }
+        if (text.isEmpty() && sa.getStackDescription() != null) {
+            text = sa.getStackDescription().trim();
+        }
+        if (text.isEmpty() && sa.getHostCard() != null && sa.getHostCard().getOracleText() != null) {
+            text = sa.getHostCard().getOracleText().replace("\\n", " / ").trim();
+        }
+        return text.replace('\n', ' ').replace('\r', ' ').trim();
+    }
+
+    private static String ownText(SpellAbility sa) {
+        String text = sa.getDescription();
+        if ((text == null || text.isBlank()) && sa.getTrigger() != null) {
+            text = sa.getTrigger().toString();
+        }
+        if ((text == null || text.isBlank()) && sa.getReplacementEffect() != null) {
+            text = sa.getReplacementEffect().getDescription();
+        }
+        return text == null ? "" : text.trim();
     }
 
     /** How the prompt names a target, as {@code viewer} may see it. */

@@ -46,6 +46,7 @@ public final class GameStateRenderer {
                     : "It is " + (!me.isOpponentOf(ph.getPlayerTurn()) ? "your TEAMMATE's"
                     : ph.getActivePlayers().size() > 1 ? "the OPPONENTS'" : "an OPPONENT's") + " turn - you can only act at instant speed.\n");
         }
+        activePlanes(sb, game, mentioned);
         sb.append("Your available mana: ").append(ManaSummary.describe(me)).append('\n');
         sb.append("Lands played this turn: ").append(me.getLandsPlayedThisTurn()).append(" of ")
                 .append(me.getMaxLandPlaysInfinite() ? "unlimited" : String.valueOf(me.getMaxLandPlays())).append('\n');
@@ -117,6 +118,23 @@ public final class GameStateRenderer {
             }
         }
         return new Rendered(sb.toString().stripTrailing(), new ArrayList<>(mentioned.values()));
+    }
+
+    /**
+     * Planechase: the plane (or phenomenon) the game is on. Forge keeps it in the command zone of the player whose turn
+     * it is, where it would read as that player's own card.
+     */
+    private static void activePlanes(StringBuilder sb, Game game, Map<String, Card> mentioned) {
+        final List<Card> planes = game.getActivePlanes();
+        if (planes == null) {
+            return;
+        }
+        for (Card plane : planes) {
+            mention(mentioned, plane);
+            sb.append(plane.isPhenomenon() ? "Active phenomenon (it happens once, then the game moves on to the next plane): "
+                    : "Active plane (in effect for every player; the player whose turn it is controls it, so \"you\" in its text is that player): ")
+                    .append(plane.getName()).append(" (#").append(plane.getId()).append(")\n");
+        }
     }
 
     /** The names of the players whose turn it is: one, or the team that takes it together. */
@@ -239,7 +257,8 @@ public final class GameStateRenderer {
         zoneLine(sb, "Graveyard", p.getCardsIn(ZoneType.Graveyard), me, mentioned);
         zoneLine(sb, "Exile", p.getCardsIn(ZoneType.Exile), me, mentioned);
         // the engine parks its own bookkeeping effects in the command zone too; only real cards and emblems matter
-        zoneLine(sb, "Command zone", CardLists.filter(p.getCardsIn(ZoneType.Command), c -> !c.isImmutable() || c.isEmblem()), me, mentioned);
+        zoneLine(sb, "Command zone", CardLists.filter(p.getCardsIn(ZoneType.Command),
+                c -> (!c.isImmutable() || c.isEmblem()) && !c.isPlane() && !c.isPhenomenon()), me, mentioned);
         if (CommanderSummary.isCommanderGame(p.getGame())) {
             for (String line : CommanderSummary.linesFor(p)) {
                 sb.append(line).append('\n');

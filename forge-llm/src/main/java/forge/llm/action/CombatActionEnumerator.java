@@ -25,13 +25,40 @@ public final class CombatActionEnumerator {
                         whyNotAttacking(creature)));
                 continue;
             }
+            final List<GameEntity> defenders = new ArrayList<>();
             for (GameEntity defender : combat.getDefenders()) {
                 if (CombatUtil.canAttack(creature, defender)) {
-                    out.add(new AttackAction(creature, defender, mandatory.contains(creature)));
+                    defenders.add(defender);
                 }
+            }
+            final List<GameEntity> owedTo = mandatory.contains(creature)
+                    ? owedTo(combat.getAttackConstraints().getRequirements().get(creature), defenders) : List.of();
+            for (GameEntity defender : defenders) {
+                out.add(new AttackAction(creature, defender, mandatory.contains(creature), owedTo));
             }
         }
         return new ActionSet(out, unavailable);
+    }
+
+    /**
+     * The defenders a creature that must attack owes its attack to ("attacks its owner this turn if able"): those that
+     * leave the fewest of its requirements unmet. Empty if every defender it can attack does equally well.
+     */
+    private static List<GameEntity> owedTo(forge.game.combat.AttackRequirement requirement, List<GameEntity> defenders) {
+        if (requirement == null || defenders.size() < 2) {
+            return List.of();
+        }
+        int fewest = Integer.MAX_VALUE;
+        for (GameEntity defender : defenders) {
+            fewest = Math.min(fewest, requirement.countOwnViolations(defender));
+        }
+        final List<GameEntity> best = new ArrayList<>();
+        for (GameEntity defender : defenders) {
+            if (requirement.countOwnViolations(defender) == fewest) {
+                best.add(defender);
+            }
+        }
+        return best.size() == defenders.size() ? List.of() : best;
     }
 
     /** Every (blocker, attacker) pair that could legally be declared as a block by {@code defender}, and why the rest cannot block. */

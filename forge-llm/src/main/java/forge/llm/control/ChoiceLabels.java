@@ -77,8 +77,8 @@ public final class ChoiceLabels {
 
     /** A mode of a modal spell or ability, or the text of an ability. */
     public static String mode(SpellAbility mode) {
-        final String d = mode.getDescription();
-        return d == null || d.isBlank() ? mode.toString() : d.replace('\n', ' ').trim();
+        final String d = PriorityActionEnumerator.textOf(mode);
+        return d.isBlank() ? mode.toString() : d;
     }
 
     public static <T> ChoiceOption<T> plain(T payload, String label, String key) {

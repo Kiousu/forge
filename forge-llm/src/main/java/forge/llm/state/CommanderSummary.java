@@ -21,26 +21,29 @@ public final class CommanderSummary {
     private CommanderSummary() {
     }
 
-    /** Variants that use a command zone with commanders and commander damage. */
-    private static final GameType[] COMMANDER_LIKE = {GameType.Commander, GameType.Oathbreaker, GameType.TinyLeaders, GameType.Brawl};
-
     public static boolean isCommanderGame(Game game) {
-        for (GameType variant : COMMANDER_LIKE) {
-            if (game.getRules().hasAppliedVariant(variant)) {
-                return true;
-            }
-        }
-        return false;
+        return game.getRules().hasCommander();
     }
 
-    /** "Commander", "Brawl", ... or the plain game type when no commander-style variant is in play. */
+    /** Forge counts commander damage in Commander alone: the other commander formats have no such rule. */
+    public static boolean countsCommanderDamage(Game game) {
+        return game.getRules().hasAppliedVariant(GameType.Commander);
+    }
+
+    /** Every variant in play, by its name ("Commander, Planechase"), or the plain game type when there is none. */
     public static String formatName(Game game) {
-        for (GameType variant : COMMANDER_LIKE) {
-            if (game.getRules().hasAppliedVariant(variant)) {
-                return variant.toString();
+        final List<String> names = new ArrayList<>();
+        for (GameType variant : GameType.values()) {
+            if (variant != game.getRules().getGameType() && game.getRules().hasAppliedVariant(variant)) {
+                names.add(variant.toString());
             }
         }
-        return game.getRules().getGameType().toString();
+        return names.isEmpty() ? game.getRules().getGameType().toString() : String.join(", ", names);
+    }
+
+    /** True for the instant or sorcery an Oathbreaker deck keeps in the command zone next to its Oathbreaker. */
+    public static boolean isSignatureSpell(Card commander) {
+        return commander.getGame().getRules().hasAppliedVariant(GameType.Oathbreaker) && (commander.isInstant() || commander.isSorcery());
     }
 
     /** Extra generic mana the next cast of this commander from the command zone costs (2 per earlier cast). */
@@ -51,10 +54,12 @@ public final class CommanderSummary {
     /** Lines about one player's commander(s) and the commander damage taken, for that player's block of the prompt. */
     public static List<String> linesFor(Player player) {
         final List<String> lines = new ArrayList<>();
+        final boolean oathbreaker = player.getGame().getRules().hasAppliedVariant(GameType.Oathbreaker);
         for (Card commander : player.getCommanders()) {
             final String where = commander.getZone() == null ? "nowhere" : commander.getZone().getZoneType().toString();
             final int casts = player.getCommanderCast(commander);
-            final StringBuilder sb = new StringBuilder("Commander: ").append(commander.getName()).append(" (#")
+            final String what = !oathbreaker ? "Commander" : isSignatureSpell(commander) ? "Signature spell" : "Oathbreaker";
+            final StringBuilder sb = new StringBuilder(what).append(": ").append(commander.getName()).append(" (#")
                     .append(commander.getId()).append(") - in ").append(where).append(", cast ").append(casts)
                     .append(casts == 1 ? " time" : " times");
             if (casts > 0) {
@@ -65,7 +70,7 @@ public final class CommanderSummary {
 
         final List<String> damage = new ArrayList<>();
         for (Map.Entry<Card, Integer> e : player.getCommanderDamage()) {
-            if (e.getValue() > 0) {
+            if (e.getValue() > 0 && countsCommanderDamage(player.getGame())) {
                 final Player controller = e.getKey().getController();
                 damage.add(e.getValue() + " from " + e.getKey().getName()
                         + (controller == null ? "" : " (" + controller.getName() + ")")
@@ -78,15 +83,22 @@ public final class CommanderSummary {
         return lines;
     }
 
-    /** Short rules reminder for the first prompt of a session in a Commander game. */
+    /** Short rules reminder for the first prompt of a session in a game with commanders. */
     public static String rulesReminder(Player me) {
+        final Game game = me.getGame();
         final int opponents = me.getOpponents().size();
+        final boolean oathbreaker = game.getRules().hasAppliedVariant(GameType.Oathbreaker);
         return "Commander rules: you may cast your commander from the command zone (each earlier cast adds {2}); if it "
-                + "would change zone you may return it to the command zone; a player who has taken " + LETHAL_COMMANDER_DAMAGE
-                + " combat damage from a single commander loses. "
+                + "would change zone you may return it to the command zone; "
+                + (countsCommanderDamage(game)
+                ? "a player who has taken " + LETHAL_COMMANDER_DAMAGE + " combat damage from a single commander loses. "
+                : "this format has no commander damage rule: damage from a commander is ordinary damage. ")
+                + (oathbreaker ? "Your commander is your Oathbreaker, a planeswalker, and with it comes a signature spell: you may cast "
+                  + "the signature spell from the command zone only while your Oathbreaker is on the battlefield under your control, "
+                  + "and it has its own {2} for each earlier cast. " : "")
                 + (opponents > 1
                 ? "There are " + opponents + " opponents: choose which one each attacker attacks, watch every opponent's "
-                  + "board and commander damage, and remember anyone can become the threat."
+                  + "board" + (countsCommanderDamage(game) ? " and commander damage" : "") + ", and remember anyone can become the threat."
                 : "");
     }
 }
