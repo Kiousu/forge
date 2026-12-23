@@ -527,6 +527,12 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
         send(ProtocolMethod.awaitNextInput);
     }
 
+    // The client names whom it waits for by this. An id alone, so send suffices
+    @Override
+    public void setPriorityHolder(final int playerId) {
+        send(ProtocolMethod.setPriorityHolder, playerId);
+    }
+
     @Override
     public void updateAutoPassPrompt() {
         // Client's waiting prompt includes the yield line, so the same notice covers it

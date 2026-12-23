@@ -49,6 +49,10 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
 
     private Timer waitingTimer;
     private long waitingStartTime;
+    /** The name the waiting prompt shows and its clock counts for. */
+    private String waitingForName;
+    /** The player the host says holds priority; null until it has said so, as on the host's own screen and in a local game. */
+    private volatile Integer priorityHolderId;
 
     @Override
     public boolean isNetGame() {
@@ -148,6 +152,8 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
             gameView0.updateObjLookup();
         }
         gameView = gameView0;
+        // A whole view carries the players' own flags up to date, and a new game numbers its players anew
+        priorityHolderId = null;
     }
 
     public final IGameController getGameController() {
@@ -517,6 +523,11 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
         }
     }
 
+    @Override
+    public void setPriorityHolder(final int playerId) {
+        priorityHolderId = playerId;
+    }
+
     private void checkAwaitNextInputTimer() {
         if (awaitNextInputTimer == null) {
             String name = "?";
@@ -574,6 +585,7 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
         if (waitingForPlayerName == null) {
             return;
         }
+        this.waitingForName = waitingForPlayerName;
         this.waitingStartTime = System.currentTimeMillis();
         // Capture timer so stale EDT tick runnables detect cancel/restart and skip
         final Timer myTimer = new Timer("waitingTimer");
@@ -585,24 +597,36 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
                     if (waitingTimer != myTimer) {
                         return; // canceled or replaced before the EDT got to us
                     }
-                    updateWaitingDisplay(forPlayer, waitingForPlayerName);
+                    updateWaitingDisplay(forPlayer);
                 });
             }
         }, 1000, 1000);
     }
 
-    private void updateWaitingDisplay(final PlayerView forPlayer, final String waitingForPlayerName) {
+    private void updateWaitingDisplay(final PlayerView forPlayer) {
+        // Priority moves on while this player waits, with more than two players to a player other than the one
+        // first named: the clock follows it and counts that player's time. Only a holder counts, never a guess,
+        // so the name stays while this screen's own player nominally holds priority
+        final String holder = findPriorityHolderName(forPlayer);
+        final boolean moved = holder != null && !holder.equals(waitingForName);
+        if (moved) {
+            waitingForName = holder;
+            waitingStartTime = System.currentTimeMillis();
+        }
         long elapsedSec = (System.currentTimeMillis() - waitingStartTime) / 1000;
-        if (elapsedSec < 2) {
+        if (elapsedSec < 2 && !moved) {
             return;
         }
-        String timeStr;
-        if (elapsedSec < 60) {
-            timeStr = elapsedSec + "s";
-        } else {
-            timeStr = String.format("%d:%02d", elapsedSec / 60, elapsedSec % 60);
+        String waiting = Localizer.getInstance().getMessage("lblWaitingForPlayer", waitingForName);
+        if (elapsedSec >= 2) {
+            String timeStr;
+            if (elapsedSec < 60) {
+                timeStr = elapsedSec + "s";
+            } else {
+                timeStr = String.format("%d:%02d", elapsedSec / 60, elapsedSec % 60);
+            }
+            waiting += " (" + timeStr + ")";
         }
-        String waiting = Localizer.getInstance().getMessage("lblWaitingForPlayer", waitingForPlayerName) + " (" + timeStr + ")";
         String yieldMsg = currentYieldMessage();
         showPromptMessageNoCancel(forPlayer, yieldMsg != null ? yieldMsg + "\n\n" + waiting : waiting);
     }
@@ -616,13 +640,25 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
 
     public void showPromptMessageNoCancel(final PlayerView playerView, final String message) {}
 
-    private String findWaitingForPlayerName(final PlayerView forPlayer) {
+    /** The player who holds priority, unless that is {@code forPlayer} or nobody. */
+    private String findPriorityHolderName(final PlayerView forPlayer) {
         if (gameView.getPlayers() != null) {
+            // A client goes by the host's word: its own copy of the flags is not updated by a pass on its own
+            final Integer told = priorityHolderId;
             for (PlayerView pv : gameView.getPlayers()) {
-                if (pv.getHasPriority() && (forPlayer == null || pv.getId() != forPlayer.getId())) {
+                final boolean holds = told != null ? pv.getId() == told : pv.getHasPriority();
+                if (holds && (forPlayer == null || pv.getId() != forPlayer.getId())) {
                     return pv.getName();
                 }
             }
+        }
+        return null;
+    }
+
+    private String findWaitingForPlayerName(final PlayerView forPlayer) {
+        final String holder = findPriorityHolderName(forPlayer);
+        if (holder != null) {
+            return holder;
         }
         // Fallback to turn player during mulligan/setup
         PlayerView turnPlayer = gameView.getPlayerTurn();

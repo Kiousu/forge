@@ -1,0 +1,88 @@
+package forge.gamemodes.net.client;
+
+import forge.gamemodes.net.CompatibleObjectDecoder;
+import forge.gamemodes.net.CompatibleObjectEncoder;
+import forge.gamemodes.net.IRemote;
+import forge.gamemodes.net.ProtocolGuiGame;
+import forge.gamemodes.net.event.GuiGameEvent;
+import forge.gamemodes.net.event.IdentifiableNetEvent;
+import forge.gamemodes.net.event.NetEvent;
+import forge.gui.GuiBase;
+import forge.gui.interfaces.IGuiBase;
+import forge.gui.interfaces.IGuiGame;
+import forge.player.HumanControlledGame;
+import io.netty.buffer.ByteBufAllocator;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.serialization.ClassResolvers;
+import org.mockito.Mockito;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static forge.gamemodes.net.ProtocolMethod.setGameView;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+
+/** The host's word on who holds priority, from the host's screen for a remote player to that player's own screen. */
+public class PriorityHolderNoticeShould {
+
+    private IGuiBase previousGuiBase;
+
+    @BeforeMethod
+    public void mockGuiBase() {
+        previousGuiBase = GuiBase.getInterface();
+        final IGuiBase guiBase = Mockito.mock(IGuiBase.class);
+        // Runs the GUI's half of each message at once, so the test sees it before the next message
+        Mockito.doAnswer(inv -> { ((Runnable) inv.getArgument(0)).run(); return null; }).when(guiBase).invokeInEdtLater(any());
+        GuiBase.setInterface(guiBase);
+    }
+
+    @AfterMethod
+    public void restoreGuiBase() {
+        GuiBase.setInterface(previousGuiBase);
+    }
+
+    // Fails if the host keeps the notice to itself, or if the client cannot find what to call for it
+    @Test
+    public void reachTheClientsScreen() throws Exception {
+        final HumanControlledGame g = new HumanControlledGame("Teammate", "Florence");
+        final int florence = g.game.getPlayers().get(2).getId();
+        final List<GuiGameEvent> sent = new ArrayList<>();
+        final ProtocolGuiGame host = new ProtocolGuiGame(new IRemote() {
+            @Override
+            public void send(final NetEvent event) {
+                sent.add((GuiGameEvent) event);
+            }
+
+            @Override
+            public Object sendAndWait(final IdentifiableNetEvent event) {
+                throw new AssertionError("no prompt expected: " + event);
+            }
+        });
+
+        host.setPriorityHolder(florence);
+
+        assertThat(sent).hasSize(1);
+        final IGuiGame clientScreen = Mockito.mock(IGuiGame.class);
+        // Handlers are added after the channel is active, so the handler's login on channelActive does not run
+        final EmbeddedChannel channel = new EmbeddedChannel();
+        channel.pipeline().addLast(
+                new CompatibleObjectEncoder(null),
+                new CompatibleObjectDecoder(9766 * 1024, ClassResolvers.cacheDisabled(null)),
+                new GameClientHandler(new FGameClient("Alice", clientScreen, "localhost", 0)));
+        final CompatibleObjectEncoder wire = new CompatibleObjectEncoder(null);
+        wire.setTracker(g.game.getTracker());
+        try {
+            channel.writeInbound(wire.encodeToBuf(new GuiGameEvent(setGameView, g.game.getView(), 0L), ByteBufAllocator.DEFAULT));
+            channel.writeInbound(wire.encodeToBuf(sent.get(0), ByteBufAllocator.DEFAULT));
+            channel.checkException();
+        } finally {
+            channel.finishAndReleaseAll();
+        }
+        verify(clientScreen).setPriorityHolder(florence);
+    }
+}

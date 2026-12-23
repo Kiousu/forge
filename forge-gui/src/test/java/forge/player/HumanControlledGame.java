@@ -20,6 +20,7 @@ import forge.util.Lang;
 import forge.util.Localizer;
 import org.mockito.Mockito;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -42,8 +43,9 @@ public final class HumanControlledGame {
         this(lobbyPlayer("Opponent"));
     }
 
-    public HumanControlledGame(final String opponentName) {
-        this(lobbyPlayer(opponentName));
+    /** One more human-controlled player per name, in turn order after the first player. */
+    public HumanControlledGame(final String... otherPlayerNames) {
+        this(Arrays.stream(otherPlayerNames).map(HumanControlledGame::lobbyPlayer).toArray(LobbyPlayer[]::new));
     }
 
     HumanControlledGame(final LobbyPlayer... opponents) {

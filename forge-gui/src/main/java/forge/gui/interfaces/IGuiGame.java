@@ -323,6 +323,11 @@ public interface IGuiGame {
 
     void awaitNextInput();
     void cancelAwaitNextInput();
+    /**
+     * The host's word on who holds priority now. A pass on its own sends a remote screen no player state, so
+     * that screen's own copy of the players can be several passes behind; its waiting prompt goes by this.
+     */
+    void setPriorityHolder(int playerId);
 
     void updateAutoPassPrompt();
 
