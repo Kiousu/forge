@@ -334,6 +334,35 @@ public class TwoHeadedGiantSeatTest {
         assertTrue(combat.isBlocking(spider));
     }
 
+    /**
+     * The game refuses a team's block that is illegal as a whole and has the team declare again (CR 805.10d): one
+     * creature on an attacker with menace, when the teammate adds no second one. The seat is told why, and after three
+     * declarations it withdraws its own blocks, so the combat goes on.
+     */
+    @Test(timeOut = 120_000)
+    public void aTeamBlockTheRulesKeepRefusingIsGivenUpAfterThreeDeclarations() {
+        final Scripted attacking = new Scripted();
+        final Scripted blocking = new Scripted();
+        final Table t = twoHeadedGiant(Map.of("a1", attacking, "a2", new Scripted(), "b1", blocking, "b2", new Scripted()), config());
+        final Player a1 = t.player("a1");
+        final Player b1 = t.player("b1");
+        final Card brute = put(a1, ZoneType.Battlefield, "Boggart Brute");
+        put(b1, ZoneType.Battlefield, "Grizzly Bears");
+        attacking.attacks = option -> option.contains("Boggart Brute") && option.contains("b1");
+        // the same half of a block every time; the limit of ten only ends the test where the seat never gives up
+        blocking.blocks = option -> option.contains("Grizzly Bears") && blocking.asked(DecisionKind.BLOCK).size() <= 10;
+
+        playUntil(t.game(), PhaseType.COMBAT_END);
+
+        final List<AgentRequest> asked = blocking.asked(DecisionKind.BLOCK);
+        assertEquals(asked.size(), 3, "declarations of a block the rules refuse");
+        assertTrue(asked.get(1).prompt().contains("cannot be blocked with 1 creatures"),
+                "the seat was not told why the team's block was refused: " + asked.get(1).prompt());
+        assertEquals(t.seats().get("b1").stats().defaults.get(), 1);
+        assertTrue(brute.isTapped(), "the Brute did not attack");
+        assertEquals(b1.getLife(), 27, "the unblocked Brute's 3 damage to the team");
+    }
+
     /** The teammate is named as a teammate, here and on the board, and only the other team is called opponents. */
     @Test
     public void theTeammateIsCalledATeammateAndNotAnOpponent() {

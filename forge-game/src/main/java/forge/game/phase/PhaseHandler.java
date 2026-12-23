@@ -792,6 +792,10 @@ public class PhaseHandler implements IHasForgeLog {
                 }
                 teamError = defendingTeam.size() > 1 ? CombatUtil.validateTeamBlock(combat, p) : null;
                 if (teamError != null) {
+                    // the refused block is taken back: a player whose creatures all blocked would not be asked again
+                    for (final Card blocker : CardLists.filterControlledBy(combat.getAllBlockers(), defendingTeam)) {
+                        combat.undoBlockingAssignment(blocker);
+                    }
                     for (final Player defender : defendingTeam) {
                         Objects.requireNonNullElse(defender.getDeclaresBlockers(), defender).getController().notifyOfValue(null, null, teamError);
                     }
