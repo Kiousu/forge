@@ -98,7 +98,9 @@ The stub agents (no model needed) drive the tests.
 
 ## The tiered agent
 
-Three models play one seat:
+Two models play one seat by default, Jev and the strategist. The reviewer is asked only with `--plan-continues off`
+(see "plan-continues" below): with it on, which is the default, everything the table gives the reviewer goes to the
+strategist.
 
 | Tier | Model | Gets |
 |------|-------|------|
@@ -112,7 +114,8 @@ them, with what was chosen, ahead of their next prompt. The strategist's request
 fallback (`fallbacks: "default"`), so a declined request is retried on another model by the API.
 
 Keys come from the environment: `ANTHROPIC_API_KEY`, and `JEV_API_KEY` (or `TYPESAFE_API_KEY`). Without a Jev key,
-or with `--jev off`, Haiku takes Jev's place.
+or with `--jev off`, the reviewer's tier takes Jev's place: the strategist by default, so every decision is a
+strategist call, and Haiku with `--plan-continues off`.
 
 Jev through OpenRouter (an OpenRouter API key, no waitlist): `--jev-provider openrouter` (or `jev-provider = openrouter`
 in `llm.properties`) sends Jev's questions to `https://openrouter.ai/api/v1/systemone` with the model
@@ -214,8 +217,9 @@ strategist answers that decision in the same call: its reply holds the plan, a r
 plays the choice without asking another model, and the two Claude tiers are told what was chosen so their conversations
 stay complete. An answer the game refuses goes to the usual models. `--plan-decides off` makes plans advice only.
 
-With `--plan-continues on` (off by default) the strategist takes the reviewer's place, and the reviewer is never
-asked. A plan is not a call of its own: it is a turn of the strategist's conversation for that turn of the game. What
+**plan-continues.** With `--plan-continues on` (the default) the strategist takes the reviewer's place, and the
+reviewer is never asked. `--plan-continues off` (or `plan-continues = off` in `llm.properties`) brings the three-tier
+route of the table back. A plan is not a call of its own: it is a turn of the strategist's conversation for that turn of the game. What
 Jev is sure of it still answers; what it is unsure of, and an opponent's spell on the stack, go to the conversation that
 holds the plan, so the model answers with the reasoning behind its plan in front of it. Those answers run at a lower
 effort (`--continue-effort`, `low` by default), set by a message of its own so that the conversation stays cached; a

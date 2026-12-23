@@ -60,6 +60,7 @@ public class TieredAgentTest {
         client = AnthropicOkHttpClient.builder().apiKey("test").baseUrl(anthropic.url()).maxRetries(0).build();
         settings = new TierSettings();
         settings.strategistModel = OPUS; // these tests tell the two Claude tiers apart by model name
+        settings.planContinues = false; // the three-tier route is tested as it is with the switch off; the tests of the switch turn it on
         settings.jevApiKey = "jev-key";
         settings.jevBaseUrl = jev.url();
     }

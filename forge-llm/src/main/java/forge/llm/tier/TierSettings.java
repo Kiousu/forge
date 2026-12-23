@@ -56,10 +56,10 @@ public final class TierSettings {
      * Keep the strategist's plan as the start of its conversation for that turn, and put the later decisions of the
      * turn that the fast model is unsure of to that conversation instead of the reviewer. The strategist then answers
      * with the reasoning behind its plan in front of it. In a session with no plan it answers them too, at its own
-     * effort: with this on the reviewer is never asked. Needs a model with per-message effort (Sonnet 5.5, Opus 5.5
-     * and later).
+     * effort: with this on the reviewer is never asked. On by default. Needs a model with per-message effort
+     * (Sonnet 5.5, Opus 5.5 and later).
      */
-    public boolean planContinues;
+    public boolean planContinues = true;
     /** The effort of those later decisions: the plan is thought through already. */
     public String strategistContinueEffort = "low";
     public String reviewerModel = "claude-haiku-5-5";

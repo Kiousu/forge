@@ -40,8 +40,9 @@ import forge.llm.tier.TieredAgent;
  *          --strategist-x-from N (a value for X that could be N or more is chosen by the strategist alone; default 5, 0 = never)
  *          --plans on|off   --response-plans on|off (a strategist plan in another player's turn, at the seat's first response decision)
  *          --plan-decides on|off (the strategist answers the decision a plan is made at, in the same call)
- *          --plan-continues on|off (off by default: the plan starts the strategist's conversation for the turn, and
- *                                  it answers what the fast model is unsure of there, in the reviewer's place)
+ *          --plan-continues on|off (on by default: the plan starts the strategist's conversation for the turn, and
+ *                                  it answers what the fast model is unsure of, in the reviewer's place; off brings
+ *                                  the reviewer back)
  *          --continue-effort E     (the effort of those answers; low by default)
  *          Keys: ANTHROPIC_API_KEY, and JEV_API_KEY or TYPESAFE_API_KEY, from the environment.
  * </pre>

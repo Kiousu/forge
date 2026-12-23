@@ -122,9 +122,9 @@ public class RunOptionsTest {
         assertEquals(s.reviewerEffort, "medium");
         assertEquals(s.strategistModel, "claude-sonnet-5-5", "Sonnet plans unless another strategist is named");
         assertEquals(parse("--strategist-model", "claude-opus-5-5").tierSettings().strategistModel, "claude-opus-5-5");
-        assertFalse(s.planContinues, "the strategist's plan is a call of its own unless asked otherwise");
+        assertTrue(s.planContinues, "the strategist stands in the reviewer's place unless asked otherwise");
         assertEquals(s.strategistContinueEffort, "low");
-        assertTrue(parse("--plan-continues", "on").tierSettings().planContinues);
+        assertFalse(parse("--plan-continues", "off").tierSettings().planContinues);
         assertEquals(parse("--plan-continues", "on", "--continue-effort", "medium").tierSettings().strategistContinueEffort, "medium");
         assertEquals(parse("--wait-for-model").playerConfig().decisionTimeoutSeconds, 0);
         assertFalse(parse("--jev", "off").tierSettings().jevEnabled);
