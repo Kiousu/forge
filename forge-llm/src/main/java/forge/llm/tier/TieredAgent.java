@@ -35,11 +35,13 @@ import forge.llm.prompt.SystemPrompt;
  * </ul>
  * The two Claude tiers keep one conversation per session. Prompts one tier never saw, because another answered
  * them, are held and sent ahead of its next prompt with a note of what was chosen, so each conversation stays
- * complete and only grows at the end. A strategist failure propagates: the controller then lets Forge's AI decide.
+ * complete and only grows at the end. A strategist failure propagates: no weaker model decides in its place, and the
+ * controller tries the decision again.
  *
- * <p>With {@link TierSettings#planContinues} a plan made at a decision is a turn of the strategist's conversation
- * for that session, and for the rest of the session the strategist takes the reviewer's place: what the decider is
- * unsure of is answered in that conversation, at a lower effort, with the plan's reasoning in front of the model.</p>
+ * <p>With {@link TierSettings#planContinues} the strategist takes the reviewer's place: the reviewer is never asked.
+ * A plan made at a decision is a turn of the strategist's conversation for that session, and what the decider is
+ * unsure of afterwards is answered in that conversation, at a lower effort, with the plan's reasoning in front of the
+ * model. In a session with no plan the strategist answers such a decision at its own effort.</p>
  */
 public final class TieredAgent implements ModelAgent {
 
@@ -93,6 +95,7 @@ public final class TieredAgent implements ModelAgent {
             for one, and is an empty string at every other decision. At those decisions, answer from the plan and the
             reasoning you already have in this conversation: work a decision through again only where the board has
             changed in a way the plan did not expect.
+            A conversation that holds no plan asks you for a decision alone: work it through from the position.
             """;
 
     /** Added to a plan's instructions when the plan is made at a decision the strategist answers with it. */
@@ -280,14 +283,9 @@ public final class TieredAgent implements ModelAgent {
             String note = null;
 
             if (tier == Tier.STRATEGIST && request.context().strategistFirst()) {
-                // a decision the controller sends straight to the strategist; if it cannot be reached, the reviewer decides
-                try {
-                    return askStrategist(request, route, saw, null, null);
-                } catch (RuntimeException e) {
-                    Logger.warn("tiered agent: the strategist failed on a decision sent straight to it ({}); asking the reviewer", e.toString());
-                    note = "The strategist could not be reached for this decision, so you decide it.";
-                    tier = Tier.REVIEWER;
-                }
+                // a decision the controller sends straight to the strategist; if it cannot be reached, this try of the
+                // decision has failed: no weaker model decides in its place
+                return askStrategist(request, route, saw, null, null);
             }
             if (tier == Tier.DECIDER) {
                 final DeciderOutcome d = tryDecider(request);
@@ -297,17 +295,16 @@ public final class TieredAgent implements ModelAgent {
                 note = d.note();
                 tier = Tier.REVIEWER;
             }
-            if (tier == Tier.REVIEWER && settings.planContinues && route.planned) {
-                // the strategist planned this turn in this conversation: it answers there, in the reviewer's place
-                try {
-                    final AgentChoice choice = askStrategist(request, route, saw, note, settings.strategistContinueEffort);
-                    stats.continued.incrementAndGet();
-                    return choice;
-                } catch (RuntimeException e) {
-                    Logger.warn("tiered agent: the strategist failed on a decision of its planned turn ({}); asking the reviewer", e.toString());
-                    final String unreachable = "The strategist could not be reached for this decision, so you decide it.";
-                    note = note == null || note.isBlank() ? unreachable : note + "\n" + unreachable;
+            if (tier == Tier.REVIEWER && settings.planContinues) {
+                // the strategist stands in the reviewer's place. In a turn it planned it answers in the plan's
+                // conversation, at the lower effort; in a session with no plan (a block before anything could be
+                // responded to, a plan that failed) it answers at its own effort. A failure is a failure of this try.
+                if (!route.planned) {
+                    return askStrategist(request, route, saw, note, null);
                 }
+                final AgentChoice choice = askStrategist(request, route, saw, note, settings.strategistContinueEffort);
+                stats.continued.incrementAndGet();
+                return choice;
             }
             if (tier == Tier.REVIEWER) {
                 final String text = pending(route, Tier.REVIEWER) + withNote(request.prompt(), note);

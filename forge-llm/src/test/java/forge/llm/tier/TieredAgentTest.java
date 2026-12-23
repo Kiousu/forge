@@ -46,6 +46,10 @@ public class TieredAgentTest {
 
     @BeforeMethod
     public void start() throws Exception {
+        // an answer a test queued and no model was asked for must not reach the next test
+        jevAnswers.clear();
+        haikuAnswers.clear();
+        opusAnswers.clear();
         jev = new FakeServer(r -> jevAnswers.isEmpty() ? new FakeServer.Response(500, "{}", 0) : jevAnswers.poll());
         anthropic = new FakeServer(r -> {
             final String model = JsonParser.parseString(r.body()).getAsJsonObject().get("model").getAsString();
@@ -335,17 +339,18 @@ public class TieredAgentTest {
         assertEquals(agent.stats().answered.get(Tier.STRATEGIST).get(), 1);
     }
 
-    /** If the strategist cannot be reached for such a decision, the reviewer decides, as it would have before. */
+    /**
+     * If the strategist cannot be reached for such a decision, that try of the decision has failed: no weaker model
+     * decides in its place. The controller tries the decision again.
+     */
     @Test
-    public void aDecisionMarkedForTheStrategistFallsToTheReviewerWhenTheStrategistFails() {
+    public void aDecisionMarkedForTheStrategistIsNotGivenToTheReviewerWhenTheStrategistFails() {
         haikuAnswers.add("{\"reason\":\"a modest draw\",\"ids\":[1]}");
         final TieredAgent agent = agent(true);
-        final AgentChoice c = agent.decide(forTheStrategist("x"));
-        assertEquals(c.actionIds(), List.of(1));
+        assertThrows(RuntimeException.class, () -> agent.decide(forTheStrategist("x")));
         assertEquals(agent.stats().failures.get(Tier.STRATEGIST).get(), 1);
-        assertEquals(jev.received.size(), 0, "the decider is still not asked");
-        assertTrue(lastUserText(anthropicBodies(HAIKU).get(0)).contains("The strategist could not be reached"),
-                lastUserText(anthropicBodies(HAIKU).get(0)));
+        assertEquals(jev.received.size(), 0, "the decider is not asked");
+        assertEquals(anthropicBodies(HAIKU).size(), 0, "nor the reviewer");
     }
 
     /**
@@ -482,26 +487,49 @@ public class TieredAgentTest {
         assertEquals(anthropicBodies(HAIKU).size(), 0);
     }
 
-    /** If the strategist cannot be reached for a decision of its planned turn, the reviewer decides it. */
+    /**
+     * If the strategist cannot be reached for a decision of its planned turn, that try has failed and the reviewer is
+     * not asked. The conversation is as it was, so the next try of the decision continues it.
+     */
     @Test
-    public void whenTheStrategistCannotContinueTheReviewerDecides() {
+    public void whenTheStrategistCannotContinueTheTryFailsAndTheReviewerIsNotAsked() {
         final TieredAgent agent = agentInAPlannedTurn();
         haikuAnswers.add("{\"reason\":\"pass\",\"ids\":[0],\"escalate\":false}");
-        final AgentChoice c = agent.decide(priority(TURN, false, "THE SECOND PROMPT", 0, true));
-        assertEquals(c.actionIds(), List.of(0));
-        final String shown = lastUserText(anthropicBodies(HAIKU).get(0));
-        assertTrue(shown.contains("The strategist could not be reached"), shown);
-        assertTrue(shown.contains("THE FIRST PROMPT"), "the reviewer is shown the decision the plan answered: " + shown);
+        assertThrows(RuntimeException.class, () -> agent.decide(priority(TURN, false, "THE SECOND PROMPT", 0, true)));
+        assertEquals(anthropicBodies(HAIKU).size(), 0, "the reviewer does not decide in the strategist's place");
+
+        opusAnswers.add("{\"plan\":\"\",\"reason\":\"as planned\",\"ids\":[0]}");
+        assertEquals(agent.decide(priority(TURN, false, "THE SECOND PROMPT", 0, true)).actionIds(), List.of(0));
+        final List<JsonObject> bodies = anthropicBodies(OPUS);
+        final JsonObject again = bodies.get(bodies.size() - 1);
+        assertTrue(again.getAsJsonArray("messages").get(0).toString().contains("Write the plan for turn 5"), "the plan is still in front");
+        assertEquals(anthropicBodies(HAIKU).size(), 0);
     }
 
-    /** A session the strategist made no plan in is routed as before, also with plan-continues on. */
+    /**
+     * With plan-continues on the strategist stands in the reviewer's place everywhere: a decision the fast model is
+     * unsure of in a session with no plan (a block before anything could be responded to, a turn whose plan failed)
+     * goes to the strategist too, at its own effort, and opens the session's conversation.
+     */
     @Test
-    public void aSessionWithoutAPlanStillGoesToTheReviewer() {
+    public void withPlanContinuesOnASessionWithoutAPlanGoesToTheStrategistAndNotTheReviewer() {
         settings.planContinues = true;
         jevAnswers.add(FakeServer.Response.ok(jevChoice("o2", 0.3)));
         haikuAnswers.add("{\"reason\":\"fine\",\"ids\":[2],\"escalate\":false}");
-        assertEquals(agent(true).decide(priority("Alice-T6-resp", true, "A PROMPT", 0, false)).actionIds(), List.of(2));
-        assertEquals(anthropicBodies(OPUS).size(), 0);
+        opusAnswers.add("{\"plan\":\"\",\"reason\":\"block with the Frog\",\"ids\":[1]}");
+        final TieredAgent agent = agent(true);
+
+        final AgentChoice c = agent.decide(priority("Alice-T6-resp", true, "A PROMPT", 0, false));
+
+        assertEquals(c.actionIds(), List.of(1));
+        assertEquals(c.reasoning(), "block with the Frog");
+        assertEquals(anthropicBodies(HAIKU).size(), 0, "the reviewer is not asked");
+        final JsonObject body = anthropicBodies(OPUS).get(0);
+        assertEquals(body.getAsJsonObject("output_config").get("effort").getAsString(), "xhigh");
+        assertEquals(body.getAsJsonArray("messages").size(), 1, "no plan in front and no change of effort: " + body.getAsJsonArray("messages"));
+        assertTrue(lastUserText(body).contains("A PROMPT") && lastUserText(body).contains("A fast model leaned towards"), lastUserText(body));
+        assertEquals(agent.stats().continued.get(), 0, "it continues no plan");
+        assertTrue(body.get("system").toString().contains("A conversation that holds no plan"), "its rules cover such a session");
     }
 
     /** A second plan in the same session (the turn plan made again after the draw) is thought through at full effort. */

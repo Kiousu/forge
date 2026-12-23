@@ -104,7 +104,7 @@ Three models play one seat:
 |------|-------|------|
 | Decider | TypeSafe Jev (`jev-latest`, or `typesafe/jev-1.14` through AI/ML API) | every decision first, as typed questions over a self-contained snapshot of the game |
 | Reviewer | `claude-haiku-5-5`, low effort | what Jev is unsure of (below the confidence threshold, default 0.8), cannot express, or misses its 3 s deadline on; and priority with an opponent's spell or ability on the stack, which skips Jev (`--stack-tier strategist` sends those straight to the strategist) |
-| Strategist | `claude-sonnet-5-5` by default (`--strategist-model claude-opus-5-5` for Opus, at twice the price), xhigh effort (output limit 64,000 tokens, thinking included) | the game plan and the turn plans, every decision before the first turn (a companion, who plays first, a mulligan, the cards to put back), a value for X that could be 5 or more (`--strategist-x-from`; asked once, for the number, and played as answered; the reviewer decides if the strategist cannot be reached), whatever Haiku passes up or fails on (20 s deadline), and re-asks of rejected answers |
+| Strategist | `claude-sonnet-5-5` by default (`--strategist-model claude-opus-5-5` for Opus, at twice the price), xhigh effort (output limit 64,000 tokens, thinking included) | the game plan and the turn plans, every decision before the first turn (a companion, who plays first, a mulligan, the cards to put back), a value for X that could be 5 or more (`--strategist-x-from`; asked once, for the number, and played as answered), whatever Haiku passes up or fails on (20 s deadline), and re-asks of rejected answers |
 
 If the strategist fails or misses its 300 s deadline, that try of the decision has failed, and it is tried again as described above. `--wait-for-model` removes every
 deadline. Haiku and the strategist each keep one conversation per session; decisions another tier answered are replayed to
@@ -214,14 +214,19 @@ strategist answers that decision in the same call: its reply holds the plan, a r
 plays the choice without asking another model, and the two Claude tiers are told what was chosen so their conversations
 stay complete. An answer the game refuses goes to the usual models. `--plan-decides off` makes plans advice only.
 
-With `--plan-continues on` (off by default) a plan is not a call of its own: it is a turn of the strategist's
-conversation for that turn of the game, and for the rest of that turn the strategist takes the reviewer's place. What
+With `--plan-continues on` (off by default) the strategist takes the reviewer's place, and the reviewer is never
+asked. A plan is not a call of its own: it is a turn of the strategist's conversation for that turn of the game. What
 Jev is sure of it still answers; what it is unsure of, and an opponent's spell on the stack, go to the conversation that
 holds the plan, so the model answers with the reasoning behind its plan in front of it. Those answers run at a lower
 effort (`--continue-effort`, `low` by default), set by a message of its own so that the conversation stays cached; a
-second plan in the same turn runs at the strategist's own effort again. If the strategist cannot be reached, the
-reviewer decides. It needs plan-decides on and a model with per-message effort (Sonnet 5.5, Opus 5.5 or later), and it
-costs more: each such answer is a strategist call.
+second plan in the same turn runs at the strategist's own effort again. A session can be without a plan: in another
+player's turn one is made only at a priority decision with something to respond with, so a block or a forced choice
+can come first, and a plan can fail. There the strategist answers what Jev is unsure of at its own effort. It needs
+plan-decides on (without it no session has a plan in its conversation) and a model with per-message effort (Sonnet
+5.5, Opus 5.5 or later), and it costs more: each such answer is a strategist call.
+
+If the strategist cannot be reached, in either mode, no other model decides in its place: that try of the decision has
+failed and is tried again as described above.
 Each is made from a
 self-contained view of the game: the decklist, what is left in the library, memory, recent events and the board.
 Both go into every later prompt and into the state Jev reads, and the reviewer is told to follow them unless the
