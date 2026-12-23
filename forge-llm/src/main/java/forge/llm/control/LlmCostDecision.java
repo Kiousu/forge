@@ -17,6 +17,7 @@ import forge.card.MagicColor;
 import forge.game.Game;
 import forge.game.GameEntityCounterTable;
 import forge.game.ability.AbilityUtils;
+import forge.game.ability.effects.RollDiceEffect;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.card.CardCollectionView;
@@ -55,6 +56,7 @@ import forge.game.cost.CostPutCounter;
 import forge.game.cost.CostPutCounterYou;
 import forge.game.cost.CostRemoveAnyCounter;
 import forge.game.cost.CostRemoveCounter;
+import forge.game.cost.CostRemoveStoredRoll;
 import forge.game.cost.CostReturn;
 import forge.game.cost.CostReveal;
 import forge.game.cost.CostRevealChosen;
@@ -808,6 +810,28 @@ public class LlmCostDecision extends CostDecisionMakerBase {
             return null;
         }
         return PaymentDecision.number(c);
+    }
+
+    /** A stored roll of the source to reroll or take off, as the human is asked: the model picks the roll. */
+    @Override
+    public PaymentDecision visit(final CostRemoveStoredRoll cost) {
+        if (!cost.canPay(ability, player, isEffect())) {
+            return null;
+        }
+        if (cost.getAmount().equals("All")) {
+            return PaymentDecision.number(1);
+        }
+        final List<Integer> storedRolls = source.getStoredRolls();
+        if (storedRolls == null || storedRolls.isEmpty()) {
+            return null;
+        }
+        if (cost.getValidResult() != null) {
+            final int valid = Integer.parseInt(cost.getValidResult());
+            return storedRolls.contains(valid) ? PaymentDecision.number(valid) : null;
+        }
+        final List<RollDiceEffect.DieRollResult> stored = RollDiceEffect.getResultsList(storedRolls, 6, source.getController());
+        final RollDiceEffect.DieRollResult chosen = player.getController().chooseRollToModify(stored);
+        return chosen == null ? null : PaymentDecision.number(chosen.getModifiedValue());
     }
 
     @Override

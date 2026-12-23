@@ -835,21 +835,36 @@ public abstract class AnsweringController extends PlayerControllerAi implements 
     }
 
     @Override
-    public List<Integer> chooseDiceToReroll(List<Integer> rolls) {
-        if (rolls.isEmpty()) {
+    public List<RollDiceEffect.DieRollResult> chooseDiceToReroll(List<RollDiceEffect.DieRollResult> rolls, int min, int max) {
+        final int hi = Math.min(max, rolls.size());
+        final int lo = Math.max(0, Math.min(min, hi));
+        if (hi <= 0) {
             return new ArrayList<>();
         }
-        return ask("dice to reroll", () -> pick("Reroll", "You may reroll any of these dice. Choose the ones to reroll.",
-                labelled(rolls, String::valueOf, "k"), 0, rolls.size()), ArrayList::new);
+        final String question = lo == 0 ? "You may reroll up to " + hi + " of these dice. Choose the ones to reroll (or none)."
+                : "Choose " + (lo == hi ? String.valueOf(lo) : lo + " to " + hi) + " of these dice to reroll.";
+        return ask("dice to reroll", () -> pick("Reroll", question,
+                labelled(rolls, RollDiceEffect.DieRollResult::toString, "k"), lo, hi), () -> first(rolls, lo));
     }
 
     @Override
-    public Integer chooseRollToModify(List<Integer> rolls) {
+    public RollDiceEffect.DieRollResult chooseRollToModify(List<RollDiceEffect.DieRollResult> rolls) {
         if (rolls.isEmpty()) {
             return null;
         }
         return askOne("a roll to modify", "Modify a roll", "You may choose a die roll to modify (or none).",
-                labelled(rolls, String::valueOf, "k"), true, () -> null);
+                labelled(rolls, RollDiceEffect.DieRollResult::toString, "k"), true, () -> null);
+    }
+
+    /** An ability that changes a die roll (a reroll, an added number, a replaced result), or none of them. */
+    @Override
+    public StaticAbility chooseAbilityToModifyWith(List<StaticAbility> abilities, String message) {
+        if (abilities.isEmpty()) {
+            return null;
+        }
+        return askOne("an ability for a die roll", "Die roll", (message == null ? "" : message + " ")
+                        + "You may use one of these abilities on the die roll (or none).",
+                labelled(abilities, st -> name(st.getHostCard()) + ": " + st, "k"), true, () -> null);
     }
 
     @Override
