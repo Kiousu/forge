@@ -304,6 +304,9 @@ public class HostedMatch {
             }
         }
 
+        // Each person's screen names another person while that one is asked something
+        AskedPlayerAnnouncer.watch(humanControllers);
+
         final ReplaySession replay = ReplaySession.begin(game, humanControllers);
         if (duelLogTarget != null && !humanControllers.isEmpty()) {
             duelLog = DuelLogWriter.begin(game, humanControllers.get(0).getPlayer(), duelLogTarget);

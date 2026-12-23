@@ -16,6 +16,7 @@ import forge.game.player.IHasIcon;
 import forge.game.player.PlayerView;
 import forge.game.spellability.SpellAbilityView;
 import forge.game.zone.ZoneType;
+import forge.gamemodes.match.AskedPlayerAnnouncer;
 import forge.gamemodes.match.DrawOfferMessage;
 import forge.gamemodes.match.Selection;
 import forge.gamemodes.match.YieldUpdate;
@@ -35,6 +36,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -69,6 +71,10 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
 
     private GameEventForwarder forwarder;
     private boolean flushing;
+    private volatile AskedPlayerAnnouncer askedAnnouncer;
+    /** What the client was last told of whom it waits for, to tell it again when it comes back with a new view. */
+    private volatile Integer priorityHolderSaid;
+    private volatile int decidingPlayerSaid = -1;
 
     public ProtocolGuiGame(final IRemote remote) {
         sender = new GameProtocolSender(remote);
@@ -170,7 +176,7 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
      */
     private <T> T sendAndWait(final ProtocolMethod method, final Object... args) {
         if (paused) { return null; }
-        return sender.sendAndWait(method, args);
+        return whileAsked(() -> sender.sendAndWait(method, args));
     }
 
     /**
@@ -181,7 +187,26 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
     private <T> T syncAndSendAndWait(final ProtocolMethod method, final Object... args) {
         if (paused) { return null; }
         updateGameView();
-        return sender.sendAndWait(method, args);
+        return whileAsked(() -> sender.sendAndWait(method, args));
+    }
+
+    /** The other people's screens name this remote player for as long as the host waits for the reply. */
+    private <T> T whileAsked(final Supplier<T> question) {
+        final AskedPlayerAnnouncer announcer = askedAnnouncer;
+        if (announcer == null) {
+            return question.get();
+        }
+        announcer.dialog(true);
+        try {
+            return question.get();
+        } finally {
+            announcer.dialog(false);
+        }
+    }
+
+    /** Set for each game; null when no other person has a screen of their own. */
+    public void setAskedAnnouncer(final AskedPlayerAnnouncer announcer) {
+        askedAnnouncer = announcer;
     }
 
     /**
@@ -268,6 +293,8 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
         if (newGame) {
             boundGameId = gameView.getId();
             resetSync();
+            priorityHolderSaid = null;
+            decidingPlayerSaid = -1;
         }
         onTrackerBound(gameView.getTracker(), syncManager.getConsumerId());
         // A new game's full state goes out with the openView that always follows
@@ -295,6 +322,13 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
             if (!logEvents.isEmpty()) {
                 sendEventsOnly(logEvents);
             }
+        }
+        // A client that comes back builds a new view, which knows neither name; a new game has none yet
+        if (priorityHolderSaid != null) {
+            setPriorityHolder(priorityHolderSaid);
+        }
+        if (decidingPlayerSaid >= 0) {
+            setDecidingPlayer(decidingPlayerSaid);
         }
     }
 
@@ -530,12 +564,14 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
     // The client names whom it waits for by these two. An id alone, so send suffices
     @Override
     public void setPriorityHolder(final int playerId) {
+        priorityHolderSaid = playerId;
         netLog.info("[Waiting] {} {}: priority holder {}", sentOrNot(), remotePlayer(), nameOfPlayer(playerId));
         send(ProtocolMethod.setPriorityHolder, playerId);
     }
 
     @Override
     public void setDecidingPlayer(final int playerId) {
+        decidingPlayerSaid = playerId;
         netLog.info("[Waiting] {} {}: deciding {}", sentOrNot(), remotePlayer(), nameOfPlayer(playerId));
         send(ProtocolMethod.setDecidingPlayer, playerId);
     }
