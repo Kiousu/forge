@@ -347,6 +347,17 @@ public class FormatsSeatTest {
         assertTrue(tiny.contains("not from your hand or library"), tiny.substring(0, 700));
     }
 
+    /**
+     * Two-Headed Giant with Commander, as Wizards' format page has it and Forge plays it: commander damage counts against
+     * the team, whichever of its players it was dealt to.
+     */
+    @Test
+    public void commanderDamageInTwoHeadedGiantIsTheTeams() {
+        final String first = played("two-headed-giant-commander").firstPrompt("P1");
+        assertTrue(first.contains("a team loses when a single commander has dealt 21 combat damage to its players together"), first.substring(0, 1500));
+        assertFalse(first.contains("a player who has taken 21 combat damage"), first.substring(0, 1500));
+    }
+
     @Test
     public void aDuelCommanderSeatSeesItsCommander() {
         final String first = played("duel-commander").firstPrompt("P1");

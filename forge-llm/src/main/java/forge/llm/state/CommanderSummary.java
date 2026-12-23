@@ -93,9 +93,12 @@ public final class CommanderSummary {
                 ? "if it would go to the graveyard or exile you may put it into the command zone instead (not from your hand or library); "
                 : "if it would go to your hand, library, graveyard or exile you may put it into the command zone instead; ";
         return "Commander rules: you may cast your commander from the command zone (each earlier cast adds {2}); " + back
-                + (countsCommanderDamage(game)
-                ? "a player who has taken " + LETHAL_COMMANDER_DAMAGE + " combat damage from a single commander loses. "
-                : "this format has no commander damage rule: damage from a commander is ordinary damage. ")
+                + (!countsCommanderDamage(game)
+                ? "this format has no commander damage rule: damage from a commander is ordinary damage. "
+                // with Two-Headed Giant, the format page counts it against the team, and so does Forge
+                : game.getRules().hasSharedTeamTurns()
+                ? "a team loses when a single commander has dealt " + LETHAL_COMMANDER_DAMAGE + " combat damage to its players together. "
+                : "a player who has taken " + LETHAL_COMMANDER_DAMAGE + " combat damage from a single commander loses. ")
                 + (oathbreaker ? "Your commander is your Oathbreaker, a planeswalker, and with it comes a signature spell: you may cast "
                   + "the signature spell from the command zone only while your Oathbreaker is on the battlefield under your control, "
                   + "it has its own {2} for each earlier cast, and it always goes back to the command zone. " : "")
