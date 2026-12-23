@@ -328,6 +328,11 @@ public interface IGuiGame {
      * that screen's own copy of the players can be several passes behind; its waiting prompt goes by this.
      */
     void setPriorityHolder(int playerId);
+    /**
+     * A seat that takes its time over what it is asked says so: while it is deciding, the waiting prompt names it,
+     * whoever holds priority. -1 when it has answered.
+     */
+    void setDecidingPlayer(int playerId);
 
     void updateAutoPassPrompt();
 

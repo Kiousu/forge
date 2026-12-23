@@ -21,16 +21,22 @@ import org.testng.annotations.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static forge.gamemodes.net.ProtocolMethod.setGameView;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 
-/** The host's word on who holds priority, from the host's screen for a remote player to that player's own screen. */
-public class PriorityHolderNoticeShould {
+/**
+ * The host's word on whom a screen waits for, from the host's screen object for a remote player to that player's
+ * own screen.
+ */
+public class WaitingNoticeShould {
 
     private IGuiBase previousGuiBase;
+    private HumanControlledGame game;
+    private int florence;
 
     @BeforeMethod
     public void mockGuiBase() {
@@ -39,6 +45,8 @@ public class PriorityHolderNoticeShould {
         // Runs the GUI's half of each message at once, so the test sees it before the next message
         Mockito.doAnswer(inv -> { ((Runnable) inv.getArgument(0)).run(); return null; }).when(guiBase).invokeInEdtLater(any());
         GuiBase.setInterface(guiBase);
+        game = new HumanControlledGame("Teammate", "Florence");
+        florence = game.game.getPlayers().get(2).getId();
     }
 
     @AfterMethod
@@ -48,9 +56,22 @@ public class PriorityHolderNoticeShould {
 
     // Fails if the host keeps the notice to itself, or if the client cannot find what to call for it
     @Test
-    public void reachTheClientsScreen() throws Exception {
-        final HumanControlledGame g = new HumanControlledGame("Teammate", "Florence");
-        final int florence = g.game.getPlayers().get(2).getId();
+    public void carryThePriorityHolderToTheClientsScreen() throws Exception {
+        final IGuiGame clientScreen = afterTheHost(host -> host.setPriorityHolder(florence));
+
+        verify(clientScreen).setPriorityHolder(florence);
+    }
+
+    // Fails if the host keeps the notice to itself, or if the client cannot find what to call for it
+    @Test
+    public void carryTheDecidingSeatToTheClientsScreen() throws Exception {
+        final IGuiGame clientScreen = afterTheHost(host -> host.setDecidingPlayer(florence));
+
+        verify(clientScreen).setDecidingPlayer(florence);
+    }
+
+    /** The client's screen, after the one message the host's screen object sent for {@code notice} has reached it. */
+    private IGuiGame afterTheHost(final Consumer<ProtocolGuiGame> notice) throws Exception {
         final List<GuiGameEvent> sent = new ArrayList<>();
         final ProtocolGuiGame host = new ProtocolGuiGame(new IRemote() {
             @Override
@@ -64,7 +85,7 @@ public class PriorityHolderNoticeShould {
             }
         });
 
-        host.setPriorityHolder(florence);
+        notice.accept(host);
 
         assertThat(sent).hasSize(1);
         final IGuiGame clientScreen = Mockito.mock(IGuiGame.class);
@@ -75,14 +96,14 @@ public class PriorityHolderNoticeShould {
                 new CompatibleObjectDecoder(9766 * 1024, ClassResolvers.cacheDisabled(null)),
                 new GameClientHandler(new FGameClient("Alice", clientScreen, "localhost", 0)));
         final CompatibleObjectEncoder wire = new CompatibleObjectEncoder(null);
-        wire.setTracker(g.game.getTracker());
+        wire.setTracker(game.game.getTracker());
         try {
-            channel.writeInbound(wire.encodeToBuf(new GuiGameEvent(setGameView, g.game.getView(), 0L), ByteBufAllocator.DEFAULT));
+            channel.writeInbound(wire.encodeToBuf(new GuiGameEvent(setGameView, game.game.getView(), 0L), ByteBufAllocator.DEFAULT));
             channel.writeInbound(wire.encodeToBuf(sent.get(0), ByteBufAllocator.DEFAULT));
             channel.checkException();
         } finally {
             channel.finishAndReleaseAll();
         }
-        verify(clientScreen).setPriorityHolder(florence);
+        return clientScreen;
     }
 }

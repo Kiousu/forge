@@ -527,10 +527,27 @@ public class ProtocolGuiGame extends NetworkGuiGame implements IHasForgeLog {
         send(ProtocolMethod.awaitNextInput);
     }
 
-    // The client names whom it waits for by this. An id alone, so send suffices
+    // The client names whom it waits for by these two. An id alone, so send suffices
     @Override
     public void setPriorityHolder(final int playerId) {
+        netLog.info("[Waiting] {} {}: priority holder {}", sentOrNot(), remotePlayer(), nameOfPlayer(playerId));
         send(ProtocolMethod.setPriorityHolder, playerId);
+    }
+
+    @Override
+    public void setDecidingPlayer(final int playerId) {
+        netLog.info("[Waiting] {} {}: deciding {}", sentOrNot(), remotePlayer(), nameOfPlayer(playerId));
+        send(ProtocolMethod.setDecidingPlayer, playerId);
+    }
+
+    /** For the log: send drops everything while the client is away. */
+    private String sentOrNot() {
+        return paused ? "not sent (client away) to" : "sent to";
+    }
+
+    private String remotePlayer() {
+        final PlayerView player = getCurrentPlayer();
+        return player == null ? "?" : player.getName();
     }
 
     @Override

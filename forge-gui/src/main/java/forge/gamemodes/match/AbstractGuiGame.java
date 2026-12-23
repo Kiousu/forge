@@ -30,6 +30,7 @@ import forge.player.PlayerZoneUpdates;
 import forge.trackable.TrackableObject;
 import forge.trackable.TrackableTypes;
 import forge.util.FSerializableFunction;
+import forge.util.IHasForgeLog;
 import forge.util.Localizer;
 
 import org.apache.commons.lang3.StringUtils;
@@ -53,6 +54,10 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
     private String waitingForName;
     /** The player the host says holds priority; null until it has said so, as on the host's own screen and in a local game. */
     private volatile Integer priorityHolderId;
+    /** A seat that has said it is deciding; -1 while none is. */
+    private volatile int decidingPlayerId = -1;
+    /** Whether the prompt shows whom this screen waits for; false from when anything else is shown. */
+    private volatile boolean waitingPromptShown;
 
     @Override
     public boolean isNetGame() {
@@ -154,6 +159,7 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
         gameView = gameView0;
         // A whole view carries the players' own flags up to date, and a new game numbers its players anew
         priorityHolderId = null;
+        decidingPlayerId = -1;
     }
 
     public final IGameController getGameController() {
@@ -526,6 +532,55 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
     @Override
     public void setPriorityHolder(final int playerId) {
         priorityHolderId = playerId;
+        IHasForgeLog.netLog.info("[Waiting] {}'s screen told: priority holder {}", screenOwner(), nameOfPlayer(playerId));
+    }
+
+    @Override
+    public void setDecidingPlayer(final int playerId) {
+        decidingPlayerId = playerId;
+        IHasForgeLog.netLog.info("[Waiting] {}'s screen told: deciding {}", screenOwner(), nameOfPlayer(playerId));
+        // A seat that starts deciding is shown at once, not at the clock's next tick. When it has answered, the
+        // tick puts the name right, so two questions in a row do not flicker; a game without a network has no
+        // clock, so there the name is put right at once too
+        if (playerId >= 0 || waitingTimer == null) {
+            FThreads.invokeInEdtLater(this::showAwaitedPlayerNow);
+        }
+    }
+
+    private void showAwaitedPlayerNow() {
+        if (!waitingPromptShown) {
+            return; // the prompt asks this screen's own player something, or shows something else
+        }
+        final PlayerView forPlayer = getCurrentPlayer();
+        if (waitingTimer != null) {
+            updateWaitingDisplay(forPlayer);
+            return;
+        }
+        final String awaited = findAwaitedPlayerName(forPlayer);
+        if (awaited != null && !awaited.equals(waitingForName)) {
+            updatePromptForAwait(forPlayer);
+        }
+    }
+
+    /** For the log: the player this screen belongs to. */
+    private String screenOwner() {
+        final PlayerView owner = getCurrentPlayer();
+        return owner == null ? "?" : owner.getName();
+    }
+
+    /** For the log: the player with this id in the game shown, "nobody" for -1. */
+    protected final String nameOfPlayer(final int playerId) {
+        if (playerId < 0) {
+            return "nobody";
+        }
+        if (gameView != null && gameView.getPlayers() != null) {
+            for (final PlayerView pv : gameView.getPlayers()) {
+                if (pv.getId() == playerId) {
+                    return pv.getName();
+                }
+            }
+        }
+        return "player " + playerId;
     }
 
     private void checkAwaitNextInputTimer() {
@@ -553,7 +608,16 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
             showPromptMessage(playerView, waiting);
             updateButtons(playerView, false, false, false);
         }
+        this.waitingForName = waitingForName;
+        waitingPromptShown = true; // after the prompt is shown: showing a prompt ends a wait for one
+        logWaitingShown(playerView, waiting);
         return waitingForName;
+    }
+
+    private void logWaitingShown(final PlayerView forPlayer, final String waiting) {
+        if (networkGame) {
+            IHasForgeLog.netLog.info("[Waiting] {}'s screen shows: {}", forPlayer == null ? "?" : forPlayer.getName(), waiting);
+        }
     }
 
     protected String currentYieldMessage() {
@@ -604,14 +668,16 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
     }
 
     private void updateWaitingDisplay(final PlayerView forPlayer) {
-        // Priority moves on while this player waits, with more than two players to a player other than the one
-        // first named: the clock follows it and counts that player's time. Only a holder counts, never a guess,
-        // so the name stays while this screen's own player nominally holds priority
-        final String holder = findPriorityHolderName(forPlayer);
-        final boolean moved = holder != null && !holder.equals(waitingForName);
+        // Whom this screen waits for changes while its player waits, with more than two players to a player other
+        // than the one first named: the clock follows and counts that player's time. Only a seat that says it is
+        // deciding or a holder counts, never a guess, so the name stays while this screen's own player nominally
+        // holds priority
+        final String awaited = findAwaitedPlayerName(forPlayer);
+        final boolean moved = awaited != null && !awaited.equals(waitingForName);
         if (moved) {
-            waitingForName = holder;
+            waitingForName = awaited;
             waitingStartTime = System.currentTimeMillis();
+            logWaitingShown(forPlayer, Localizer.getInstance().getMessage("lblWaitingForPlayer", awaited));
         }
         long elapsedSec = (System.currentTimeMillis() - waitingStartTime) / 1000;
         if (elapsedSec < 2 && !moved) {
@@ -640,9 +706,20 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
 
     public void showPromptMessageNoCancel(final PlayerView playerView, final String message) {}
 
-    /** The player who holds priority, unless that is {@code forPlayer} or nobody. */
-    private String findPriorityHolderName(final PlayerView forPlayer) {
+    /**
+     * The player this screen is known to wait for: a seat that has said it is deciding, else whoever holds priority.
+     * Null if that is {@code forPlayer} or nobody.
+     */
+    private String findAwaitedPlayerName(final PlayerView forPlayer) {
         if (gameView.getPlayers() != null) {
+            final int deciding = decidingPlayerId;
+            if (deciding >= 0) {
+                for (PlayerView pv : gameView.getPlayers()) {
+                    if (pv.getId() == deciding && (forPlayer == null || pv.getId() != forPlayer.getId())) {
+                        return pv.getName();
+                    }
+                }
+            }
             // A client goes by the host's word: its own copy of the flags is not updated by a pass on its own
             final Integer told = priorityHolderId;
             for (PlayerView pv : gameView.getPlayers()) {
@@ -656,9 +733,9 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
     }
 
     private String findWaitingForPlayerName(final PlayerView forPlayer) {
-        final String holder = findPriorityHolderName(forPlayer);
-        if (holder != null) {
-            return holder;
+        final String awaited = findAwaitedPlayerName(forPlayer);
+        if (awaited != null) {
+            return awaited;
         }
         // Fallback to turn player during mulligan/setup
         PlayerView turnPlayer = gameView.getPlayerTurn();
@@ -681,6 +758,7 @@ public abstract class AbstractGuiGame implements IGuiGame, IMayViewCards {
 
     @Override
     public final void cancelAwaitNextInput() {
+        waitingPromptShown = false;
         cancelWaitingTimer();
         if (awaitNextInputTimer == null) {
             return;

@@ -75,6 +75,7 @@ public enum ProtocolMethod implements IHasForgeLog {
     // TODO case "setPlayerAvatar":
     awaitNextInput      (Mode.SERVER, Void.TYPE),
     setPriorityHolder   (Mode.SERVER, Void.TYPE, Integer.TYPE),
+    setDecidingPlayer   (Mode.SERVER, Void.TYPE, Integer.TYPE),
     applyDelta          (Mode.SERVER, Void.TYPE, DeltaPacket.class),
     /** Server→client push of authoritative yield-state changes. */
     applyYieldUpdate    (Mode.SERVER, Void.TYPE, YieldUpdate.class),

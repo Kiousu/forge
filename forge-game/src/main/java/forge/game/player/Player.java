@@ -2617,6 +2617,11 @@ public class Player extends GameEntity implements Comparable<Player> {
         return controller;
     }
 
+    /** This player's own controller, also while another player controls them. */
+    public final PlayerController getOwnController() {
+        return controller;
+    }
+
     public final Player getControllingPlayer() {
         if (!controlledBy.isEmpty()) {
             return controlledBy.lastEntry().getValue().getKey();

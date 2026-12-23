@@ -61,6 +61,7 @@ import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.spellability.TargetChoices;
 import forge.game.trigger.WrappedAbility;
 import forge.game.zone.ZoneType;
+import forge.gui.interfaces.IGuiGame;
 import forge.item.PaperCard;
 import forge.llm.action.ActionSet;
 import forge.llm.action.AttackAction;
@@ -88,6 +89,7 @@ import forge.llm.context.ContextManager;
 import forge.llm.context.Memory;
 import forge.llm.context.SessionState;
 import forge.llm.prompt.PromptBuilder;
+import forge.player.PlayerControllerHuman;
 import forge.util.ITriggerEvent;
 import forge.util.MyRandom;
 import forge.util.collect.FCollectionView;
@@ -2080,6 +2082,36 @@ public class PlayerControllerLlm extends AnsweringController {
 
     private AgentChoice consult(DecisionKind kind, ActionSet set, String headline, int minPicks, int maxPicks,
                                 Function<AgentChoice, String> validator) {
+        // The people at the table see whom they are waiting for: this seat, for as long as it is asked, whoever
+        // holds priority. Forge says so itself; the model is not asked for it and is told nothing of it
+        final boolean announced = onGameThread();
+        if (announced) {
+            tellScreens(player.getId());
+        }
+        try {
+            return consultTheModel(kind, set, headline, minPicks, maxPicks, validator);
+        } finally {
+            if (announced) {
+                tellScreens(-1); // also when the game ended meanwhile: what was said is taken back
+            }
+        }
+    }
+
+    /**
+     * Tells each person's screen, once, which player is deciding; -1 for nobody. A screen that fails is passed over.
+     * A person is found by their own controller: while another player controls them they still watch their screen.
+     */
+    private void tellScreens(final int decidingPlayerId) {
+        final Set<IGuiGame> told = new HashSet<>();
+        for (final Player p : getGame().getRegisteredPlayers()) {
+            if (p.getOwnController() instanceof PlayerControllerHuman person && person.getGui() != null && told.add(person.getGui())) {
+                guarded("tell a screen who is deciding", () -> person.getGui().setDecidingPlayer(decidingPlayerId));
+            }
+        }
+    }
+
+    private AgentChoice consultTheModel(DecisionKind kind, ActionSet set, String headline, int minPicks, int maxPicks,
+                                        Function<AgentChoice, String> validator) {
         final PhaseHandler ph = getGame().getPhaseHandler();
         final boolean ownTurn = ph.isPlayerTurn(player);
         final String sessionKey = player.getName() + "-T" + ph.getTurn() + (ownTurn ? "-own" : "-resp");
