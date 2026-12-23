@@ -5,7 +5,7 @@ import java.io.UncheckedIOException;
 import java.io.Writer;
 
 /**
- * Decorator that appends every request, answer and summary to a writer. This is the main way to see exactly
+ * Decorator that appends every request, answer and plan to a writer. This is the main way to see exactly
  * what a model would be shown, and what it answered.
  */
 public final class RecordingAgent implements DecisionAgent {
@@ -38,15 +38,6 @@ public final class RecordingAgent implements DecisionAgent {
         }
         write("-------- ANSWER: " + (choice == null ? "(none)" : choice.actionIds() + "  reasoning: " + choice.reasoning()) + "\n");
         return choice;
-    }
-
-    @Override
-    public String summarize(SummaryRequest request) {
-        write("\n======== SUMMARIZE " + request.kind() + " (" + request.playerName() + ") ========\n"
-                + request.transcript() + "\n");
-        String summary = delegate.summarize(request);
-        write("-------- SUMMARY:\n" + summary + "\n");
-        return summary;
     }
 
     @Override

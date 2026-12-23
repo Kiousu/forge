@@ -39,11 +39,6 @@ public final class TimeLimitedAgent implements DecisionAgent {
     }
 
     @Override
-    public String summarize(SummaryRequest request) {
-        return bounded("summarize", () -> delegate.summarize(request));
-    }
-
-    @Override
     public String plan(PlanRequest request) {
         return bounded("plan", () -> delegate.plan(request));
     }

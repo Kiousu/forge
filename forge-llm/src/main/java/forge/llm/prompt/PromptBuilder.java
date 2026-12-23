@@ -33,7 +33,39 @@ public final class PromptBuilder {
     /** How many of the things shown to the player a prompt lists at most (the most recent ones). */
     static final int SEEN_LINES = 30;
     static final int COMPACT_SEEN_LINES = 10;
+    /**
+     * How much of the notes of the last turn a prompt holds at most, in characters: a turn of very many decisions is
+     * cut to its most recent notes.
+     */
+    static final int NOTES_CHARS = 12000;
+    static final int COMPACT_NOTES_CHARS = 2000;
     private static final String SEEN_NOTE = " (cards revealed to you and choices announced; these are not in the match log)\n";
+
+    /** The most recent whole lines of {@code notes} that fit in {@code maxChars} (the last line always), saying how many were left out. */
+    static String lastPart(String notes, int maxChars) {
+        if (notes.length() <= maxChars) {
+            return notes;
+        }
+        final String[] lines = notes.split("\n", -1);
+        int from = lines.length - 1;
+        int size = lines[from].length();
+        while (from > 0 && size + 1 + lines[from - 1].length() <= maxChars) {
+            from--;
+            size += 1 + lines[from].length();
+        }
+        return "... (" + from + " earlier lines left out)\n" + String.join("\n", java.util.Arrays.copyOfRange(lines, from, lines.length));
+    }
+
+    /**
+     * The seat's own notes of its last turn and of the opponents' turns since: each decision and the reason given for
+     * it, as they were written at the time. What happened is in the match log; these say why.
+     */
+    private static void appendNotes(StringBuilder sb, Memory memory, int maxChars) {
+        sb.append("## Your previous turn: what you decided and the reason given for each, word for word\n")
+                .append(blankAs(lastPart(memory.previousTurnNotes(), maxChars), "(none - this is your first turn)")).append('\n');
+        sb.append("## What you decided in the opponents' turns since then, word for word\n")
+                .append(blankAs(lastPart(memory.instantNotes(), maxChars), "(none)")).append('\n');
+    }
 
     /** Lists what the player was shown from index {@code from} on, the last {@code max} of it; nothing if there is none. */
     private static void appendSeen(StringBuilder sb, String heading, List<String> seen, int from, int max) {
@@ -69,10 +101,7 @@ public final class PromptBuilder {
         }
 
         sb.append("\n# MEMORY\n");
-        sb.append("## Your previous turn (compressed)\n")
-                .append(blankAs(memory.previousTurnSummary(), "(none - this is your first turn)")).append('\n');
-        sb.append("## Your instant-speed activity during the opponents' turns since then (compressed)\n")
-                .append(blankAs(memory.instantSummary(), "(none)")).append('\n');
+        appendNotes(sb, memory, compact ? COMPACT_NOTES_CHARS : NOTES_CHARS);
         appendPlans(sb, memory);
 
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
@@ -117,8 +146,8 @@ public final class PromptBuilder {
         if (CommanderSummary.isCommanderGame(game)) {
             sb.append(CommanderSummary.rulesReminder(game)).append('\n');
         }
-        sb.append("\n# MEMORY\n").append(blankAs(memory.previousTurnSummary(), "(none)")).append('\n')
-                .append(blankAs(memory.instantSummary(), "")).append('\n');
+        sb.append("\n# MEMORY\n");
+        appendNotes(sb, memory, COMPACT_NOTES_CHARS);
         appendPlans(sb, memory);
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
         sb.append("\n# RECENT EVENTS\n")
@@ -155,8 +184,8 @@ public final class PromptBuilder {
         if (CommanderSummary.isCommanderGame(game)) {
             sb.append(CommanderSummary.rulesReminder(game)).append('\n');
         }
-        sb.append("\n# MEMORY\n").append(blankAs(memory.previousTurnSummary(), "(none)")).append('\n')
-                .append(blankAs(memory.instantSummary(), "")).append('\n');
+        sb.append("\n# MEMORY\n");
+        appendNotes(sb, memory, NOTES_CHARS);
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
         sb.append("\n## Cards still in your library\n").append(DeckSummary.libraryComposition(me)).append('\n');
         sb.append("\n# RECENT EVENTS\n")

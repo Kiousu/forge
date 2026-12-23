@@ -30,7 +30,6 @@ import forge.llm.agent.PermanentModelException;
 import forge.llm.agent.DecisionContext;
 import forge.llm.agent.DecisionKind;
 import forge.llm.agent.PlanRequest;
-import forge.llm.agent.SummaryRequest;
 import forge.llm.log.EventLog;
 
 public class TieredAgentTest {
@@ -662,31 +661,6 @@ public class TieredAgentTest {
         } catch (java.io.IOException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    /**
-     * The summary is the player's memory, written from notes that hold no card text. It names held cards from the
-     * hand it is given and does not restate what a card does: in a real game it had a card "held" that was not, and
-     * said an instant-and-sorcery counterspell taxes every noncreature spell.
-     */
-    @Test
-    public void theSummaryInstructionsKeepToTheHandGivenAndToCardNames() {
-        haikuAnswers.add("ok");
-        agent(false).summarize(new SummaryRequest(SummaryRequest.Kind.TURN, "Claude", "T3: cast a land", ""));
-        final String system = anthropicBodies(HAIKU).get(0).get("system").toString();
-        assertTrue(system.contains("only the cards the notes list as your hand"), system);
-        assertTrue(system.contains("do not restate what it does"), system);
-    }
-
-    @Test
-    public void summariesAreWrittenByTheReviewerAsPlainText() {
-        haikuAnswers.add("Ramping into the big threat; opponent holds two cards.");
-        final TieredAgent agent = agent(true);
-        final String s = agent.summarize(new SummaryRequest(SummaryRequest.Kind.TURN, "Claude", "T3: cast a land", "earlier"));
-        assertEquals(s, "Ramping into the big threat; opponent holds two cards.");
-        final JsonObject body = anthropicBodies(HAIKU).get(0);
-        assertNull(body.getAsJsonObject("output_config").get("format"));
-        assertTrue(lastUserText(body).contains("Earlier summary"));
     }
 
     @Test

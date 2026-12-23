@@ -4,7 +4,6 @@ import forge.llm.action.GameAction;
 import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
 import forge.llm.agent.DecisionAgent;
-import forge.llm.agent.SummaryRequest;
 
 /** Always passes / never attacks / never blocks. Handy to test that gating and fallbacks do not hang a game. */
 public final class PassOnlyStubAgent implements DecisionAgent {
@@ -18,8 +17,4 @@ public final class PassOnlyStubAgent implements DecisionAgent {
         };
     }
 
-    @Override
-    public String summarize(SummaryRequest request) {
-        return "[pass-only stub summary]";
-    }
 }

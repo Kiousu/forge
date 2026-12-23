@@ -23,20 +23,21 @@ import forge.llm.action.GameAction;
  * Plays a logged game again up to a point, then lets the real agent go on from there.
  *
  * <p>A game started with the same seed, seats and decks asks the same questions in the same order as long as it gets
- * the same answers. This agent gives the answers, plans and summaries a game log ({@code game-N.jsonl}) holds, for
+ * the same answers. This agent gives the answers and plans a game log ({@code game-N.jsonl}) holds, for
  * every call logged before a chosen event number, without asking any model; from that call on the live agent plays.
+ * The turn summaries an older log holds are passed over: the seat asks for none.
  * Every decision is checked against the log first (same session, same options): a game that has left the logged one
  * is reported, and the live agent takes over at once.</p>
  */
 public final class ReplayAgent implements DecisionAgent {
-    private enum Type { DECIDE, PLAN, SUMMARY }
+    private enum Type { DECIDE, PLAN }
 
     /** One logged call of the agent, in the order the calls were made. */
     private static final class Logged {
         private final long seq;
         private final Type type;
-        private final String who;    // DECIDE: the session key; PLAN and SUMMARY: the player's name
-        private final String detail; // DECIDE: the option lines; PLAN and SUMMARY: the purpose as logged
+        private final String who;    // DECIDE: the session key; PLAN: the player's name
+        private final String detail; // DECIDE: the option lines; PLAN: the purpose as logged
         private List<Integer> ids;
         private String text;
         private boolean failed;
@@ -105,10 +106,6 @@ public final class ReplayAgent implements DecisionAgent {
                     call.text = text(e, "plan");
                     call.failed = "failed".equals(text(e, "outcome"));
                     calls.add(call);
-                } else if (purpose.startsWith("summary of")) {
-                    final Logged call = new Logged(seq, Type.SUMMARY, seat, purpose);
-                    call.text = text(e, "summary");
-                    calls.add(call);
                 }
             }
         }
@@ -169,14 +166,6 @@ public final class ReplayAgent implements DecisionAgent {
     }
 
     @Override
-    public String summarize(SummaryRequest request) {
-        final Logged call = next(Type.SUMMARY, request.playerName(),
-                "summary of " + (request.kind() == SummaryRequest.Kind.TURN ? "the turn" : "the opponents' turns"), true,
-                "a summary for " + request.playerName());
-        return call == null ? live.summarize(request) : call.text;
-    }
-
-    @Override
     public String plan(PlanRequest request) {
         final String kind = request.kind().name().toLowerCase(java.util.Locale.ROOT);
         final Logged call = next(Type.PLAN, request.playerName(), kind + " plan", true, "a " + kind + " plan for " + request.playerName());
@@ -215,8 +204,8 @@ public final class ReplayAgent implements DecisionAgent {
     /**
      * The logged call this call is, taken off the queue; null if the live agent is to answer.
      *
-     * @param mayBeUnlogged a plan or summary the log holds no record of (a stub agent's, or a summary whose model call
-     *                      failed) is answered by the live agent without ending the replay
+     * @param mayBeUnlogged a plan the log holds no record of (a stub agent's) is answered by the live agent without
+     *                      ending the replay
      */
     private synchronized Logged next(Type type, String who, String detail, boolean mayBeUnlogged, String asked) {
         if (handedOver) {
@@ -246,7 +235,7 @@ public final class ReplayAgent implements DecisionAgent {
         handedOver = true;
         queue.clear();
         System.out.println("Replay: " + replayed + " logged calls answered from the log"
-                + (unlogged == 0 ? "" : " (" + unlogged + " plans or summaries the log has no record of were made anew)")
+                + (unlogged == 0 ? "" : " (" + unlogged + " plans the log has no record of were made anew)")
                 + "; the agent plays from here.");
     }
 }

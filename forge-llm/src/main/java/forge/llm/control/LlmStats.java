@@ -11,7 +11,6 @@ public final class LlmStats {
     /** Decisions the model did not make (it failed or never gave an acceptable answer), answered by the fixed default. */
     public final AtomicInteger defaults = new AtomicInteger();
     public final AtomicInteger failedExecutions = new AtomicInteger();
-    public final AtomicInteger summaries = new AtomicInteger();
     public final AtomicInteger contextRestarts = new AtomicInteger();
     public final AtomicInteger plans = new AtomicInteger();
     /** Decisions answered by the strategist together with a plan, and put to no other model. */
@@ -38,7 +37,6 @@ public final class LlmStats {
         return "consultations=" + consultations + ", autoPassedNoActions=" + autoPassedNoActions
                 + ", autoPassedByGate=" + autoPassedByGate + ", invalidAnswers=" + invalidAnswers
                 + ", defaults=" + defaults + ", failedExecutions=" + failedExecutions
-                + ", summaries=" + summaries
                 + ", contextRestarts=" + contextRestarts + ", plans=" + plans + ", decidedWithPlan=" + decidedWithPlan
                 + ", choices=" + choices + ", manaPayments=" + manaPayments + ", hypothetical=" + hypothetical
                 + ", decidedByPerson=" + decidedByPerson + ", conceded=" + conceded;

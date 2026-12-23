@@ -128,7 +128,6 @@ public class PlayerControllerLlm extends AnsweringController {
     private boolean myTurnActive;
     /** Set when the turn's end event has been handled; the end event can fire twice if cleanup repeats. */
     private boolean turnClosed;
-    private int reportedSummaries;
 
     /** The thread the engine plays the game on; questions asked on any other thread (AI evaluation) go to the AI. */
     private volatile Thread gameThread;
@@ -152,9 +151,9 @@ public class PlayerControllerLlm extends AnsweringController {
         return ctx;
     }
 
-    // ---- turn lifecycle (memory compression) -----------------------------------------------------------
+    // ---- turn lifecycle (memory) -----------------------------------------------------------------------
 
-    /** Reacts to turn boundaries to run the context-compression lifecycle. */
+    /** Reacts to turn boundaries: the notes of a turn become the memory of the next. */
     public final class TurnLifecycle {
         @Subscribe
         public void onGameOutcome(forge.game.event.GameEventGameOutcome event) {
@@ -168,8 +167,7 @@ public class PlayerControllerLlm extends AnsweringController {
             failuresThisTurn.clear();
             myTurnActive = event.turnOwner().getId() == player.getId();
             if (myTurnActive) {
-                guarded("compress instant-speed context", () -> ctx.onOwnTurnBegan(handNow()));
-                countSummaries();
+                guarded("begin own turn", ctx::onOwnTurnBegan);
             }
         }
 
@@ -180,8 +178,7 @@ public class PlayerControllerLlm extends AnsweringController {
             }
             turnClosed = true;
             if (myTurnActive) {
-                guarded("compress turn", () -> ctx.onOwnTurnEnded(handNow()));
-                countSummaries();
+                guarded("end own turn", ctx::onOwnTurnEnded);
                 myTurnActive = false;
             } else {
                 guarded("close response session", ctx::onOtherTurnEnded);
@@ -195,20 +192,6 @@ public class PlayerControllerLlm extends AnsweringController {
         public void onPutOnTheStack(forge.game.event.GameEventSpellAbilityCast event) {
             guarded("note spell copies", () -> forge.llm.state.MatchLogView.noteCopiesOnTheStack(getGame()));
         }
-    }
-
-    /** The cards in hand as the prompts name them, for the summarizer. */
-    private String handNow() {
-        final List<String> names = new ArrayList<>();
-        for (Card c : player.getCardsIn(ZoneType.Hand)) {
-            names.add(c.getName() + " (#" + c.getId() + ")");
-        }
-        return String.join("; ", names);
-    }
-
-    private void countSummaries() {
-        stats.summaries.addAndGet(ctx.summariesMade() - reportedSummaries);
-        reportedSummaries = ctx.summariesMade();
     }
 
     /** One entry in the game's event log, for this seat. */

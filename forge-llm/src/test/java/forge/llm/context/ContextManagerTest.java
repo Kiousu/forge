@@ -17,15 +17,12 @@ import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
 import forge.llm.agent.DecisionAgent;
 import forge.llm.agent.PlanRequest;
-import forge.llm.agent.SummaryRequest;
 
 public class ContextManagerTest {
 
-    /** Records what it was asked and returns predictable summaries. */
+    /** Records what it was asked and returns predictable plans. */
     private static final class FakeAgent implements DecisionAgent {
-        final List<SummaryRequest> summaries = new ArrayList<>();
         final List<String> endedSessions = new ArrayList<>();
-        boolean failSummaries;
         final List<PlanRequest> plans = new ArrayList<>();
         boolean failPlans;
         AgentChoice planChoice;
@@ -50,15 +47,6 @@ public class ContextManagerTest {
         }
 
         @Override
-        public String summarize(SummaryRequest request) {
-            summaries.add(request);
-            if (failSummaries) {
-                throw new IllegalStateException("model unavailable");
-            }
-            return "S(" + request.kind() + "#" + summaries.size() + ")";
-        }
-
-        @Override
         public void endSession(String sessionKey) {
             endedSessions.add(sessionKey);
         }
@@ -73,35 +61,48 @@ public class ContextManagerTest {
         ctx = new ContextManager("Alice", agent);
     }
 
-    /**
-     * The summary names the cards the player holds, and the notes only say what was done: the hand as it is goes to
-     * the summarizer with them. In a real game a summary listed a card as held that had been revealed and left behind.
-     */
+    /** The notes of a turn go into the memory as they were written. */
     @Test
-    public void theSummarizerIsGivenTheHandAsItIs() {
-        ctx.record(true, "T7 Main: revealed Wasteland, Polluted Delta; took Polluted Delta");
-        ctx.onOwnTurnEnded("Force of Will (#96); Polluted Delta (#112)");
-        final String turn = agent.summaries.get(0).transcript();
-        assertTrue(turn.contains("[Your hand at the end of this turn: these cards and no others]\nForce of Will (#96); Polluted Delta (#112)"), turn);
-        assertTrue(turn.indexOf("[This turn]") < turn.indexOf("[Your hand at the end"), "after the notes: " + turn);
+    public void theNotesOfATurnAreKeptWordForWord() {
+        ctx.onOwnTurnBegan();
+        ctx.record(true, "T1 Main: Play land  (reason: develop)");
+        ctx.record(true, "T1 Main: Cast Bear  (reason: a blocker)");
+        ctx.onOwnTurnEnded();
+        assertEquals(ctx.memory().previousTurnNotes(),
+                "[In that turn]\nT1 Main: Play land  (reason: develop)\nT1 Main: Cast Bear  (reason: a blocker)");
 
-        ctx.record(false, "T8 Upkeep: passed");
-        ctx.onOwnTurnBegan("Force of Will (#96)");
-        final String instant = agent.summaries.get(1).transcript();
-        assertTrue(instant.contains("[Your hand now: these cards and no others]\nForce of Will (#96)"), instant);
+        ctx.onOwnTurnBegan();
+        ctx.record(true, "T3 Main: Attack");
+        ctx.onOwnTurnEnded();
+        assertEquals(ctx.memory().previousTurnNotes(), "[In that turn]\nT3 Main: Attack", "the notes of the last turn only");
     }
 
-    /** What only this player was shown stays in its memory for the whole game and reaches the turn summary. */
+    /** What was decided in the opponents' turns is shown word for word from the next own turn on, and stays with that turn's notes. */
     @Test
-    public void whatThePlayerWasShownIsRememberedAndSummarized() {
+    public void theNotesOfTheOpponentsTurnsAreKeptWordForWord() {
+        ctx.record(false, "T2 End step: Cast Counterspell  (reason: it wins them the game)");
+        assertEquals(ctx.memory().instantNotes(), "", "shown from the next own turn on");
+
+        ctx.onOwnTurnBegan();
+        assertEquals(ctx.memory().instantNotes(), "T2 End step: Cast Counterspell  (reason: it wins them the game)");
+        ctx.record(true, "T3 Main: Play land");
+        ctx.onOwnTurnEnded();
+        assertEquals(ctx.memory().instantNotes(), "");
+        assertEquals(ctx.memory().previousTurnNotes(), "[Before that turn]\n"
+                + "T2 End step: Cast Counterspell  (reason: it wins them the game)\n\n[In that turn]\nT3 Main: Play land");
+    }
+
+    /** What only this player was shown stays in its memory for the whole game and is in the notes of its turn. */
+    @Test
+    public void whatThePlayerWasShownIsRememberedAndNoted() {
         ctx.sawSomething(true, "T3 Main: Revealed from Bob's hand: Lightning Bolt");
         ctx.sawSomething(false, "T4 Upkeep: Bob chose Goblin");
         assertEquals(ctx.memory().seen(), List.of("T3 Main: Revealed from Bob's hand: Lightning Bolt", "T4 Upkeep: Bob chose Goblin"));
 
         ctx.onOwnTurnEnded();
-        assertTrue(agent.summaries.get(0).transcript().contains("Lightning Bolt"), agent.summaries.get(0).transcript());
+        assertTrue(ctx.memory().previousTurnNotes().contains("Lightning Bolt"), ctx.memory().previousTurnNotes());
         ctx.onOwnTurnBegan();
-        assertTrue(agent.summaries.get(1).transcript().contains("Bob chose Goblin"), agent.summaries.get(1).transcript());
+        assertTrue(ctx.memory().instantNotes().contains("Bob chose Goblin"), ctx.memory().instantNotes());
         assertEquals(ctx.memory().seen().size(), 2, "it stays for the prompts of later turns");
     }
 
@@ -115,68 +116,29 @@ public class ContextManagerTest {
     }
 
     @Test
-    public void ownTurnIsCompressedAtTurnEndAndCarriedForward() {
+    public void theSessionOfAnOwnTurnIsClosedWhenTheTurnEnds() {
         ctx.onOwnTurnBegan();
         ctx.session("T1-own");
         ctx.record(true, "T1 Main: Play land");
         ctx.onOwnTurnEnded();
-
-        assertEquals(ctx.memory().previousTurnSummary(), "S(TURN#1)");
-        assertEquals(agent.summaries.get(0).kind(), SummaryRequest.Kind.TURN);
-        assertTrue(agent.summaries.get(0).transcript().contains("T1 Main: Play land"));
-        assertEquals(agent.summaries.get(0).priorSummary(), "");
         assertTrue(agent.endedSessions.contains("T1-own"));
-
-        ctx.onOwnTurnBegan();
-        ctx.record(true, "T3 Main: Cast Bear");
-        ctx.onOwnTurnEnded();
-        assertEquals(ctx.memory().previousTurnSummary(), "S(TURN#2)");
-        assertEquals(agent.summaries.get(1).priorSummary(), "S(TURN#1)", "the older summary is handed on so memory carries forward");
-        assertTrue(!agent.summaries.get(1).transcript().contains("Play land"), "only the new turn is in the transcript");
     }
 
     @Test
-    public void instantActionsAreCompressedWhenTheNextOwnTurnBegins() {
-        ctx.record(false, "T2 End step: Cast Counterspell");
-        assertEquals(ctx.memory().instantSummary(), "", "nothing is compressed before the turn begins");
-
-        ctx.onOwnTurnBegan();
-        assertEquals(ctx.memory().instantSummary(), "S(INSTANT_ACTIONS#1)");
-        assertTrue(agent.summaries.get(0).transcript().contains("Cast Counterspell"));
-
-        // folded into the turn summary when that turn ends
-        ctx.onOwnTurnEnded();
-        assertEquals(ctx.memory().instantSummary(), "");
-        assertTrue(agent.summaries.get(1).transcript().contains("S(INSTANT_ACTIONS#1)"));
-    }
-
-    @Test
-    public void aTurnInWhichNothingWasRecordedCostsNoModelCallAndKeepsTheOldMemory() {
+    public void aTurnInWhichNothingWasNotedKeepsTheOldNotes() {
         ctx.onOwnTurnBegan();
         ctx.record(true, "T1 Main: Play land");
         ctx.onOwnTurnEnded();
-        assertEquals(agent.summaries.size(), 1);
 
         ctx.onOwnTurnBegan();
         ctx.onOwnTurnEnded(); // the player had nothing to do and was never asked anything
-        assertEquals(agent.summaries.size(), 1, "an empty transcript is not worth a model call");
-        assertEquals(ctx.memory().previousTurnSummary(), "S(TURN#1)", "the last real summary is kept");
+        assertEquals(ctx.memory().previousTurnNotes(), "[In that turn]\nT1 Main: Play land", "the notes of the last turn with decisions are kept");
     }
 
     @Test
-    public void noInstantActivityMeansNoInstantSummaryAndNoModelCall() {
+    public void noInstantActivityMeansNoInstantNotes() {
         ctx.onOwnTurnBegan();
-        assertEquals(ctx.memory().instantSummary(), "");
-        assertTrue(agent.summaries.isEmpty());
-    }
-
-    @Test
-    public void failingSummarizerFallsBackToTheRawTail() {
-        agent.failSummaries = true;
-        ctx.onOwnTurnBegan();
-        ctx.record(true, "T1 Main: Play land");
-        ctx.onOwnTurnEnded();
-        assertTrue(ctx.memory().previousTurnSummary().contains("Play land"));
+        assertEquals(ctx.memory().instantNotes(), "");
     }
 
     @Test

@@ -12,7 +12,6 @@ import forge.llm.action.GameAction;
 import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
 import forge.llm.agent.DecisionAgent;
-import forge.llm.agent.SummaryRequest;
 
 /**
  * Picks legal options at random - including activated abilities and targets aimed at its own permanents,
@@ -87,8 +86,4 @@ final class ChaosAgent implements DecisionAgent {
         }
     }
 
-    @Override
-    public String summarize(SummaryRequest request) {
-        return "chaos summary";
-    }
 }

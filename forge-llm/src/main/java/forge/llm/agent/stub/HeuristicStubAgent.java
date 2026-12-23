@@ -15,7 +15,6 @@ import forge.llm.action.GameAction;
 import forge.llm.agent.AgentChoice;
 import forge.llm.agent.AgentRequest;
 import forge.llm.agent.DecisionAgent;
-import forge.llm.agent.SummaryRequest;
 
 /**
  * Stand-in for the LLM so the whole pipeline can be exercised without one. It plays lands, casts the most
@@ -140,12 +139,4 @@ public final class HeuristicStubAgent implements DecisionAgent {
         return AgentChoice.of(ids, ids.isEmpty() ? "stub: no profitable blocks" : "stub: " + ids.size() + " block(s)");
     }
 
-    /** Crude "compression": keep the tail of the transcript within a size budget. */
-    @Override
-    public String summarize(SummaryRequest request) {
-        String t = request.transcript() == null ? "" : request.transcript().trim();
-        int budget = 700;
-        String body = t.length() <= budget ? t : "..." + t.substring(t.length() - budget);
-        return "[stub summary of " + request.kind() + " for " + request.playerName() + "]\n" + body;
-    }
 }

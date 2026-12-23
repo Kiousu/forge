@@ -24,7 +24,6 @@ public final class TierStats {
     public final AtomicLong retries = new AtomicLong();
     /** Opponent stack items sent straight to the strategist. */
     public final AtomicLong stackResponses = new AtomicLong();
-    public final AtomicLong summaries = new AtomicLong();
     /** Dollars the decider's provider reported (OpenRouter does), in millionths; 0 if none reported. */
     public final AtomicLong reportedDeciderMicroUsd = new AtomicLong();
     public final AtomicLong plans = new AtomicLong();
@@ -84,7 +83,7 @@ public final class TierStats {
         }
         sb.append("low confidence ").append(lowConfidence).append(", unexpressible ").append(unexpressible)
                 .append(", escalations ").append(escalations).append(", retries ").append(retries)
-                .append(", stack responses ").append(stackResponses).append(", summaries ").append(summaries)
+                .append(", stack responses ").append(stackResponses)
                 .append(", plans ").append(plans).append(", continued by the strategist ").append(continued);
         return sb.toString();
     }

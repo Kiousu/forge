@@ -27,18 +27,12 @@ public class TimeLimitedAgentTest {
                 }
                 return AgentChoice.pass("ok");
             }
-
-            @Override
-            public String summarize(SummaryRequest r) {
-                return "sum";
-            }
         };
     }
 
     @Test
     public void fastAnswersPassThrough() {
         assertEquals(new TimeLimitedAgent(agent(0, null), 5).decide(request()).reasoning(), "ok");
-        assertEquals(new TimeLimitedAgent(agent(0, null), 5).summarize(new SummaryRequest(SummaryRequest.Kind.TURN, "p", "t", "")), "sum");
     }
 
     @Test

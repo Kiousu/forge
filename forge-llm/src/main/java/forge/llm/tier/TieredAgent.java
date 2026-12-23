@@ -22,7 +22,6 @@ import forge.llm.agent.ModelAgent;
 import forge.llm.agent.PermanentModelException;
 import forge.llm.agent.PlanAnswer;
 import forge.llm.agent.PlanRequest;
-import forge.llm.agent.SummaryRequest;
 import forge.llm.prompt.SystemPrompt;
 
 /**
@@ -70,22 +69,6 @@ public final class TieredAgent implements ModelAgent {
             YOUR ROLE
             You are the strongest player on this seat. Faster models handle routine decisions and hand you stack
             responses, hard decisions and anything they were unsure of. Play to win.
-            """;
-
-    static final String SUMMARY_INSTRUCTIONS = """
-            You are the memory of a Magic: The Gathering player. You are given notes about what the player did, with
-            the reasons. Compress them into at most 120 words of plain text that the player can read at the start
-            of a later turn: the plan being followed, what the opponent has and seems to be doing, cards being
-            held back and why, and anything to remember.
-
-            The notes end with the player's hand as it is. Name as held
-            only the cards the notes list as your hand:
-            a card that was revealed, searched for or looked at is held only if it is in that list.
-            When you mention a card, give its name and what happened with it in this game;
-            do not restate what it does.
-            The notes hold no card text, and the player reads each card's own text on the board.
-
-            Reply with the summary only - no actions, no preamble.
             """;
 
     static final String GAME_PLAN_INSTRUCTIONS = """
@@ -524,25 +507,6 @@ public final class TieredAgent implements ModelAgent {
         stats.outputTokens.get(tier).addAndGet(u.output());
         stats.cacheReadTokens.get(tier).addAndGet(u.cacheRead());
         stats.cacheWriteTokens.get(tier).addAndGet(u.cacheWrite());
-    }
-
-    @Override
-    public String summarize(SummaryRequest request) {
-        final StringBuilder prompt = new StringBuilder();
-        if (request.priorSummary() != null && !request.priorSummary().isBlank()) {
-            prompt.append("Earlier summary (keep what is still relevant):\n").append(request.priorSummary()).append("\n\n");
-        }
-        prompt.append(request.kind() == SummaryRequest.Kind.TURN ? "Notes about the turn just finished:\n"
-                : "Notes about what you did at instant speed during the opponents' turns:\n");
-        prompt.append(request.transcript() == null ? "" : request.transcript());
-        final long at = System.currentTimeMillis();
-        final String out = reviewer.complete(SUMMARY_INSTRUCTIONS, prompt.toString(), settings.timeout(Tier.REVIEWER));
-        count(Tier.REVIEWER, reviewer);
-        logCall(request.playerName() + "-T", Tier.REVIEWER, settings.reviewerModel, at, reviewer.lastUsage(),
-                "purpose", "summary of " + (request.kind() == SummaryRequest.Kind.TURN ? "the turn" : "the opponents' turns"),
-                "shown", prompt.toString(), "summary", out);
-        stats.summaries.incrementAndGet();
-        return out;
     }
 
     /** Plans come from the strategist, with no session history: each is made from a self-contained situation. */

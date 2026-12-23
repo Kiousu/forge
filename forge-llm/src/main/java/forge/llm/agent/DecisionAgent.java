@@ -11,9 +11,6 @@ public interface DecisionAgent {
 
     AgentChoice decide(AgentRequest request);
 
-    /** Compress transcript into a short memory. Callers fall back to a naive truncation if this throws. */
-    String summarize(SummaryRequest request);
-
     /**
      * A plan for the game or the turn, as plain text, or an empty string if this agent makes none (the default).
      * Callers treat a failure as "no plan".

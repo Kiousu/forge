@@ -9,7 +9,6 @@ import forge.llm.agent.AgentChoice;
 import forge.llm.agent.DecisionAgent;
 import forge.llm.agent.PlanAnswer;
 import forge.llm.agent.PlanRequest;
-import forge.llm.agent.SummaryRequest;
 
 /**
  * Owns the memory lifecycle of one LLM player:
@@ -17,12 +16,14 @@ import forge.llm.agent.SummaryRequest;
  * <ul>
  *   <li>During the player's own turn one session stays open, so the model keeps full context as the turn
  *       progresses. Every decision and its reasoning is appended to the turn transcript.</li>
- *   <li>When the turn ends, the transcript is compressed into {@code previousTurnSummary} (replacing the
- *       one from the turn before; the old one is handed to the summarizer so memory carries forward).</li>
+ *   <li>When the turn ends, the transcript becomes {@code previousTurnNotes} as it was written (replacing the
+ *       notes of the turn before). No model retells it: the match log holds what happened, and a retelling of the
+ *       notes got cards and plays wrong.</li>
  *   <li>During opponents' turns, instant-speed decisions go to a separate transcript and responses use
- *       sessions that only know the last-turn summary.</li>
- *   <li>When the player's next turn begins, that instant-speed transcript is compressed into
- *       {@code instantSummary}; both summaries then go into the first prompt of the new turn.</li>
+ *       sessions that only know the notes of the last own turn.</li>
+ *   <li>When the player's next turn begins, that instant-speed transcript becomes {@code instantNotes}; both
+ *       sets of notes then go into the first prompt of the new turn, and the instant-speed ones join the turn's
+ *       notes when it ends.</li>
  * </ul>
  *
  * The strategist's plans live here too: a game plan made once, at the first decision with cards in hand, and a turn plan
@@ -33,7 +34,6 @@ import forge.llm.agent.SummaryRequest;
  * No game types in here: it deals in strings and the {@link DecisionAgent} so it can be tested in isolation.
  */
 public final class ContextManager {
-    private static final int FALLBACK_SUMMARY_CHARS = 1200;
     private static final String MADE_BEFORE_THE_DRAW = "The plan for this turn shown above was made before your draw step."
             + " Your draw step is over now: write the plan for the rest of the turn again, with the card drawn and what has"
             + " happened since in view, and keep what still holds.";
@@ -41,13 +41,12 @@ public final class ContextManager {
     private final String playerName;
     private final DecisionAgent agent;
 
-    private String previousTurnSummary = "";
-    private String instantSummary = "";
+    private String previousTurnNotes = "";
+    private String instantNotes = "";
     private final List<String> turnTranscript = new ArrayList<>();
     private final List<String> instantTranscript = new ArrayList<>();
     private final List<String> seen = new ArrayList<>();
     private SessionState current;
-    private int summariesMade;
 
     private String gamePlan = "";
     private boolean gamePlanAsked;
@@ -68,11 +67,7 @@ public final class ContextManager {
     }
 
     public Memory memory() {
-        return new Memory(previousTurnSummary, instantSummary, gamePlan, turnPlan, lastTurnPlan, responsePlan, List.copyOf(seen));
-    }
-
-    public int summariesMade() {
-        return summariesMade;
+        return new Memory(previousTurnNotes, instantNotes, gamePlan, turnPlan, lastTurnPlan, responsePlan, List.copyOf(seen));
     }
 
     /** Plans the agent returned (empty answers and failures not counted). */
@@ -212,64 +207,47 @@ public final class ContextManager {
         return current;
     }
 
-    /** Appends a line to the transcript of the own turn or of the opponents' turns. */
     /**
      * Something the game showed this player and nobody else is told of in the match log: cards revealed to it, a value
-     * a player announced. It is kept for the prompts of the whole game and goes into the notes the summaries are made of.
+     * a player announced. It is kept for the prompts of the whole game and goes into the notes of the turn.
      */
     public void sawSomething(boolean ownTurn, String line) {
         seen.add(line);
         record(ownTurn, line);
     }
 
+    /** Appends a line to the transcript of the own turn or of the opponents' turns. */
     public void record(boolean ownTurn, String line) {
         (ownTurn ? turnTranscript : instantTranscript).add(line);
     }
 
-    /** The player's turn begins: compress what they did at instant speed since their last turn. */
+    /** The player's turn begins: what they decided at instant speed since their last turn is shown from now on. */
     public void onOwnTurnBegan() {
-        onOwnTurnBegan(null);
-    }
-
-    /**
-     * @param hand the cards the player holds now, as the prompts name them, or null if not known. The notes say what
-     *             was done and not what is held, and a summary written from them alone guessed at the hand.
-     */
-    public void onOwnTurnBegan(String hand) {
         closeCurrentSession();
         turnTranscript.clear();
         turnPlan = "";
         lastTurnPlan = "";
-        if (instantTranscript.isEmpty()) {
-            instantSummary = "";
-            return;
-        }
-        instantSummary = compress(SummaryRequest.Kind.INSTANT_ACTIONS,
-                String.join("\n", instantTranscript) + handNote("Your hand now", hand), "");
+        instantNotes = String.join("\n", instantTranscript);
         instantTranscript.clear();
     }
 
-    /** The player's turn is over: compress it into the memory for next time. */
+    /** The player's turn is over: its notes are the memory for next time, as they were written. */
     public void onOwnTurnEnded() {
-        onOwnTurnEnded(null);
-    }
-
-    /** @param hand as for {@link #onOwnTurnBegan(String)} */
-    public void onOwnTurnEnded(String hand) {
         closeCurrentSession();
-        lastTurnPlan = turnPlan; // the summary below is 120 words: what the plan says about blocking does not survive it
+        lastTurnPlan = turnPlan; // the notes say what was done: what the plan says about blocking is not in them
         turnPlan = "";
-        if (turnTranscript.isEmpty() && instantSummary.isEmpty()) {
-            return; // nothing happened that is worth a model call; last turn's summary stays as it was
+        if (turnTranscript.isEmpty() && instantNotes.isEmpty()) {
+            return; // nothing was decided: the notes of the last turn with decisions stay as they were
         }
-        StringBuilder input = new StringBuilder();
-        if (!instantSummary.isEmpty()) {
-            input.append("[Instant-speed activity during the opponents' turns before this turn]\n")
-                    .append(instantSummary).append("\n\n");
+        final StringBuilder notes = new StringBuilder();
+        if (!instantNotes.isEmpty()) {
+            notes.append("[Before that turn]\n").append(instantNotes);
         }
-        input.append("[This turn]\n").append(String.join("\n", turnTranscript)).append(handNote("Your hand at the end of this turn", hand));
-        previousTurnSummary = compress(SummaryRequest.Kind.TURN, input.toString(), previousTurnSummary);
-        instantSummary = ""; // folded into the turn summary above
+        if (!turnTranscript.isEmpty()) {
+            notes.append(notes.length() == 0 ? "" : "\n\n").append("[In that turn]\n").append(String.join("\n", turnTranscript));
+        }
+        previousTurnNotes = notes.toString();
+        instantNotes = ""; // part of the turn's notes above
         turnTranscript.clear();
     }
 
@@ -287,24 +265,5 @@ public final class ContextManager {
             }
             current = null;
         }
-    }
-
-    private static String handNote(String title, String hand) {
-        return hand == null ? "" : "\n\n[" + title + ": these cards and no others]\n" + (hand.isBlank() ? "(no cards)" : hand);
-    }
-
-    private String compress(SummaryRequest.Kind kind, String transcript, String prior) {
-        summariesMade++;
-        try {
-            String s = agent.summarize(new SummaryRequest(kind, playerName, transcript, prior));
-            if (s != null && !s.isBlank()) {
-                return s.trim();
-            }
-        } catch (RuntimeException e) {
-            Logger.warn(e, "summarizer failed; keeping the raw tail of the transcript instead");
-        }
-        // The summary is memory, not a decision: losing detail beats losing the game, so keep the tail.
-        return transcript.length() <= FALLBACK_SUMMARY_CHARS ? transcript
-                : "..." + transcript.substring(transcript.length() - FALLBACK_SUMMARY_CHARS);
     }
 }

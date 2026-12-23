@@ -54,7 +54,7 @@ public final class LlmPlayerConfig {
     }
 
     /**
-     * Wall-clock limit for one agent call (a decision or a summary). A call that exceeds it is abandoned and
+     * Wall-clock limit for one agent call (a decision or a plan). A call that exceeds it is abandoned and
      * treated as an agent failure, so a hung model can never hang the game. 0 = no limit. It must be longer than
      * the deadlines of the tiers together (3 s, 20 s and 300 s), or it would cut a model off before its own deadline.
      */

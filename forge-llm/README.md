@@ -79,21 +79,22 @@ The stub agents (no model needed) drive the tests.
 * **Own turn:** one session stays open; the first prompt is complete (rules, memory, full decklist, deck
   minus seen cards = library contents, whole match log, board, card texts), later prompts are deltas (new
   log lines, current board, new options).
-* **After the turn:** the transcript is compressed (`DecisionAgent.summarize`) into `previousTurnSummary`,
-  replacing the previous one (which is handed to the summarizer so memory carries forward). The notes it is
-  given say what was done, so the hand as it is goes with them, and the summarizer is told to name as held only
-  those cards and not to restate what a card does (it sees no card text).
+* **After the turn:** the turn's notes (each decision and the reason given for it, as written at the time)
+  become `previousTurnNotes`, replacing those of the turn before. No model retells them: the match log already
+  holds what happened, and a model-written summary of the notes got cards and plays wrong. A prompt holds at
+  most 12,000 characters of them (2,000 in the snapshot Jev gets and in a compact prompt): a turn of very many
+  decisions is cut to its most recent notes, whole lines only, and says how many were left out.
   The turn plan itself stays in the prompts, as "Plan from your last turn", until the seat's next turn begins:
-  what it says about blocking and about what to keep is too fine for a 120-word summary.
+  what it says about blocking and about what to keep is not in the notes.
 * **Blocks:** the block question says what the attack deals if nothing blocks and, after each option, which of
   the two creatures dies (`CombatMath`: power, toughness, marked damage, first strike, double strike,
   deathtouch, trample, indestructible; nothing else). That arithmetic is the one thing the seat is given beyond
   the rules and the state of the game; the block itself is the model's decision and stands whatever it costs.
-* **Opponents' turns:** responses use a separate session whose context is the last-turn summary. Instant-
-  speed activity is logged separately.
-* **When the next own turn begins:** that instant-speed log is compressed into `instantSummary`; both
-  summaries go into the first prompt of the new turn (and the instant summary is folded into the turn
-  summary when that turn ends).
+* **Opponents' turns:** responses use a separate session whose context is the notes of the last own turn.
+  Instant-speed activity is noted separately.
+* **When the next own turn begins:** those instant-speed notes become `instantNotes`, unedited; both sets of
+  notes go into the first prompt of the new turn (and the instant-speed ones join the turn's notes when that
+  turn ends).
 
 ## The tiered agent
 
@@ -108,8 +109,7 @@ Three models play one seat:
 If the strategist fails or misses its 300 s deadline, that try of the decision has failed, and it is tried again as described above. `--wait-for-model` removes every
 deadline. Haiku and the strategist each keep one conversation per session; decisions another tier answered are replayed to
 them, with what was chosen, ahead of their next prompt. The strategist's requests opt in to the API's server-side refusal
-fallback (`fallbacks: "default"`), so a declined request is retried on another model by the API. Haiku also writes
-the end-of-turn summaries.
+fallback (`fallbacks: "default"`), so a declined request is retried on another model by the API.
 
 Keys come from the environment: `ANTHROPIC_API_KEY`, and `JEV_API_KEY` (or `TYPESAFE_API_KEY`). Without a Jev key,
 or with `--jev off`, Haiku takes Jev's place.
@@ -164,7 +164,7 @@ turn it is and, where it belongs to a seat, the seat:
 | `answer` / `refused` | The agent's pick (ids and the options they mean), its reasoning and how long it took; a refused answer says what was wrong with it. |
 | `played` / `not-played` | Whether the chosen spell or ability really went on the stack. |
 | `auto-pass` | Priority passed without asking the model, and why (nothing legal, or the gate's reason). |
-| `model-call` | One call to one model (tiered agent): tier, model, milliseconds, tokens in and out, cache reads and writes, cost, and what it was shown. For Jev also its confidence and whether its answer stood or went to the reviewer; for the reviewer and strategist their answer, reason and any escalation; plans and summaries with their text. |
+| `model-call` | One call to one model (tiered agent): tier, model, milliseconds, tokens in and out, cache reads and writes, cost, and what it was shown. For Jev also its confidence and whether its answer stood or went to the reviewer; for the reviewer and strategist their answer, reason and any escalation; plans with their text. |
 | `model-error` | A failed model call: the error, how many in a row, the retries left and the wait before the next. |
 | `default` | A decision made by the fixed rules-legal default instead of the model. |
 | `ask-person` / `person-answered` | The model kept failing and you were asked what to do, and your answer. |
@@ -176,7 +176,8 @@ The log holds the full prompts, so a long Commander game runs to megabytes. It n
 
 `llm run ... --resume-log <game-N.jsonl> --resume-before-seq <event number>` plays a logged game again up to that
 event and lets the agent go on from there. Give the same `--seed`, `--seats`, `--format` and decks as the logged game.
-Every decision, plan and summary the log holds before the event is answered from the log, with no model call; with the
+Every decision and plan the log holds before the event is answered from the log, with no model call (the turn
+summaries an older log holds are passed over: the seat asks for none); with the
 same answers the game asks the same questions in the same order. Each decision is checked against the log (same
 session, same options), and a game that leaves the logged one before the point is stopped. Sessions are per turn, so a
 point at the start of a turn hands every model a fresh session with the full context. The new game writes its own log.

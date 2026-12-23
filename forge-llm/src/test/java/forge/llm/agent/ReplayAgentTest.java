@@ -27,12 +27,6 @@ public class ReplayAgentTest {
         }
 
         @Override
-        public String summarize(SummaryRequest request) {
-            calls.add("summarize");
-            return "a live summary";
-        }
-
-        @Override
         public String plan(PlanRequest request) {
             calls.add("plan");
             return "a live plan";
@@ -86,13 +80,13 @@ public class ReplayAgentTest {
         final AgentChoice second = agent.decide(request("A-T1-own", options));
         assertEquals(second.actionIds(), List.of(1));
         assertEquals(second.reasoning(), "the logged reason");
-        assertEquals(agent.summarize(new SummaryRequest(SummaryRequest.Kind.TURN, "A", "notes", "")), "I cast a flier");
         assertTrue(live.calls.isEmpty(), "nothing reached the live agent yet: " + live.calls);
         assertFalse(agent.handedOver());
 
+        // the summary an older log holds (seq 8) is passed over: the seat asks for none
         assertEquals(agent.decide(request("B-T1-resp", options)).reasoning(), "live", "seq 9 is the point: the live agent answers");
         assertTrue(agent.handedOver());
-        assertEquals(agent.replayed(), 4);
+        assertEquals(agent.replayed(), 3);
         assertEquals(agent.plan(new PlanRequest(PlanRequest.Kind.TURN, "B", 2, "the situation", "")), "a live plan");
         assertTrue(problems.isEmpty(), problems.toString());
     }
@@ -137,7 +131,6 @@ public class ReplayAgentTest {
         agent.plan(new PlanRequest(PlanRequest.Kind.GAME, "A", 1, "the situation", ""));
         agent.decide(request("A-T1-own", options));
         agent.decide(request("A-T1-own", options));
-        agent.summarize(new SummaryRequest(SummaryRequest.Kind.TURN, "A", "notes", ""));
         assertEquals(agent.decide(request("B-T1-resp", options)).actionIds(), List.of(0));
         assertFalse(agent.handedOver());
         assertEquals(agent.decide(request("A-T2-own", options)).reasoning(), "live", "the log has nothing more");

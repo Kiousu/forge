@@ -34,7 +34,6 @@ import forge.llm.agent.AgentRequest;
 import forge.llm.agent.DecisionAgent;
 import forge.llm.agent.DecisionKind;
 import forge.llm.agent.PlanRequest;
-import forge.llm.agent.SummaryRequest;
 import forge.llm.agent.stub.PassOnlyStubAgent;
 import forge.llm.control.FailureResolver;
 import forge.llm.control.LlmPlayerConfig;
@@ -162,7 +161,7 @@ public class LlmGameIntegrationTest {
                 assertTrue(r.prompt().contains("# MATCH LOG"), "full match log");
                 assertTrue(r.prompt().contains("## Your hand"), "hand");
                 assertTrue(r.prompt().contains("### OPPONENT"), "opponent board");
-                if (r.prompt().contains("SUMMARY-")) {
+                if (r.prompt().contains("[In that turn]\nT")) {
                     sawMemoryInNewSession = true;
                 }
             } else if (r.kind() == DecisionKind.PRIORITY || r.prompt().startsWith("# UPDATE")) {
@@ -193,8 +192,7 @@ public class LlmGameIntegrationTest {
             sawResponseSession = more.requests.stream().anyMatch(r -> r.sessionKey().endsWith("-resp"));
         }
         assertTrue(sawResponseSession, "expected at least one response window on an opponent's turn");
-        assertTrue(sawMemoryInNewSession, "the compressed previous turn must be passed into later turns");
-        assertTrue(agent.summaryRequests.stream().anyMatch(s -> s.kind() == SummaryRequest.Kind.TURN), "turn summaries");
+        assertTrue(sawMemoryInNewSession, "the notes of the previous turn must be passed into later turns");
         assertTrue(agent.endedSessions.size() >= newSessions - 1, "sessions are closed when their turn ends");
 
         // plans: one game plan, then one turn plan per own turn that reached a decision in a main phase or later
@@ -226,10 +224,6 @@ public class LlmGameIntegrationTest {
                 throw new IllegalStateException("model unreachable");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                throw new IllegalStateException("model unreachable");
-            }
         };
         Played p = play(broken, testConfig(), DECK_PAIRS[0], 5);
         assertTrue(calls.get() > 0);
@@ -251,10 +245,6 @@ public class LlmGameIntegrationTest {
                 throw new IllegalStateException("model unreachable");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                throw new IllegalStateException("model unreachable");
-            }
         };
         final List<Integer> callsWhenAsked = new ArrayList<>();
         final LlmPlayerConfig cfg = testConfig();
@@ -295,10 +285,6 @@ public class LlmGameIntegrationTest {
                 throw new forge.llm.agent.PermanentModelException("401: invalid x-api-key", null);
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                throw new IllegalStateException("model unreachable");
-            }
         };
         final List<Integer> callsWhenAsked = new ArrayList<>();
         final List<String> problems = new ArrayList<>();
@@ -335,11 +321,6 @@ public class LlmGameIntegrationTest {
                     throw new IllegalStateException("overloaded");
                 }
                 return inner.decide(request);
-            }
-
-            @Override
-            public String summarize(SummaryRequest request) {
-                return inner.summarize(request);
             }
 
             @Override
@@ -392,10 +373,6 @@ public class LlmGameIntegrationTest {
                 return choice;
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return inner.summarize(request);
-            }
         };
         Played p = play(agent, testConfig(), DECK_PAIRS[0], 7);
         assertTrue(emptyPasses.get() > 0, "the agent passed with an empty answer at least once");
@@ -413,10 +390,6 @@ public class LlmGameIntegrationTest {
                 return AgentChoice.of(987654, "nonsense");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return "";
-            }
         };
         LlmPlayerConfig cfg = testConfig();
         cfg.maxRetries = 2;
@@ -611,10 +584,6 @@ public class LlmGameIntegrationTest {
                 return AgentChoice.of(request.options().get(0).id(), "");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return "";
-            }
         };
         Game game = gameInTheSeatsMainPhase(everySource);
         forge.game.player.Player me = llmSeat(game);
@@ -659,10 +628,6 @@ public class LlmGameIntegrationTest {
                 return inner.decide(request);
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return inner.summarize(request);
-            }
         };
         Played p = play(slipping, testConfig(), DECK_PAIRS[0], 7);
         assertTrue(slipped[0], "the agent got a priority decision with a real option");
@@ -784,15 +749,27 @@ public class LlmGameIntegrationTest {
         assertEquals(written, events);
     }
 
-    /** The hand goes to the summarizer with the notes of the turn, as the cards are named everywhere else. */
+    /**
+     * What the seat decided last turn, and the reason given for each decision, is shown in the next turn as it was
+     * written: in the first prompt of the turn, in the snapshot a model without a conversation gets, and in the
+     * situation a plan is made from. No model retells it.
+     */
     @Test
-    public void theTurnSummaryIsAskedForWithTheHandAsItIs() {
+    public void theNotesOfTheLastTurnAreShownWordForWordAndNoModelRetellsThem() {
         final AuditingAgent agent = new AuditingAgent();
         play(agent, testConfig(), DECK_PAIRS[0], 5);
-        final List<SummaryRequest> turns = agent.summaryRequests.stream().filter(r -> r.kind() == SummaryRequest.Kind.TURN).toList();
-        assertFalse(turns.isEmpty(), "a turn was summarized");
-        assertTrue(turns.stream().allMatch(r -> r.transcript().contains("[Your hand at the end of this turn: these cards and no others]")),
-                turns.get(0).transcript());
+        final String heading = "## Your previous turn: what you decided and the reason given for each, word for word\n";
+        final List<AgentRequest> later = agent.requests.stream()
+                .filter(r -> r.newSession() && r.prompt().contains(heading + "[In ")).toList();
+        assertFalse(later.isEmpty(), "a later turn's first prompt shows the notes of the turn before");
+        final String prompt = later.get(0).prompt();
+        final String notes = prompt.substring(prompt.indexOf(heading) + heading.length());
+        final String firstNote = notes.lines().filter(l -> l.startsWith("T")).findFirst().orElseThrow();
+        assertTrue(firstNote.matches("T\\d+ .+: .+"), "a note as the seat wrote it: " + firstNote);
+        assertTrue(prompt.contains("## What you decided in the opponents' turns since then, word for word\n"), prompt);
+        assertFalse(prompt.contains("(compressed)"), prompt);
+        assertTrue(later.get(0).context().snapshot().get().contains(heading + "[In "), "the snapshot shows them too");
+        assertTrue(agent.planRequests.stream().anyMatch(r -> r.situation().contains(heading + "[In ")), "and so does a plan's situation");
     }
 
     private static boolean offers(List<GameAction> actions, forge.game.card.Card card) {
@@ -854,10 +831,6 @@ public class LlmGameIntegrationTest {
                 return new AgentChoice(request.options().stream().map(GameAction::id).toList(), "all of it");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return "";
-            }
         };
         Game game = gameInTheSeatsMainPhase(everything);
         forge.game.player.Player me = llmSeat(game);
@@ -908,10 +881,6 @@ public class LlmGameIntegrationTest {
                 return AgentChoice.of(request.options().get(request.options().size() - 1).id(), "the most");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return "";
-            }
         };
         Game game = gameInTheSeatsMainPhase(last);
         forge.game.player.Player me = llmSeat(game);
@@ -951,10 +920,6 @@ public class LlmGameIntegrationTest {
                 return AgentChoice.of(request.options().get(0).id(), "");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return "";
-            }
         };
         Game game = gameInTheSeatsMainPhase(agent);
         forge.game.player.Player me = llmSeat(game);
@@ -1169,10 +1134,6 @@ public class LlmGameIntegrationTest {
                 return stub.decide(request);
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return stub.summarize(request);
-            }
         };
         final List<String> problems = new ArrayList<>();
         final forge.llm.agent.ReplayAgent replay = new forge.llm.agent.ReplayAgent(lines, point, live, problems::add);
@@ -1348,10 +1309,6 @@ public class LlmGameIntegrationTest {
             return AgentChoice.pass("the fast answer");
         }
 
-        @Override
-        public String summarize(SummaryRequest request) {
-            return "";
-        }
     }
 
     /**
@@ -1457,10 +1414,6 @@ public class LlmGameIntegrationTest {
                         "the Juggernaut attacks");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return "";
-            }
         };
         Game game = gameInTheSeatsMainPhase(stayHomeThenObey);
         forge.game.player.Player me = llmSeat(game);
@@ -1534,10 +1487,6 @@ public class LlmGameIntegrationTest {
                 return inner.decide(request);
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return inner.summarize(request);
-            }
         };
         play(oneMulligan, testConfig(), DECK_PAIRS[0], 5);
 
@@ -1572,10 +1521,6 @@ public class LlmGameIntegrationTest {
                 return inner.decide(request);
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return inner.summarize(request);
-            }
         };
         play(recording, testConfig(), DECK_PAIRS[0], 5);
 
@@ -1605,10 +1550,6 @@ public class LlmGameIntegrationTest {
                 return AgentChoice.of(request.options().get(0).id(), "");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return "";
-            }
         };
     }
 
@@ -1682,10 +1623,6 @@ public class LlmGameIntegrationTest {
                 return AgentChoice.of(request.options().get(0).id(), "");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return "";
-            }
         };
     }
 
@@ -1730,10 +1667,6 @@ public class LlmGameIntegrationTest {
                 return AgentChoice.of(request.options().get(0).id(), "");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return "";
-            }
         };
         Game game = gameInTheSeatsMainPhase(everyOption);
         forge.game.player.Player me = llmSeat(game);
@@ -1956,10 +1889,6 @@ public class LlmGameIntegrationTest {
                         : AgentChoice.of(request.options().get(0).id(), "block it");
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return "";
-            }
         };
     }
 
@@ -2001,10 +1930,6 @@ public class LlmGameIntegrationTest {
                 return inner.decide(request);
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return inner.summarize(request);
-            }
         };
         Played p = play(overflowing, testConfig(), DECK_PAIRS[0], 17);
 
@@ -2220,10 +2145,6 @@ public class LlmGameIntegrationTest {
                 return auditing.decide(request);
             }
 
-            @Override
-            public String summarize(SummaryRequest request) {
-                return auditing.summarize(request);
-            }
         };
         final Path dir = Files.createTempDirectory("llm-log");
         final EventLog log = EventLog.to(dir);
