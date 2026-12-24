@@ -82,6 +82,7 @@ import forge.screens.match.views.VPlayerPanel;
 import forge.screens.match.views.VPlayerPanel.InfoTab;
 import forge.screens.match.views.VPrompt;
 import forge.screens.match.winlose.ViewWinLose;
+import forge.sound.PriorityAlert;
 import forge.sound.SoundEffectType;
 import forge.sound.SoundSystem;
 import forge.toolbox.FButton;
@@ -398,7 +399,7 @@ public class MatchController extends NetworkGuiGame {
     }
     @Override
     public void alertUser() {
-        //TODO
+        PriorityAlert.sound();
     }
 
     private List<PlayerView> lastPlayers = new ArrayList<>();

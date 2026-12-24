@@ -166,6 +166,7 @@ public class ForgePreferences extends AbstractPreferences<ForgePreferences.FPref
         UI_AUTO_DECISION_MODE (ForgeConstants.AUTO_DECISION_PER_ABILITY),
         UI_SHOW_STORM_COUNT_IN_PROMPT ("false"),
         UI_REMIND_ON_PRIORITY ("false"),
+        UI_SOUND_ON_PRIORITY ("true"),
         UI_CARD_COUNTER_DISPLAY_TYPE(ForgeConstants.CounterDisplayType.TEXT.getName()),
         UI_CARD_COUNTER_DISPLAY_LOCATION(ForgeConstants.CounterDisplayLocation.TOP.getName()),
         ALLOW_CUSTOM_CARDS_IN_DECKS_CONFORMANCE("false"),

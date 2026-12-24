@@ -116,6 +116,7 @@ import forge.screens.match.menus.CMatchUIMenus;
 import forge.screens.match.views.VDrawOfferDialog;
 import forge.screens.match.views.VField;
 import forge.screens.match.views.VHand;
+import forge.sound.PriorityAlert;
 import forge.toolbox.FButton;
 import forge.toolbox.FLabel;
 import forge.toolbox.FOptionPane;
@@ -974,6 +975,7 @@ public final class CMatchUI
 
     @Override
     public void alertUser() {
+        PriorityAlert.sound();
         getCPrompt().alert();
     }
 
