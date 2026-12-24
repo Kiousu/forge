@@ -965,6 +965,10 @@ public abstract class AnsweringController extends PlayerControllerAi implements 
      */
     protected abstract void shown(String what);
 
+    /** Cards the game reveals to this player from {@code zone}; nothing to do by default. */
+    protected void revealed(CardCollectionView cards, ZoneType zone) {
+    }
+
     @Override
     public void reveal(CardCollectionView cards, ZoneType zone, Player owner, String messagePrefix, boolean addMsgSuffix) {
         final Player me = getPlayer();
@@ -986,6 +990,7 @@ public abstract class AnsweringController extends PlayerControllerAi implements 
             sb.append(": ").append(String.join("; ", texts));
         }
         shown(sb.toString());
+        revealed(cards, zone);
         // the model sees revealed cards through the game state it is shown
     }
 

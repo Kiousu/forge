@@ -150,6 +150,8 @@ public class PlayerControllerLlm extends AnsweringController {
         this.prompts = new PromptBuilder(cfg.maxLogLines);
         game.subscribeToEvents(new TurnLifecycle());
         game.subscribeToEvents(new StackWatch());
+        game.subscribeToEvents(new ZoneWatch());
+        prompts.shownCards(shownCards);
         cfg.log.beginGame(game);
     }
 
@@ -217,6 +219,31 @@ public class PlayerControllerLlm extends AnsweringController {
         return turnOwnerId == player.getId();
     }
 
+    private final forge.llm.state.ShownCards shownCards = new forge.llm.state.ShownCards();
+
+    /** A card changed zones: where a card the seat has seen went when it left the public zones. */
+    public final class ZoneWatch {
+        @Subscribe
+        public void onZoneChange(forge.game.event.GameEventCardChangeZone event) {
+            guarded("note a card leaving sight", () -> {
+                if (event.card() != null) {
+                    shownCards.moved(event.card().getId(), event.from() == null ? null : event.from().zoneType(),
+                            event.to() == null ? null : event.to().zoneType(), getGame().getPhaseHandler().getTurn());
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void revealed(forge.game.card.CardCollectionView cards, ZoneType zone) {
+        guarded("note revealed cards", () -> shownCards.revealed(player, cards, zone));
+    }
+
+    /** The cards the seat's opponents have shown so far. */
+    public forge.llm.state.ShownCards shownCards() {
+        return shownCards;
+    }
+
     /** A spell or ability went on the stack: copies are noted while the game still knows them as copies. */
     public final class StackWatch {
         @Subscribe
@@ -243,6 +270,8 @@ public class PlayerControllerLlm extends AnsweringController {
     @Override
     public List<SpellAbility> chooseSpellAbilityToPlay() {
         noteGameThread();
+        // with priority nothing is half-resolved: what is face up on the table now has been shown to every player
+        guarded("look at the table", () -> shownCards.look(player));
         try {
             return choosePriorityAction(0);
         } catch (RuntimeException | StackOverflowError e) {

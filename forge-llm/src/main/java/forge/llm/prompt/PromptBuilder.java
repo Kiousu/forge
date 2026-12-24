@@ -23,6 +23,19 @@ import forge.llm.state.MatchLogView;
  */
 public final class PromptBuilder {
     private final GameStateRenderer renderer = new GameStateRenderer();
+    /** The cards the seat's opponents have shown; null for a builder that is given none. */
+    private forge.llm.state.ShownCards shownCards;
+
+    /** The list of opponents' shown cards that the prompts of this builder carry from now on. */
+    public void shownCards(forge.llm.state.ShownCards shown) {
+        this.shownCards = shown;
+    }
+
+    private void appendShownCards(StringBuilder sb, Player me, boolean outOfSightOnly) {
+        if (shownCards != null) {
+            sb.append(shownCards.render(me, outOfSightOnly));
+        }
+    }
     private final int maxLogLines;
 
     public PromptBuilder(int maxLogLines) {
@@ -109,6 +122,7 @@ public final class PromptBuilder {
                         : "\n# MATCH LOG (everything that has happened so far)\n")
                 .append(MatchLogView.render(MatchLogView.since(game, 0), logLines)).append('\n');
         appendSeen(sb, "\n# SHOWN TO YOU" + SEEN_NOTE, memory.seen(), 0, compact ? COMPACT_SEEN_LINES : SEEN_LINES);
+        appendShownCards(sb, me, compact);
 
         appendBoardAndDecision(sb, me, kind, set, session, headline, "\n# CURRENT STATE\n");
         session.promptBuilt(MatchLogView.cursor(game), memory.seen().size());
@@ -167,6 +181,7 @@ public final class PromptBuilder {
                     .append(MatchLogView.render(MatchLogView.since(game, 0), COMPACT_LOG_LINES)).append('\n');
         }
         appendSeen(sb, "\n# SHOWN TO YOU" + SEEN_NOTE, memory.seen(), 0, forAPlan ? SEEN_LINES : COMPACT_SEEN_LINES);
+        appendShownCards(sb, me, !forAPlan);
         final GameStateRenderer.Rendered rendered = renderer.render(me);
         sb.append("\n# CURRENT STATE\n").append(rendered.board()).append('\n');
         final String reference = renderer.cardReference(rendered.mentioned(), new java.util.HashSet<>());
@@ -200,6 +215,7 @@ public final class PromptBuilder {
         sb.append("\n## Cards still in your library\n").append(DeckSummary.libraryComposition(me)).append('\n');
         appendWholeLog(sb, game);
         appendSeen(sb, "\n# SHOWN TO YOU" + SEEN_NOTE, memory.seen(), 0, SEEN_LINES);
+        appendShownCards(sb, me, false);
         final GameStateRenderer.Rendered rendered = renderer.render(me);
         sb.append("\n# CURRENT STATE\n").append(rendered.board()).append('\n');
         final String reference = renderer.cardReference(rendered.mentioned(), new java.util.HashSet<>());

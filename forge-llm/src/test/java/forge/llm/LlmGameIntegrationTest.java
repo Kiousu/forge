@@ -526,6 +526,84 @@ public class LlmGameIntegrationTest {
         assertFalse(second.prompt().contains("Lightning Bolt"), "and does not repeat what the session already has");
     }
 
+    private static String shownTo(forge.game.player.Player me) {
+        return ((forge.llm.control.PlayerControllerLlm) me.getController()).shownCards().render(me, false);
+    }
+
+    /**
+     * The seat keeps a list of the cards each opponent has shown: by name, with the number of different copies and
+     * where each was last seen. A card that goes back to a hand is listed there, and is not followed further. The
+     * whole list is in the seat's full prompt; what the fast model reads has only the cards no longer in sight.
+     */
+    @Test
+    public void theSeatListsTheCardsAnOpponentHasShownWithTheirCopiesAndWhereTheyAre() {
+        AuditingAgent agent = new AuditingAgent();
+        Game game = gameInTheSeatsMainPhase(agent);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        forge.game.card.Card owl = put(game, opponent, forge.game.zone.ZoneType.Battlefield, "Sage Owl");
+        put(game, opponent, forge.game.zone.ZoneType.Battlefield, "Sage Owl");
+        put(game, opponent, forge.game.zone.ZoneType.Graveyard, "Lightning Bolt");
+        put(game, opponent, forge.game.zone.ZoneType.Hand, "Counterspell");
+        put(game, me, forge.game.zone.ZoneType.Battlefield, "Grizzly Bears");
+        put(game, me, forge.game.zone.ZoneType.Hand, "Island"); // something to decide, so that the seat asks its model
+
+        me.getController().chooseSpellAbilityToPlay();
+        String list = shownTo(me);
+        assertTrue(list.contains("## AI\n"), list);
+        assertTrue(list.contains("- Sage Owl x2: battlefield x2\n"), list);
+        assertTrue(list.contains("- Lightning Bolt x1: graveyard\n"), list);
+        assertFalse(list.contains("Counterspell"), "a card in the hand was never shown: " + list);
+        assertFalse(list.contains("Grizzly Bears"), "the seat's own cards are not on it: " + list);
+        final AgentRequest first = agent.requests.get(0);
+        assertTrue(first.prompt().contains("# CARDS YOUR OPPONENTS HAVE SHOWN") && first.prompt().contains("- Sage Owl x2: battlefield x2"),
+                first.prompt());
+        assertFalse(first.context().snapshot().get().contains("NO LONGER IN SIGHT"),
+                "the fast model reads the board; with every shown card in sight it gets no list");
+
+        final forge.game.card.Card inHand = game.getAction().moveToHand(owl, null);
+        assertEquals(inHand.getId(), owl.getId(), "a card keeps its id when it changes zones");
+        me.getController().chooseSpellAbilityToPlay();
+        list = shownTo(me);
+        assertTrue(list.contains("- Sage Owl x2: battlefield, hand (went there in turn "), list);
+        final String fast = ((forge.llm.control.PlayerControllerLlm) me.getController()).shownCards().render(me, true);
+        assertTrue(fast.contains("NO LONGER IN SIGHT") && fast.contains("- Sage Owl x1: hand (went there in turn "), fast);
+        assertFalse(fast.contains("Lightning Bolt"), "a card in a graveyard is on the board already: " + fast);
+
+        game.getAction().moveToLibrary(inHand, null);
+        me.getController().chooseSpellAbilityToPlay();
+        list = shownTo(me);
+        final String owls = list.lines().filter(l -> l.startsWith("- Sage Owl")).findFirst().orElse("");
+        assertTrue(owls.contains("hand (went there in turn ") && !owls.contains("library"),
+                "a move from one hidden zone to another is not followed: " + list);
+    }
+
+    /**
+     * Only what a player at the table has seen is on the list: not a card exiled face down, not a face-down permanent.
+     * A card revealed to the seat from a hand is on it.
+     */
+    @Test
+    public void aCardTheSeatWasNeverShownIsNotOnTheListAndARevealedOneIs() {
+        AuditingAgent agent = new AuditingAgent();
+        Game game = gameInTheSeatsMainPhase(agent);
+        forge.game.player.Player me = llmSeat(game);
+        forge.game.player.Player opponent = game.getPlayers().stream().filter(p -> !p.equals(me)).findFirst().orElseThrow();
+        // as an "exile face down" effect does it: the card is moved, then turned face down
+        final forge.game.card.Card exiled = game.getAction().exile(put(game, opponent, forge.game.zone.ZoneType.Hand, "Counterspell"), null, null);
+        exiled.turnFaceDown(true);
+        put(game, opponent, forge.game.zone.ZoneType.Battlefield, "Sage Owl").turnFaceDown(true);
+
+        me.getController().chooseSpellAbilityToPlay();
+        String list = shownTo(me);
+        assertFalse(list.contains("Counterspell"), "a card exiled face down was not shown: " + list);
+        assertFalse(list.contains("Sage Owl"), "nor a face-down permanent: " + list);
+
+        final forge.game.card.Card bolt = put(game, opponent, forge.game.zone.ZoneType.Hand, "Lightning Bolt");
+        game.getAction().reveal(new forge.game.card.CardCollection(bolt), opponent);
+        list = shownTo(me);
+        assertTrue(list.contains("- Lightning Bolt x1: hand (revealed to you in turn "), list);
+    }
+
     /** A game in progress on the LLM seat's first main phase, with nothing on either battlefield. */
     private static Game gameInTheSeatsMainPhase(DecisionAgent agent) {
         Deck d1 = DeckSerializer.fromFile(new File(PRECONS + DECK_PAIRS[0][0]));
