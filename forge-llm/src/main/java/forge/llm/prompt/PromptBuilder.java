@@ -209,10 +209,18 @@ public final class PromptBuilder {
         return active != null && !me.getGame().getPhaseHandler().isPlayerTurn(me) && !me.isOpponentOf(active);
     }
 
-    private static void appendPlans(StringBuilder sb, Memory memory, boolean teammatesTurn) {
+    static void appendPlans(StringBuilder sb, Memory memory, boolean teammatesTurn) {
         if (!memory.gamePlan().isBlank()) {
-            sb.append("## Game plan (from your strategist; follow it unless the board has changed)\n")
+            sb.append("## Game plan (from your strategist, ")
+                    .append(memory.gamePlanTurn() > 0 ? "rewritten in turn " + memory.gamePlanTurn() : "written at the start of the game")
+                    .append(": its reading of the game then. What the opponents have shown since, and a chance to win or to "
+                            + "prevent a loss, come before it)\n")
                     .append(memory.gamePlan().trim()).append('\n');
+        }
+        if (!memory.threats().isBlank()) {
+            sb.append("## Threats (from your strategist, written in turn ").append(memory.threatsTurn())
+                    .append(": what each opponent could do next, as it stood then; the board now decides)\n")
+                    .append(memory.threats().trim()).append('\n');
         }
         if (!memory.turnPlan().isBlank()) {
             sb.append("## Plan for this turn (from your strategist)\n").append(memory.turnPlan().trim()).append('\n');

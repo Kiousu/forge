@@ -26,9 +26,11 @@ import forge.llm.agent.PlanRequest;
  *       notes when it ends.</li>
  * </ul>
  *
- * The strategist's plans live here too: a game plan made once, at the first decision with cards in hand, and a turn plan
+ * The strategist's plans live here too: a game plan made at the first decision with cards in hand (the strategist may
+ * write it again with a later turn plan), and a turn plan
  * made at the first decision of each own turn (and again after the draw step if that decision came before it) and
- * dropped when the turn ends. Both go into later prompts. In another player's turn a response plan is made at the
+ * dropped when the turn ends. With a turn plan comes a threat note, what each opponent could do next, which is kept
+ * from turn to turn until the next one is written. Both go into later prompts. In another player's turn a response plan is made at the
  * player's first decision with something to respond with, and kept for that turn.
  *
  * No game types in here: it deals in strings and the {@link DecisionAgent} so it can be tested in isolation.
@@ -49,7 +51,12 @@ public final class ContextManager {
     private SessionState current;
 
     private String gamePlan = "";
+    /** The turn the game plan was rewritten in; 0 while it is the one from the start of the game. */
+    private int gamePlanTurn;
     private boolean gamePlanAsked;
+    /** The strategist's threat note, kept from turn to turn until the next one is written, and the turn it is from. */
+    private String threats = "";
+    private int threatsTurn;
     private String turnPlan = "";
     /** The plan of the last own turn: what it says about the opponents' turns holds until the next own turn begins. */
     private String lastTurnPlan = "";
@@ -67,7 +74,8 @@ public final class ContextManager {
     }
 
     public Memory memory() {
-        return new Memory(previousTurnNotes, instantNotes, gamePlan, turnPlan, lastTurnPlan, responsePlan, List.copyOf(seen));
+        return new Memory(previousTurnNotes, instantNotes, gamePlan, turnPlan, lastTurnPlan, responsePlan, List.copyOf(seen),
+                List.of(), threats, threatsTurn, gamePlanTurn);
     }
 
     /** Plans the agent returned (empty answers and failures not counted). */
@@ -177,6 +185,7 @@ public final class ContextManager {
             final PlanAnswer answer = agent.planAndDecide(request);
             final String plan = answer == null ? null : answer.plan();
             plannedChoice = answer == null || request.decision() == null ? null : answer.choice();
+            keepNotes(request, answer);
             if (plan != null && !plan.isBlank()) {
                 plansMade++;
                 return plan.trim();
@@ -185,6 +194,25 @@ public final class ContextManager {
             Logger.warn(e, "the {} plan failed; playing on without it", request.kind());
         }
         return "";
+    }
+
+    /**
+     * What a plan's answer brings besides the plan. A threat note written with a turn plan or with a plan for another
+     * player's turn takes the place of the last one; a game plan written with a turn plan takes the place of the game
+     * plan. An empty field keeps what there is. The first game plan is made before there is anything to forecast.
+     */
+    private void keepNotes(PlanRequest request, PlanAnswer answer) {
+        if (answer == null || request.kind() == PlanRequest.Kind.GAME) {
+            return;
+        }
+        if (answer.threats() != null && !answer.threats().isBlank()) {
+            threats = answer.threats().trim();
+            threatsTurn = request.turn();
+        }
+        if (request.kind() == PlanRequest.Kind.TURN && answer.gamePlan() != null && !answer.gamePlan().isBlank()) {
+            gamePlan = answer.gamePlan().trim();
+            gamePlanTurn = request.turn();
+        }
     }
 
     /**

@@ -36,11 +36,17 @@ public final class ClaudeTier {
     /**
      * The model's answer to one decision.
      *
-     * @param plan the plan that came with the answer, for a tier that answers in the plan format; else empty
+     * @param plan     the plan that came with the answer, for a tier that answers in the plan format; else empty
+     * @param threats  the threat note that came with a plan; else empty
+     * @param gamePlan the game plan rewritten with a plan; else empty
      */
-    public record Reply(List<Integer> ids, boolean escalate, String reason, String plan) {
+    public record Reply(List<Integer> ids, boolean escalate, String reason, String plan, String threats, String gamePlan) {
         public Reply(List<Integer> ids, boolean escalate, String reason) {
             this(ids, escalate, reason, "");
+        }
+
+        public Reply(List<Integer> ids, boolean escalate, String reason, String plan) {
+            this(ids, escalate, reason, plan, "", "");
         }
     }
 
@@ -256,7 +262,11 @@ public final class ClaudeTier {
         final boolean escalate = o.has("escalate") && o.get("escalate").isJsonPrimitive() && o.get("escalate").getAsBoolean();
         final String reason = o.has("reason") && o.get("reason").isJsonPrimitive() ? o.get("reason").getAsString() : "";
         final String plan = o.has("plan") && o.get("plan").isJsonPrimitive() ? o.get("plan").getAsString().trim() : "";
-        return new Reply(ids, escalate, reason, plan);
+        return new Reply(ids, escalate, reason, plan, text(o, "threats"), text(o, "game_plan"));
+    }
+
+    private static String text(JsonObject o, String field) {
+        return o.has(field) && o.get(field).isJsonPrimitive() ? o.get(field).getAsString().trim() : "";
     }
 
     /**
@@ -291,11 +301,21 @@ public final class ClaudeTier {
     }
 
     /**
-     * The format of a plan that comes with the answer to the decision it is made at: the plan, then the reason for
-     * the choice, then the ids, so that the choice is written last, after the thinking it rests on.
+     * The format of a plan that comes with the answer to the decision it is made at: the threat note (what the
+     * opponents could do next), a rewritten game plan, the plan, then the reason for the choice, then the ids. The
+     * model writes the fields in this order: the opponents before its own turn, and the choice last, after the
+     * thinking it rests on. The first two are empty strings wherever the prompt does not ask for them.
      */
     static BetaJsonOutputFormat.Schema planAnswerSchema() {
         final JsonObject props = new JsonObject();
+        final JsonObject threats = new JsonObject();
+        threats.addProperty("type", "string");
+        threats.addProperty("description", "the threat note, as plain text, where the prompt asks for one; else an empty string");
+        props.add("threats", threats);
+        final JsonObject gamePlan = new JsonObject();
+        gamePlan.addProperty("type", "string");
+        gamePlan.addProperty("description", "the whole game plan written again, where the prompt allows it and the old one no longer fits; else an empty string");
+        props.add("game_plan", gamePlan);
         final JsonObject plan = new JsonObject();
         plan.addProperty("type", "string");
         plan.addProperty("description", "the plan, as plain text");
@@ -312,6 +332,8 @@ public final class ClaudeTier {
         ids.addProperty("description", "the ids of the options you choose at that decision");
         props.add("ids", ids);
         final JsonArray required = new JsonArray();
+        required.add("threats");
+        required.add("game_plan");
         required.add("plan");
         required.add("reason");
         required.add("ids");

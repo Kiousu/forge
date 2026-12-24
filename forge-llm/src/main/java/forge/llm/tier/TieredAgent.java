@@ -53,8 +53,14 @@ public final class TieredAgent implements ModelAgent {
             says for a choice), and "reason" gives your reason in one sentence. The reason is saved as your memory.
             Some prompts begin with earlier decisions of this session that another model answered; read them as
             what happened.
-            The memory may hold a game plan and a plan for this turn, written by the strategist. Follow them
-            unless the board has changed in a way they did not expect; then play what the position needs.
+            The memory may hold a game plan, a threat note and a plan for this turn, written by the strategist.
+            Follow the plan for this turn unless the board has changed in a way it did not expect; then play what
+            the position needs. If you choose something other than what that plan says for this point, your reason
+            names what is new or what the plan overlooked. The game plan is a reading of the game made earlier:
+            what the opponents have shown since, and a chance to win or to prevent a loss, come before its
+            preferences. The threat note says what each opponent could do next, as it stood when it was written.
+            A prompt may end with what a fast model leaned towards. Work out your own answer from the position
+            and the plans first: the lean is a faster, weaker player's guess, to weigh and not to follow.
             """;
 
     static final String REVIEWER_RULES = """
@@ -79,8 +85,11 @@ public final class TieredAgent implements ModelAgent {
             follow for routine decisions. Cover: what this deck is trying to do and how it wins; whether to be the
             beatdown or the control in this matchup; which cards matter most and should be protected, held or
             saved for a key moment; what the opponents are likely to do and which of their threats must be answered;
-            how to use the mana in the early turns. Be concrete: name cards. At most 150 words of plain text, no
-            headings, no preamble.
+            how to use the mana in the early turns. The plan is a first reading, made before the opponents have
+            done anything, and the strategist may write it again later in the game. Where you state a preference
+            (whom to help or to leave alone, what to hold, how careful to be), give the condition it rests on, so
+            that it is dropped when the game shows otherwise. Be concrete: name cards. At most 150 words of plain
+            text, no headings, no preamble.
             """;
 
     /** Added to the strategist's rules when its plans are turns of its conversations ({@link TierSettings#planContinues}). */
@@ -92,7 +101,9 @@ public final class TieredAgent implements ModelAgent {
             conversation, at the later decisions of the turn that a fast model was not sure of. That fast model sees
             the plan's text and none of your reasoning, so the plan must still be complete.
             Every answer is the JSON object the response format asks for. "plan" holds the plan when a prompt asks
-            for one, and is an empty string at every other decision. At those decisions, answer from the plan and the
+            for one, and is an empty string at every other decision. "threats" and "game_plan" hold what a prompt
+            that asks for a plan says they hold, and are empty strings at every other decision. At those decisions,
+            answer from the plan and the
             reasoning you already have in this conversation: work a decision through again only where the board has
             changed in a way the plan did not expect.
             A conversation that holds no plan asks you for a decision alone: work it through from the position.
@@ -108,6 +119,37 @@ public final class TieredAgent implements ModelAgent {
             "ids" holds the ids of the options you choose for it (one id for a priority decision, where 0 passes;
             any number, or none, for attacks and blocks; as many as the headline says for a choice).
             Your choice is played as you give it, and the faster models take the turn on from there with your plan.
+            """;
+
+    /** Added after {@link #PLAN_DECIDES_RULES} for a turn plan: the two fields the answer holds besides the plan. */
+    static final String TURN_PLAN_FIELDS = """
+
+            THE THREAT NOTE AND THE GAME PLAN
+            "threats" holds the threat note: for each opponent, the most dangerous credible line you found when you
+            looked at the position from their side, with what is certain kept apart from what is a guess. At most
+            100 words of plain text. It is kept after this turn and shown to every model at each decision, until
+            you write the next one.
+            "game_plan" is an empty string if the game plan still fits the game. If the game has shown that it does
+            not (an opponent's deck does what the plan did not expect, a preference in it now helps the wrong
+            player, the way to win has changed), write the whole game plan again here, at most 150 words of plain
+            text: it takes the old one's place for the rest of the game.
+            """;
+
+    /** As {@link #TURN_PLAN_FIELDS}, for a plan made in another player's turn. */
+    static final String RESPONSE_PLAN_FIELDS = """
+
+            THE THREAT NOTE AND THE GAME PLAN
+            "threats" is an empty string to keep the threat note the memory holds. If this turn has shown something
+            that changes it, write the whole note again (for each opponent the most dangerous credible line, with
+            what is certain kept apart from what is a guess; at most 100 words of plain text): it takes the old
+            one's place.
+            "game_plan" is an empty string.
+            """;
+
+    /** As {@link #TURN_PLAN_FIELDS}, for the game plan, made before there is anything to forecast. */
+    static final String GAME_PLAN_FIELDS = """
+
+            "threats" and "game_plan" are empty strings.
             """;
 
     static final String RESPONSE_PLAN_INSTRUCTIONS = """
@@ -135,7 +177,16 @@ public final class TieredAgent implements ModelAgent {
             this turn. Faster models carry it out,
             one decision at a time, and they see the real board at each decision; you see it only now.
 
-            Before you write, work the turn through one event at a time: each land that enters, each spell cast and
+            First look at the position from each opponent's side. If you played their deck and wanted to win as
+            fast as possible, what would you do in your next turn? Count what untaps, the activated abilities on
+            the table, how their cards work together, the cards they can reach outside the hand (a graveyard,
+            exile, a command zone) and what they have already done in this game. Ask what one more plausible card
+            would add. Keep what they can certainly do apart from what you guess. Name the most dangerous line
+            that is credible, and weigh each line of your own against it: can you win first, break it up or
+            survive it, or is taking the risk your best chance to win? The plan says what that threat is and what
+            you do about it.
+
+            Then, before you write, work the turn through one event at a time: each land that enters, each spell cast and
             each trigger, in order, with the board as it stands after each. Count every trigger on its own: a land
             that fetches another land is two lands entering, and an ability that triggers for each of them triggers
             twice. Work through the other lines you could take in the same way, and choose the strongest.
@@ -547,7 +598,7 @@ public final class TieredAgent implements ModelAgent {
         final com.google.gson.JsonObject out;
         final long at = System.currentTimeMillis();
         try {
-            out = strategist.completeJson(planInstructions(request) + PLAN_DECIDES_RULES, prompt, ClaudeTier.planAnswerSchema(),
+            out = strategist.completeJson(planInstructions(request) + PLAN_DECIDES_RULES + planFields(request.kind()), prompt, ClaudeTier.planAnswerSchema(),
                     settings.timeout(Tier.STRATEGIST));
         } catch (RuntimeException e) {
             stats.failures.get(Tier.STRATEGIST).incrementAndGet();
@@ -555,13 +606,13 @@ public final class TieredAgent implements ModelAgent {
                     "purpose", purpose, "outcome", "failed", "error", String.valueOf(e));
             throw e;
         }
-        final String plan = out.has("plan") && out.get("plan").isJsonPrimitive() ? out.get("plan").getAsString().trim() : "";
         final ClaudeTier.Reply reply = ClaudeTier.parse(out.toString());
         count(Tier.STRATEGIST, strategist);
         logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, strategist.lastUsage(),
-                "purpose", purpose, "shown", prompt, "plan", plan, "ids", reply.ids(), "reason", reply.reason());
+                "purpose", purpose, "shown", prompt, "threats", blankAsNull(reply.threats()), "gamePlan", blankAsNull(reply.gamePlan()),
+                "plan", reply.plan(), "ids", reply.ids(), "reason", reply.reason());
         stats.plans.incrementAndGet();
-        return new PlanAnswer(plan, AgentChoice.of(reply.ids(), reply.reason()));
+        return new PlanAnswer(reply.plan(), AgentChoice.of(reply.ids(), reply.reason()), reply.threats(), reply.gamePlan());
     }
 
     /**
@@ -578,7 +629,8 @@ public final class TieredAgent implements ModelAgent {
             }
             final String purpose = purposeOf(request);
             final String text = pending(route, Tier.STRATEGIST) + "# A PLAN IS ASKED FOR\n\n" + planInstructions(request)
-                    + PLAN_DECIDES_RULES + "\n" + planPrompt(request) + " Then answer the decision the situation ends with.";
+                    + PLAN_DECIDES_RULES + planFields(request.kind()) + "\n" + planPrompt(request)
+                    + " Then answer the decision the situation ends with.";
             final ClaudeTier.Reply reply;
             final long at = System.currentTimeMillis();
             try {
@@ -594,10 +646,11 @@ public final class TieredAgent implements ModelAgent {
             route.planJustMade = true;
             count(Tier.STRATEGIST, strategist);
             logCall(request.playerName() + "-T", Tier.STRATEGIST, settings.strategistModel, at, strategist.lastUsage(),
-                    "purpose", purpose, "shown", text, "plan", reply.plan(), "ids", reply.ids(), "reason", reply.reason(),
+                    "purpose", purpose, "shown", text, "threats", blankAsNull(reply.threats()),
+                    "gamePlan", blankAsNull(reply.gamePlan()), "plan", reply.plan(), "ids", reply.ids(), "reason", reply.reason(),
                     "conversation", key);
             stats.plans.incrementAndGet();
-            return new PlanAnswer(reply.plan(), AgentChoice.of(reply.ids(), reply.reason()));
+            return new PlanAnswer(reply.plan(), AgentChoice.of(reply.ids(), reply.reason()), reply.threats(), reply.gamePlan());
         }
     }
 
@@ -628,6 +681,19 @@ public final class TieredAgent implements ModelAgent {
             logCall(request.sessionKey(), Tier.STRATEGIST, settings.strategistModel, System.currentTimeMillis(), null,
                     "outcome", "answered with its plan", "ids", choice.actionIds(), "reason", choice.reasoning());
         }
+    }
+
+    /** What the two extra fields of a plan's answer hold, for a plan of {@code kind} made at a decision. */
+    static String planFields(PlanRequest.Kind kind) {
+        return switch (kind) {
+            case GAME -> GAME_PLAN_FIELDS;
+            case TURN -> TURN_PLAN_FIELDS;
+            case RESPONSE -> RESPONSE_PLAN_FIELDS;
+        };
+    }
+
+    private static String blankAsNull(String s) {
+        return s == null || s.isBlank() ? null : s;
     }
 
     private static String purposeOf(PlanRequest request) {

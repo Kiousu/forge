@@ -360,11 +360,14 @@ public class TieredAgentTest {
      */
     @Test
     public void aPlanMadeAtADecisionComesWithTheStrategistsAnswer() {
-        opusAnswers.add("{\"plan\":\"Counter Time Vault with Force of Will.\",\"reason\":\"the Vault wins the game\",\"ids\":[2]}");
+        opusAnswers.add("{\"threats\":\" Bob untaps with Time Vault and a Key. \",\"game_plan\":\"\","
+                + "\"plan\":\"Counter Time Vault with Force of Will.\",\"reason\":\"the Vault wins the game\",\"ids\":[2]}");
         final TieredAgent agent = agent(true);
         final forge.llm.agent.PlanAnswer answer = agent.planAndDecide(new PlanRequest(PlanRequest.Kind.RESPONSE, "Alice", 5,
                 "THE SITUATION", "THE GAME PLAN", new PlanRequest.Decision(JevDeciderTest.options(3, true), 1, 1)));
         assertEquals(answer.plan(), "Counter Time Vault with Force of Will.");
+        assertEquals(answer.threats(), "Bob untaps with Time Vault and a Key.", "the threat note comes with the plan");
+        assertEquals(answer.gamePlan(), "", "an empty game plan means: keep the one there is");
         assertEquals(answer.choice().actionIds(), List.of(2));
         assertEquals(answer.choice().reasoning(), "the Vault wins the game");
         assertEquals(jev.received.size(), 0);
@@ -372,9 +375,45 @@ public class TieredAgentTest {
         final JsonObject body = anthropicBodies(OPUS).get(0);
         final JsonObject props = body.getAsJsonObject("output_config").getAsJsonObject("format").getAsJsonObject("schema")
                 .getAsJsonObject("properties");
-        assertEquals(new ArrayList<>(props.keySet()), List.of("plan", "reason", "ids"), "the plan and the reason come before the choice");
+        assertEquals(new ArrayList<>(props.keySet()), List.of("threats", "game_plan", "plan", "reason", "ids"),
+                "the opponents first, then the strategy, the turn and the reason, and the choice last");
         assertTrue(body.toString().contains("Your choice is played"), "the instructions say the answer is binding");
         assertTrue(lastUserText(body).contains("Then answer the decision"), lastUserText(body));
+    }
+
+    /**
+     * A plan made in the strategist's conversation brings the threat note and, if the strategist wrote one, a new game
+     * plan; both are logged with the plan.
+     */
+    @Test
+    public void aPlanInTheConversationBringsTheThreatNoteAndANewGamePlan() throws Exception {
+        settings.planContinues = true;
+        opusAnswers.add("{\"threats\":\"Bob: one more artifact makes two Constructs.\",\"game_plan\":\"Race Bob; stop helping him.\","
+                + "\"plan\":\"Land, then hold Force of Will.\",\"reason\":\"land first\",\"ids\":[1]}");
+        final java.nio.file.Path dir = Files.createTempDirectory("llm-threat-note");
+        final EventLog log = EventLog.to(dir);
+        log.beginStandalone("plans");
+        final TieredAgent agent = agent(true);
+        agent.log(log);
+        final forge.llm.agent.PlanAnswer answer = agent.planAndDecide(planAt(TURN, true));
+        log.close();
+        assertEquals(answer.plan(), "Land, then hold Force of Will.");
+        assertEquals(answer.threats(), "Bob: one more artifact makes two Constructs.");
+        assertEquals(answer.gamePlan(), "Race Bob; stop helping him.");
+        assertEquals(answer.choice().actionIds(), List.of(1));
+        final String written = String.join("\n", Files.readAllLines(Files.list(log.folder()).filter(f -> f.toString().endsWith(".jsonl"))
+                .findFirst().orElseThrow(), StandardCharsets.UTF_8));
+        assertTrue(written.contains("\"threats\":\"Bob: one more artifact makes two Constructs.\""), written);
+        assertTrue(written.contains("\"gamePlan\":\"Race Bob; stop helping him.\""), written);
+    }
+
+    /** An answer in the older format, with no threat note and no game plan, is read as one with both empty. */
+    @Test
+    public void aPlanAnswerWithoutTheNewFieldsStillParses() {
+        final ClaudeTier.Reply reply = ClaudeTier.parse("{\"plan\":\"Hold.\",\"reason\":\"as planned\",\"ids\":[0]}");
+        assertEquals(reply.plan(), "Hold.");
+        assertEquals(reply.threats(), "");
+        assertEquals(reply.gamePlan(), "");
     }
 
     /** A plan asked for without a decision is plain text, as before, and brings no answer. */
@@ -586,6 +625,64 @@ public class TieredAgentTest {
         final String written = String.join("\n", Files.readAllLines(Files.list(log.folder()).filter(f -> f.toString().endsWith(".jsonl"))
                 .findFirst().orElseThrow(), StandardCharsets.UTF_8));
         assertTrue(written.contains("\"purpose\":\"response plan\""), written);
+    }
+
+    /**
+     * Before it plans its own turn the strategist is asked to play the opponents' next turn from their side: what
+     * untaps, the abilities on the table, what one more card would add, known apart from guessed.
+     */
+    @Test
+    public void theTurnPlanInstructionsAskForTheOpponentsBestNextTurnFirst() {
+        final String text = TieredAgent.TURN_PLAN_INSTRUCTIONS.replaceAll("\\s+", " ");
+        final int forecast = text.indexOf("from each opponent's side");
+        final int sequencing = text.indexOf("work the turn through one event at a time");
+        assertTrue(forecast >= 0 && forecast < sequencing, text);
+        assertTrue(text.contains("activated abilities") && text.contains("one more plausible card"), text);
+        assertTrue(text.contains("apart from what you guess"), text);
+        assertTrue(text.contains("win first") && text.contains("survive it"), text);
+    }
+
+    /** Each kind of plan is told what the two extra fields of its answer hold. */
+    @Test
+    public void aPlanMadeAtADecisionIsToldWhatTheThreatNoteAndTheGamePlanFieldHold() {
+        final String turn = TieredAgent.planFields(PlanRequest.Kind.TURN).replaceAll("\\s+", " ");
+        assertTrue(turn.contains("\"threats\" holds the threat note") && turn.contains("At most 100 words"), turn);
+        assertTrue(turn.contains("shown to every model"), turn);
+        assertTrue(turn.contains("\"game_plan\" is an empty string if the game plan") && turn.contains("at most 150 words"), turn);
+        final String response = TieredAgent.planFields(PlanRequest.Kind.RESPONSE).replaceAll("\\s+", " ");
+        assertTrue(response.contains("\"threats\" is an empty string to keep the threat note"), response);
+        assertTrue(response.contains("\"game_plan\" is an empty string."), response);
+        final String game = TieredAgent.planFields(PlanRequest.Kind.GAME).replaceAll("\\s+", " ");
+        assertTrue(game.contains("\"threats\" and \"game_plan\" are empty strings"), game);
+
+        settings.planContinues = true;
+        opusAnswers.add("{\"threats\":\"\",\"game_plan\":\"\",\"plan\":\"Land.\",\"reason\":\"land first\",\"ids\":[1]}");
+        agent(true).planAndDecide(planAt(TURN, true));
+        final String shown = lastUserText(anthropicBodies(OPUS).get(0)).replaceAll("\\s+", " ");
+        assertTrue(shown.contains("\"threats\" holds the threat note"), shown);
+    }
+
+    /**
+     * The rules every Claude tier answers by: the game plan is an earlier reading, an answer that leaves the turn's
+     * plan says what is new, and the fast model's lean is weighed after the model's own reading.
+     */
+    @Test
+    public void theAnswerRulesCoverAStaleGamePlanALeftPlanAndTheLean() {
+        final String rules = TieredAgent.ANSWER_RULES.replaceAll("\\s+", " ");
+        assertTrue(rules.contains("a threat note"), rules);
+        assertTrue(rules.contains("come before its preferences"), rules);
+        assertTrue(rules.contains("names what is new or what the plan overlooked"), rules);
+        assertTrue(rules.contains("leaned towards") && rules.contains("Work out your own answer"), rules);
+        final String continues = TieredAgent.CONTINUES_RULES.replaceAll("\\s+", " ");
+        assertTrue(continues.contains("\"threats\" and \"game_plan\""), continues);
+    }
+
+    /** The game plan is written as a first reading whose preferences name what they rest on. */
+    @Test
+    public void theGamePlanInstructionsAskForAFirstReadingWithItsConditions() {
+        final String text = TieredAgent.GAME_PLAN_INSTRUCTIONS.replaceAll("\\s+", " ");
+        assertTrue(text.contains("first reading"), text);
+        assertTrue(text.contains("the condition it rests on"), text);
     }
 
     /**

@@ -26,10 +26,12 @@ public class ContextManagerTest {
         final List<PlanRequest> plans = new ArrayList<>();
         boolean failPlans;
         AgentChoice planChoice;
+        String threats = "";
+        String newGamePlan = "";
 
         @Override
         public forge.llm.agent.PlanAnswer planAndDecide(PlanRequest request) {
-            return new forge.llm.agent.PlanAnswer(plan(request), request.decision() == null ? null : planChoice);
+            return new forge.llm.agent.PlanAnswer(plan(request), request.decision() == null ? null : planChoice, threats, newGamePlan);
         }
 
         @Override
@@ -208,6 +210,84 @@ public class ContextManagerTest {
 
         ctx.makeTurnPlan(5, "board", true);
         assertNull(ctx.takePlannedChoice(), "a plan made without a decision brings no answer");
+    }
+
+    /**
+     * The strategist's threat note is not part of a turn's plan: it stays in the memory through the turns that follow,
+     * with the turn it was written in, until the strategist writes the next one.
+     */
+    @Test
+    public void theThreatNoteOfATurnPlanIsKeptUntilTheNextOneIsWritten() {
+        assertEquals(ctx.memory().threats(), "");
+        ctx.onOwnTurnBegan();
+        agent.threats = " Bob: one more artifact makes two Constructs. ";
+        ctx.makeTurnPlan(3, "board");
+        assertEquals(ctx.memory().threats(), "Bob: one more artifact makes two Constructs.");
+        assertEquals(ctx.memory().threatsTurn(), 3);
+        ctx.onOwnTurnEnded();
+        ctx.atTurn(4);
+        ctx.onOtherTurnEnded();
+        ctx.onOwnTurnBegan();
+        assertEquals(ctx.memory().threats(), "Bob: one more artifact makes two Constructs.", "it outlives the turn it was written in");
+        agent.threats = "Bob is out of cards; Carol's commander is two hits from lethal.";
+        ctx.makeTurnPlan(5, "board");
+        assertEquals(ctx.memory().threats(), "Bob is out of cards; Carol's commander is two hits from lethal.");
+        assertEquals(ctx.memory().threatsTurn(), 5);
+    }
+
+    /** In another player's turn the strategist leaves the note empty to keep it, or writes it again. */
+    @Test
+    public void aResponsePlanWithAnEmptyThreatNoteKeepsTheOldOne() {
+        ctx.onOwnTurnBegan();
+        agent.threats = "Bob: one more artifact makes two Constructs.";
+        ctx.makeTurnPlan(3, "board");
+        ctx.onOwnTurnEnded();
+        agent.threats = "";
+        ctx.atTurn(4);
+        ctx.makeResponsePlan(4, "their spell is on the stack");
+        assertEquals(ctx.memory().threats(), "Bob: one more artifact makes two Constructs.", "an empty note changes nothing");
+        assertEquals(ctx.memory().threatsTurn(), 3);
+        agent.threats = "Bob just found a second Synthesizer.";
+        ctx.atTurn(5);
+        ctx.makeResponsePlan(5, "their spell is on the stack");
+        assertEquals(ctx.memory().threats(), "Bob just found a second Synthesizer.");
+        assertEquals(ctx.memory().threatsTurn(), 5);
+    }
+
+    /** A game plan the strategist writes with a turn plan takes the old one's place, for the memory and for later plans. */
+    @Test
+    public void aTurnPlanMayReplaceTheGamePlan() {
+        ctx.makeGamePlan(1, "situation");
+        assertEquals(ctx.memory().gamePlanTurn(), 0, "the first game plan is the one from the start of the game");
+        ctx.onOwnTurnBegan();
+        ctx.makeTurnPlan(3, "board");
+        assertEquals(ctx.memory().gamePlan(), "P(GAME@1)", "an empty game plan in the answer keeps the one there is");
+        ctx.onOwnTurnEnded();
+        ctx.onOwnTurnBegan();
+        agent.newGamePlan = " Race Bob; stop helping him. ";
+        ctx.makeTurnPlan(5, "board");
+        assertEquals(ctx.memory().gamePlan(), "Race Bob; stop helping him.");
+        assertEquals(ctx.memory().gamePlanTurn(), 5);
+        ctx.onOwnTurnEnded();
+        ctx.onOwnTurnBegan();
+        agent.newGamePlan = "";
+        ctx.makeTurnPlan(7, "board");
+        assertEquals(agent.plans.get(3).priorPlan(), "Race Bob; stop helping him.", "later plans are made with the new one in view");
+        assertEquals(ctx.memory().gamePlanTurn(), 5);
+    }
+
+    /** Only a turn plan may replace the game plan: the first game plan and a plan for another player's turn do not. */
+    @Test
+    public void aGamePlanFromAResponsePlanIsIgnored() {
+        agent.newGamePlan = "Something else entirely.";
+        agent.threats = "A note written before anything was seen.";
+        ctx.makeGamePlan(1, "situation");
+        assertEquals(ctx.memory().gamePlan(), "P(GAME@1)");
+        assertEquals(ctx.memory().threats(), "", "the game plan is made before there is anything to forecast");
+        ctx.atTurn(2);
+        ctx.makeResponsePlan(2, "their spell is on the stack");
+        assertEquals(ctx.memory().gamePlan(), "P(GAME@1)");
+        assertEquals(ctx.memory().gamePlanTurn(), 0);
     }
 
     @Test
