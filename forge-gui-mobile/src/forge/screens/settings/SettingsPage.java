@@ -888,6 +888,9 @@ public class SettingsPage extends TabPage<SettingsScreen> {
             Forge.getLocalizer().getMessage("cbAdjustSoundsVolume"),
             Forge.getLocalizer().getMessage("nlAdjustSoundsVolume"),
             new String[] { "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100" }), 7);
+        lstSettings.addItem(new BooleanSetting(FPref.UI_SOUND_ON_PRIORITY,
+            Forge.getLocalizer().getMessage("cbSoundOnPriority"),
+            Forge.getLocalizer().getMessage("nlSoundOnPriority")), 7);
         lstSettings.addItem(new CustomSelectSetting(FPref.UI_VOL_MUSIC,
             Forge.getLocalizer().getMessage("cbAdjustMusicVolume"),
             Forge.getLocalizer().getMessage("nlAdjustMusicVolume"),

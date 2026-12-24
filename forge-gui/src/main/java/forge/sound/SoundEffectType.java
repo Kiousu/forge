@@ -79,6 +79,7 @@ public enum SoundEffectType {
     Phasing("phasing", true),
     Planeswalker("planeswalker", false),
     Poison("poison", true),
+    Priority("priority", true),
     RedBlueLand("red_blue_land", false),
     RedBlueWhiteLand("red_blue_white_land", false),
     RedLand("red_land", false),
