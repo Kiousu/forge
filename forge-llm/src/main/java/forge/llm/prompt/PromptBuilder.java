@@ -30,7 +30,7 @@ public final class PromptBuilder {
     }
 
     /** Log lines kept in a compact full prompt (see {@link #full}). */
-    static final int COMPACT_LOG_LINES = 40;
+    public static final int COMPACT_LOG_LINES = 40;
     /** How many of the things shown to the player a prompt lists at most (the most recent ones). */
     static final int SEEN_LINES = 30;
     static final int COMPACT_SEEN_LINES = 10;
@@ -139,16 +139,34 @@ public final class PromptBuilder {
      * most recent log lines, the board, the text of every card on it, and the decision. Touches no session state.
      */
     public String snapshot(Player me, DecisionKind kind, ActionSet set, Memory memory, String headline) {
+        return snapshot(me, kind, set, memory, headline, false);
+    }
+
+    /**
+     * The snapshot a plan is made from, at the decision the plan is made at. The strategist plans from everything the
+     * seat knows, so this one is not cut down for a fast model: it has the whole match log, the notes and what the
+     * seat was shown at their full length, and the cards left in the library. Touches no session state.
+     */
+    public String planSnapshot(Player me, DecisionKind kind, ActionSet set, Memory memory, String headline) {
+        return snapshot(me, kind, set, memory, headline, true);
+    }
+
+    private String snapshot(Player me, DecisionKind kind, ActionSet set, Memory memory, String headline, boolean forAPlan) {
         final Game game = me.getGame();
         final StringBuilder sb = new StringBuilder();
         appendGame(sb, me);
         sb.append("\n# MEMORY\n");
-        appendNotes(sb, memory, COMPACT_NOTES_CHARS);
+        appendNotes(sb, memory, forAPlan ? NOTES_CHARS : COMPACT_NOTES_CHARS);
         appendPlans(sb, memory, teammatesTurn(me));
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
-        sb.append("\n# RECENT EVENTS\n")
-                .append(MatchLogView.render(MatchLogView.since(game, 0), COMPACT_LOG_LINES)).append('\n');
-        appendSeen(sb, "\n# SHOWN TO YOU" + SEEN_NOTE, memory.seen(), 0, COMPACT_SEEN_LINES);
+        if (forAPlan) {
+            sb.append("\n## Cards still in your library\n").append(DeckSummary.libraryComposition(me)).append('\n');
+            appendWholeLog(sb, game);
+        } else {
+            sb.append("\n# RECENT EVENTS\n")
+                    .append(MatchLogView.render(MatchLogView.since(game, 0), COMPACT_LOG_LINES)).append('\n');
+        }
+        appendSeen(sb, "\n# SHOWN TO YOU" + SEEN_NOTE, memory.seen(), 0, forAPlan ? SEEN_LINES : COMPACT_SEEN_LINES);
         final GameStateRenderer.Rendered rendered = renderer.render(me);
         sb.append("\n# CURRENT STATE\n").append(rendered.board()).append('\n');
         final String reference = renderer.cardReference(rendered.mentioned(), new java.util.HashSet<>());
@@ -161,8 +179,8 @@ public final class PromptBuilder {
     }
 
     /**
-     * The situation a plan is made from: the game, memory, decklist, what is left in the library, recent events and
-     * the board with its card text - the snapshot without a decision. Touches no session state.
+     * The situation a plan is made from: the game, memory, decklist, what is left in the library, the whole match log
+     * and the board with its card text - the plan's snapshot without a decision. Touches no session state.
      */
     public String situation(Player me, Memory memory) {
         final Game game = me.getGame();
@@ -180,8 +198,7 @@ public final class PromptBuilder {
         sb.append(teamPlans(memory));
         sb.append("\n# YOUR DECK\n").append(DeckSummary.decklist(me)).append('\n');
         sb.append("\n## Cards still in your library\n").append(DeckSummary.libraryComposition(me)).append('\n');
-        sb.append("\n# RECENT EVENTS\n")
-                .append(MatchLogView.render(MatchLogView.since(game, 0), COMPACT_LOG_LINES)).append('\n');
+        appendWholeLog(sb, game);
         appendSeen(sb, "\n# SHOWN TO YOU" + SEEN_NOTE, memory.seen(), 0, SEEN_LINES);
         final GameStateRenderer.Rendered rendered = renderer.render(me);
         sb.append("\n# CURRENT STATE\n").append(rendered.board()).append('\n');
@@ -190,6 +207,12 @@ public final class PromptBuilder {
             sb.append("\n## Card text\n").append(reference).append('\n');
         }
         return sb.toString();
+    }
+
+    /** The match log from the first line on (or its last lines, if the seat is set to a limit). */
+    private void appendWholeLog(StringBuilder sb, Game game) {
+        sb.append("\n# MATCH LOG (everything that has happened so far)\n")
+                .append(MatchLogView.render(MatchLogView.since(game, 0), maxLogLines)).append('\n');
     }
 
     /** The plan a strategist just made, put in front of the next prompt of an open session. */

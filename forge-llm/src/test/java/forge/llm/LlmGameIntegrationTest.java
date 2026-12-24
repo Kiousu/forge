@@ -142,6 +142,35 @@ public class LlmGameIntegrationTest {
         }
     }
 
+    /**
+     * A plan is made from everything the seat knows: the whole match log, where the fast model's snapshot keeps to
+     * the most recent lines, and the cards left in the seat's library, which the snapshot leaves out.
+     */
+    @Test
+    public void aPlanIsMadeFromTheWholeMatchLogAndTheFastModelsSnapshotFromTheRecentLines() {
+        AuditingAgent agent = new AuditingAgent();
+        final Played played = play(agent, testConfig(), DECK_PAIRS[0], 3);
+        assertTrue(agent.snapshots.stream().allMatch(s -> s.contains("# RECENT EVENTS")), "the snapshot keeps to recent events");
+        final String heading = "# MATCH LOG (everything that has happened so far)\n";
+        for (PlanRequest r : agent.planRequests) {
+            assertTrue(r.situation().contains(heading), r.situation());
+            assertFalse(r.situation().contains("# RECENT EVENTS"), r.situation());
+            assertFalse(r.situation().contains("earlier log lines omitted"), r.situation());
+        }
+        final List<PlanRequest> later = agent.planRequests.stream().filter(r -> r.kind() != PlanRequest.Kind.GAME).toList();
+        assertFalse(later.isEmpty(), "expected turn plans");
+        for (PlanRequest r : later) {
+            assertTrue(r.situation().contains("## Cards still in your library"), r.situation());
+            assertTrue(r.situation().contains("# DECISION"), "a plan made at a decision still ends with it: " + r.situation());
+        }
+        // the last plan of the game: its log goes back to the first line, far more than the snapshot's share
+        final String last = later.get(later.size() - 1).situation();
+        final String log = last.substring(last.indexOf(heading) + heading.length(), last.indexOf("\n# ", last.indexOf(heading) + heading.length()));
+        assertTrue(log.lines().count() > forge.llm.prompt.PromptBuilder.COMPACT_LOG_LINES,
+                "the game must be long enough for a snapshot's log to be cut: " + log.lines().count() + " lines");
+        assertTrue(log.startsWith(forge.llm.state.MatchLogView.since(played.game(), 0).get(0)), log);
+    }
+
     @Test
     public void promptsCarryTheRequiredContextAndSessionsBehaveAsDesigned() {
         AuditingAgent agent = new AuditingAgent();

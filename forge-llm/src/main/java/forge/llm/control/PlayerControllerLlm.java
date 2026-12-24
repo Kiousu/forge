@@ -2380,21 +2380,21 @@ public class PlayerControllerLlm extends AnsweringController {
                 ? new PlanRequest.Decision(set.actions(), minPicks, maxPicks, session.key(), session.isNew()) : null;
         if (ctx.needsGamePlan() && (turn > 0 || !player.getCardsIn(ZoneType.Hand).isEmpty())) {
             final boolean last = !turnPlanDue && !responsePlanDue;
-            final String plan = ctx.makeGamePlan(turn, last ? prompts.snapshot(player, kind, set, memory(), headline)
+            final String plan = ctx.makeGamePlan(turn, last ? prompts.planSnapshot(player, kind, set, memory(), headline)
                     : prompts.situation(player, memory()), last ? decision : null);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
             }
         }
         if (turnPlanDue) {
-            final String plan = ctx.makeTurnPlan(turn, prompts.snapshot(player, kind, set, memory(), headline), afterDraw, decision);
+            final String plan = ctx.makeTurnPlan(turn, prompts.planSnapshot(player, kind, set, memory(), headline), afterDraw, decision);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
                 return prompts.planNotice(plan);
             }
         }
         if (responsePlanDue) {
-            final String plan = ctx.makeResponsePlan(turn, prompts.snapshot(player, kind, set, memory(), headline), decision);
+            final String plan = ctx.makeResponsePlan(turn, prompts.planSnapshot(player, kind, set, memory(), headline), decision);
             if (!plan.isEmpty()) {
                 stats.plans.incrementAndGet();
                 return prompts.responsePlanNotice(plan, PromptBuilder.teammatesTurn(player));

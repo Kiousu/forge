@@ -155,7 +155,7 @@ public final class TieredAgent implements ModelAgent {
     static final String RESPONSE_PLAN_INSTRUCTIONS = """
             You are the strategist of a Magic: The Gathering player. It is another player's turn, and the player has
             its first chance in this turn to respond: the situation ends with that decision and its options. Read the
-            game plan, the memory, the recent events and the board, then write the plan for the rest of this turn.
+            game plan, the memory, the match log and the board, then write the plan for the rest of this turn.
             Faster models carry it out, one decision at a time, and they see the real stack at each decision; you
             see it only now.
 

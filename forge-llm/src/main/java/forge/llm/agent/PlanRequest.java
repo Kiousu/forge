@@ -7,7 +7,7 @@ package forge.llm.agent;
  * @param kind      GAME: once, at the first decision with cards in hand; TURN: at the first decision of each of the
  *                  player's turns; RESPONSE: in another player's turn, at the player's first decision with something
  *                  to respond with (the situation then ends with that decision and its options)
- * @param situation a self-contained view of the game (deck, memory, recent events, board)
+ * @param situation a self-contained view of the game (deck, memory, the whole match log, board)
  * @param priorPlan the game plan when a turn plan is asked for, or the previous game plan; may be empty
  * @param decision  the decision the player faces while the plan is made (the situation ends with it), for an agent
  *                  that answers it along with the plan; null if the plan is asked for on its own
