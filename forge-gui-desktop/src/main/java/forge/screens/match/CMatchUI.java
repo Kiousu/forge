@@ -1038,14 +1038,8 @@ public final class CMatchUI
         updateZones(zones);
     }
 
-    @Override
     public void disableOverlay() {
         showOverlay = false;
-    }
-
-    @Override
-    public void enableOverlay() {
-        showOverlay = true;
     }
 
     @Override
