@@ -557,10 +557,6 @@ public class AdventureDeckEditor extends FDeckEditor {
 
         /** Writes the whole collection to a text file in the device's Downloads folder, or in Forge's own folder when that cannot be written. */
         private void exportCollectionToFile() {
-            if (Forge.getDeviceAdapter().needFileAccess()) {
-                Forge.getDeviceAdapter().requestFileAcces();
-                return;
-            }
             try {
                 File file = CollectionExporter.export(AdventurePlayer.current().getCards(),
                         new File(Forge.getDeviceAdapter().getDownloadsDir()), new File(ForgeConstants.USER_COLLECTIONS_DIR), LocalDateTime.now());
